@@ -1,0 +1,111 @@
+(ns datalevin.jolt.lmdb
+  "DLMDB env/transaction/cursor ownership. No borrowed native memory escapes a call."
+  (:require [jolt.ffi :as ffi]))
+
+(let [library (System/getenv "DATALEVIN_DLMDB_LIBRARY")]
+  (ffi/load-library {:darwin (or library "libdlmdb.dylib")
+                     :linux (or library "libdlmdb.so")}))
+(ffi/defcfn error-text "mdb_strerror" [:int] :string)
+(ffi/defcfn create-env "mdb_env_create" [:pointer] :int)
+(ffi/defcfn set-mapsize "mdb_env_set_mapsize" [:pointer :size_t] :int)
+(ffi/defcfn open-darwin "mdb_env_open" [:pointer :string :uint :uint16] :int)
+(ffi/defcfn open-linux "mdb_env_open" [:pointer :string :uint :uint] :int)
+(ffi/defcfn close-env "mdb_env_close" [:pointer] :void)
+(ffi/defcfn begin-txn "mdb_txn_begin" [:pointer :pointer :uint :pointer] :int)
+(ffi/defcfn abort-txn "mdb_txn_abort" [:pointer] :void)
+(ffi/defcfn commit-txn "mdb_txn_commit" [:pointer] :int)
+(ffi/defcfn open-dbi "mdb_dbi_open" [:pointer :string :uint :pointer] :int)
+(ffi/defcfn get-val "mdb_get" [:pointer :uint :pointer :pointer] :int)
+(ffi/defcfn put-val "mdb_put" [:pointer :uint :pointer :pointer :uint] :int)
+(ffi/defcfn delete-val "mdb_del" [:pointer :uint :pointer :pointer] :int)
+(ffi/defcfn open-cursor "mdb_cursor_open" [:pointer :uint :pointer] :int)
+(ffi/defcfn cursor-get "mdb_cursor_get" [:pointer :pointer :pointer :int] :int)
+(ffi/defcfn close-cursor "mdb_cursor_close" [:pointer] :void)
+
+(def ^:private mdb-val (ffi/layout [:struct [[:size :size_t] [:data :pointer]]]))
+(def ^:private not-found -30798)
+
+(defn- check [op rc]
+  (when-not (zero? rc)
+    (throw (ex-info (str op ": " (error-text rc)) {:op op :code rc}))))
+
+(defn open [path]
+  (with-open [arena (ffi/confined-arena)]
+    (let [out (ffi/alloc arena :pointer)]
+      (check :env-create (create-env out))
+      (let [env (ffi/read out :pointer)]
+        (try
+          (check :env-mapsize (set-mapsize env (* 256 1024 1024)))
+          (check :env-open
+                 ((if (= "Mac OS X" (System/getProperty "os.name")) open-darwin open-linux)
+                  env path 2097152 384)) ; MDB_NOTLS, mode 0600
+          env
+          (catch Throwable e (close-env env) (throw e)))))))
+
+(defn transact [env write? f]
+  (with-open [arena (ffi/confined-arena)]
+    (let [out (ffi/alloc arena :pointer)
+          dbi (ffi/alloc arena :uint)]
+      (check :txn-begin (begin-txn env ffi/null (if write? 0 131072) out))
+      (let [txn (ffi/read out :pointer)
+            result (try
+                     (check :dbi-open (open-dbi txn nil 0 dbi))
+                     (f [txn (ffi/read dbi :uint)])
+                     (catch Throwable e (abort-txn txn) (throw e)))]
+        ;; mdb_txn_commit consumes the handle, including on failure.
+        (if write? (check :txn-commit (commit-txn txn)) (abort-txn txn))
+        result))))
+
+(defn- write-text! [arena slot text]
+  (let [bs (.getBytes ^String text "UTF-8")]
+    (ffi/write slot mdb-val {:size (alength bs) :data (ffi/string->ptr arena bs)})))
+
+(defn- read-text [slot]
+  (let [{:keys [size data]} (ffi/read slot mdb-val)]
+    (String. (ffi/read-array data size) "UTF-8")))
+
+(defn lookup [[txn dbi] key]
+  (with-open [arena (ffi/confined-arena)]
+    (let [k (ffi/alloc arena mdb-val) v (ffi/alloc arena mdb-val)]
+      (write-text! arena k key)
+      (let [rc (get-val txn dbi k v)]
+        (when-not (= rc not-found)
+          (check :get rc)
+          (read-text v))))))
+
+(defn store! [[txn dbi] key value]
+  (with-open [arena (ffi/confined-arena)]
+    (let [k (ffi/alloc arena mdb-val) v (ffi/alloc arena mdb-val)]
+      (write-text! arena k key)
+      (if (nil? value)
+        (let [rc (delete-val txn dbi k ffi/null)]
+          (when-not (= rc not-found) (check :delete rc)))
+        (do (write-text! arena v value)
+            (check :put (put-val txn dbi k v 0)))))))
+
+(defn reduce-entries [[txn dbi] f init]
+  (with-open [arena (ffi/confined-arena)]
+    (let [out (ffi/alloc arena :pointer)
+          k (ffi/alloc arena mdb-val) v (ffi/alloc arena mdb-val)]
+      (check :cursor-open (open-cursor txn dbi out))
+      (let [cursor (ffi/read out :pointer)]
+        (try
+          (loop [acc init, op 0] ; MDB_FIRST / MDB_NEXT
+            (let [rc (cursor-get cursor k v op)]
+              (if (= rc not-found) acc
+                  (do (check :cursor-get rc)
+                      (let [next (f acc (read-text k) (read-text v))]
+                        (if (reduced? next) @next (recur next 8)))))))
+          (finally (close-cursor cursor)))))))
+
+(defn populated? [[txn dbi]]
+  ;; Test only whether a key exists: a foreign environment can contain binary
+  ;; keys and values which must never be passed through the UTF-8 decoder.
+  (with-open [arena (ffi/confined-arena)]
+    (let [out (ffi/alloc arena :pointer)]
+      (check :cursor-open (open-cursor txn dbi out))
+      (let [cursor (ffi/read out :pointer)]
+        (try
+          (let [rc (cursor-get cursor (ffi/alloc arena mdb-val) (ffi/alloc arena mdb-val) 0)]
+            (if (= rc not-found) false (do (check :cursor-first rc) true)))
+          (finally (close-cursor cursor)))))))

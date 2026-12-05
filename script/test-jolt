@@ -1,0 +1,18 @@
+#!/usr/bin/env python3
+"""Run the embedded Jolt checks from any checkout without loading the JVM project."""
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+
+project = Path(__file__).resolve().parents[1] / "examples/jolt"
+jolt = os.environ.get("JOLT", "jolt")
+
+def run(*args):
+    subprocess.run([jolt, *map(str, args)], cwd=project, check=True, timeout=90)
+
+with tempfile.TemporaryDirectory(prefix="datalevin-jolt-") as temp:
+    root = Path(temp)
+    run("test/sales.clj", "seed", root / "sales")
+    run("test/sales.clj", "check", root / "sales", "test/sales17.edn")
+    run("test/transactions.clj", root / "transactions")

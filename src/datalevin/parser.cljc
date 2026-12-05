@@ -12,8 +12,10 @@
   (:refer-clojure :exclude [distinct?])
   (:require
    [clojure.set :as set]
-   [datalevin.query-util :as qu]
-   [datalevin.util :as u :refer [raise conjv]]))
+   #?(:jolt [datalevin.jolt.parser-util :as qu]
+      :clj [datalevin.query-util :as qu])
+   #?(:jolt [datalevin.jolt.parser-util :as u :refer [raise conjv]]
+      :clj [datalevin.util :as u :refer [raise conjv]])))
 
 ;; utils
 

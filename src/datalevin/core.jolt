@@ -1,0 +1,154 @@
+(ns datalevin.core
+  "Embedded Datalevin subset for Jolt. Each db is an immutable materialized view."
+  (:require [clojure.edn :as edn]
+            [clojure.java.io :as io]
+            [clojure.string :as str]
+            [datalevin.jolt.lmdb :as lmdb]
+            [datalevin.jolt.query :as query]
+            [datalevin.jolt.transaction :as tx]))
+
+(def ^:private header-key "datalevin/jolt/header")
+(def ^:private connections (atom {}))
+
+(declare db close)
+(deftype Connection [path env cached]
+  clojure.lang.IDeref
+  (deref [this] (db this))
+  java.io.Closeable
+  (close [this] (close this)))
+
+(defrecord Database [schema entities ave revision])
+(defn- snapshot [header entities]
+  (->Database (:schema header) entities (query/index-entities entities) (:revision header)))
+
+(defn- encode [value]
+  (binding [*print-length* nil *print-level* nil *print-readably* true *print-meta* false *print-dup* false]
+    (pr-str value)))
+
+(defn- header [txn]
+  (when-let [raw (lmdb/lookup txn header-key)]
+    (let [h (edn/read-string raw)]
+      (when-not (= 1 (:datalevin.jolt/format h))
+        (throw (ex-info "Unrecognized Jolt database format" {:header h})))
+      h)))
+
+(defn- read-entities [txn]
+  (lmdb/reduce-entries
+    txn (fn [es k v]
+          (cond
+            (= header-key k) es
+            (str/starts-with? k "e/") (assoc es (edn/read-string (subs k 2)) (edn/read-string v))
+            :else (throw (ex-info "Unexpected key in Jolt database" {:key k}))))
+    {}))
+
+(defn- initialize! [handle schema]
+  (lmdb/transact
+    handle true
+    (fn [txn]
+      (if-let [h (header txn)]
+        (when (and (some? schema) (not= schema (:schema h)))
+          (throw (ex-info "Stored schema differs from supplied schema" {:schema schema})))
+        (do
+          (when (lmdb/populated? txn)
+            (throw (ex-info "Directory contains another database format" {})))
+          (lmdb/store! txn header-key
+                       (encode {:datalevin.jolt/format 1 :schema (or schema {})
+                                :revision 0 :high-id 0})))))))
+
+(defn- connect [dir schema reuse?]
+  (when (some? schema) (tx/check-schema schema))
+  (when-not (and (string? dir) (seq dir))
+    (throw (ex-info "Expected a database directory path" {:directory dir})))
+  (let [file (io/file dir)
+        path (.getCanonicalPath file)]
+    (locking connections
+      (if-let [existing (get @connections path)]
+        (if reuse?
+          (do (when (and (some? schema) (not= schema (:schema (db existing))))
+                (throw (ex-info "Stored schema differs from supplied schema" {:schema schema})))
+              existing)
+          (throw (ex-info "Database already open in this process" {:path path})))
+        (do
+          (when-not (or (.isDirectory file) (.mkdirs file) (.isDirectory file))
+            (throw (ex-info "Cannot create database directory" {:path path})))
+          (let [handle (lmdb/open path)]
+            (try
+              (initialize! handle schema)
+              (let [c (Connection. path (atom handle) (atom nil))]
+                (swap! connections assoc path c)
+                c)
+              (catch Throwable e (lmdb/close-env handle) (throw e)))))))))
+
+(defn create-conn
+  ([dir] (connect dir nil false))
+  ([dir schema] (connect dir schema false)))
+(defn get-conn
+  ([dir] (connect dir nil true))
+  ([dir schema] (connect dir schema true)))
+
+(defn closed? [^Connection conn] (nil? @(.-env conn)))
+
+(defn close [^Connection conn]
+  ;; Registry before connection is the lock order used by both open and close.
+  (locking connections
+    (locking conn
+      (when-let [handle @(.-env conn)]
+        (reset! (.-env conn) nil)
+        (reset! (.-cached conn) nil)
+        (swap! connections dissoc (.-path conn))
+        (lmdb/close-env handle))))
+  nil)
+
+(defn- current-view [^Connection conn txn h]
+  (let [prior @(.-cached conn)]
+    (if (and prior (= (:revision h) (:revision prior))) prior
+        (snapshot h (read-entities txn)))))
+
+(defn- with-txn [^Connection conn write? f]
+  (locking conn
+    (if-let [handle @(.-env conn)]
+      (let [value (lmdb/transact handle write? f)]
+        ;; Publish only after a successful native commit. An intervening writer in
+        ;; another process is detected from the next native transaction's header.
+        (reset! (.-cached conn) (if write? (:db-after value) value))
+        value)
+      (throw (ex-info "Connection is closed" {:path (.-path conn)})))))
+
+(defn db [conn]
+  (with-txn conn false (fn [txn] (current-view conn txn (header txn)))))
+
+(defn transact! [conn tx-data]
+  (with-txn
+    conn true
+    (fn [txn]
+      ;; Read and update inside the same DLMDB write transaction, including
+      ;; id allocation. Other processes can commit between separate calls.
+      (let [h (header txn)
+            before (current-view conn txn h)
+            {:keys [entities high-id tempids changed tx-data]}
+            (tx/apply-tx (:schema h) (:entities before) (:high-id h) tx-data)
+            after-h (assoc h :revision (inc (:revision h)) :high-id high-id)]
+        (doseq [id changed]
+          (lmdb/store! txn (str "e/" id) (when-let [attrs (get entities id)] (encode attrs))))
+        (lmdb/store! txn header-key (encode after-h))
+        {:db-before before
+         :db-after (assoc before :entities entities :revision (:revision after-h)
+                         :ave (reduce query/index-change (:ave before) tx-data))
+         :tempids tempids :tx-data tx-data}))))
+
+(defn q [query-form database & args]
+  (when-not (instance? Database database)
+    (throw (ex-info "Expected a database from datalevin.core/db" {})))
+  (query/execute query-form database args))
+
+(defn count-datoms [database e a v] (count (query/facts database e a v)))
+
+(defn datoms [database index & components]
+  (when-not (and (#{:eav :ave} index) (<= (count components) 3))
+    (throw (ex-info "Expected :eav or :ave and up to three components" {:index index})))
+  (let [[x y z] components
+        triples (if (= index :eav) (query/facts database x y z)
+                    (query/facts database z x y))
+        sort-key (if (= index :eav) identity (fn [[e a v]] [a v e]))]
+    (mapv (fn [[e a v]] {:e e :a a :v v})
+          (sort-by sort-key triples))))
