@@ -29,6 +29,7 @@
       (check #{[label]} (d/q '[:find ?n :where [?e :name ?n]] @conn))
       (check 0 (count (:tx-data (d/transact! conn [[:db/add b :name label]]))))
       (check true (fails? #(d/transact! conn [[:db/add a :ref -12]])))
+      (check true (fails? #(d/transact! conn [[:db/add a :tag (keyword "not one token")]])))
       (let [r (d/transact! conn [[:db/retract a :tag :x] [:db/add b :name "replacement"]])]
         (check 3 (count (:tx-data r)))
         (check 2 (d/count-datoms snapshot a :tag nil))

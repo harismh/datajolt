@@ -1,12 +1,19 @@
 (ns datalevin.jolt.transaction
-  "Pure transaction rules for the embedded Jolt store.")
+  "Pure transaction rules for the embedded Jolt store."
+  (:require [clojure.edn :as edn]))
 
 (defn- invalid [message form] (throw (ex-info message {:form form})))
+
+(defn- edn-keyword? [x]
+  ;; Programmatic keywords can contain whitespace and reader delimiters. A
+  ;; printed keyword which reads as a different value cannot be persisted as EDN.
+  (and (keyword? x)
+       (try (= x (edn/read-string (str x))) (catch Exception _ false))))
 
 (defn check-schema [schema]
   (when-not (map? schema) (invalid "Expected an attribute schema map" schema))
   (doseq [[attr spec] schema]
-    (when-not (and (keyword? attr) (not= "db" (namespace attr)) (map? spec)
+    (when-not (and (edn-keyword? attr) (not= "db" (namespace attr)) (map? spec)
                    (every? #{:db/valueType :db/cardinality} (keys spec))
                    (#{:db.type/string :db.type/boolean :db.type/keyword
                       :db.type/long :db.type/ref} (:db/valueType spec))
@@ -37,7 +44,7 @@
   (case type
     :db.type/string (string? v)
     :db.type/boolean (boolean? v)
-    :db.type/keyword (keyword? v)
+    :db.type/keyword (edn-keyword? v)
     :db.type/long (and (integer? v) (<= Long/MIN_VALUE v Long/MAX_VALUE))
     :db.type/ref (eid? v)
     false))

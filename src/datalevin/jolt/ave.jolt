@@ -3,10 +3,14 @@
 
 (def prefix "a/")
 
+(def ^:private hex "0123456789abcdef")
+
 (defn- utf8-key [s]
   (let [out (StringBuilder.)]
     (doseq [byte (.getBytes ^String s "UTF-8")]
-      (.append out (format "%02x" (bit-and 255 byte))))
+      (let [octet (bit-and 255 byte)]
+        (.append out (nth hex (bit-shift-right octet 4)))
+        (.append out (nth hex (bit-and octet 15)))))
     (str out)))
 
 (defn- keyword-key [kw]

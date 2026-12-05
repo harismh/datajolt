@@ -46,6 +46,8 @@ query looks like in Datalevin:
       (d/db conn) 2026)
 ```
 
+This branch also runs the sales join on Jolt using an embedded DLMDB store. The [Jolt guide](examples/jolt/README.md) covers installation, the supported Datalevin API and a replay against JVM results.
+
 ## :question: Why
 
 The rationale is to have a simple, fast, versatile and open source Datalog query

@@ -113,3 +113,6 @@ bindings/python/**/__pycache__/
 bindings/python/**/*.py[cod]
 /doc/access-planning.md
 /doc/cidr2027.md
+
+# Jolt dependency/classpath cache
+.jolt/cpcache/

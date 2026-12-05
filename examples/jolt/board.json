@@ -1,0 +1,137 @@
+{
+  "models": {
+    "sol": "gpt-6.2-sol",
+    "luna": "gpt-6-luna"
+  },
+  "cards": [
+    {
+      "id": "JOLT-1",
+      "role": "astra",
+      "state": "done",
+      "title": "Make public Datalevin transactions and Datalog joins survive reopen on Jolt",
+      "paths": [
+        "src/datalevin/core.jolt",
+        "src/datalevin/parser.cljc",
+        "src/datalevin/jolt/*",
+        "examples/jolt/*"
+      ],
+      "accept": "Share the upstream parser and compare the sales join against a reopened JVM oracle.",
+      "evidence": {
+        "check": "Run test/sales.clj seed then check in independent Jolt processes, and test/transactions.clj in a fresh directory.",
+        "result": "54 facts and 4 JVM-matched rows; rollback, tempid remapping, snapshots and ownership assertions passed."
+      }
+    },
+    {
+      "id": "JOLT-2",
+      "role": "sol",
+      "state": "done",
+      "title": "Choose selective indexed joins for positive datom patterns",
+      "paths": [
+        "src/datalevin/jolt/query.cljc",
+        "examples/jolt/test/access.clj"
+      ],
+      "accept": "Demonstrate equivalent answers and reduced candidate work on a broad-first join with real Jolt REPL and fixture evidence.",
+      "evidence": {
+        "paths": [
+          "src/datalevin/jolt/query.cljc",
+          "examples/jolt/test/access.clj"
+        ],
+        "check": "From examples/jolt with Jolt v0.8.33: jolt run test/access.clj; DATALEVIN_DLMDB_LIBRARY set to libdlmdb.dylib: jolt run test/sales.clj seed <temporary-db-dir> followed by jolt run test/sales.clj check <temporary-db-dir> test/sales17.edn",
+        "result": "Access fixture passed: the broad opening clause has 512 candidates and both query orders visit 2 candidates total via AVE then EAV. Scalar inputs, repeated variables, wildcard patterns, unsupported-clause errors, and AVE insert/retract counts passed. Native sales fixture passed with 54 facts and all four expected rows."
+      },
+      "verification": "Astra independently ran Jolt v0.8.33 test/access.clj and inspected the two actual candidate reads, both clause orders, repeated variables and index maintenance."
+    },
+    {
+      "id": "JOLT-3",
+      "role": "luna",
+      "state": "done",
+      "title": "Check mixed transactions and parameterized joins against JVM Datalevin",
+      "paths": [
+        "examples/jolt/test/parity.clj",
+        "examples/jolt/test/compare-parity.py"
+      ],
+      "accept": "Compare outputs of independent JVM and Jolt executions including retractions, cardinality-one replacements and repeated query variables. Record a real Jolt REPL check.",
+      "evidence": {
+        "paths": [
+          "examples/jolt/test/parity.clj",
+          "examples/jolt/test/compare-parity.py"
+        ],
+        "check": "python3 examples/jolt/test/compare-parity.py",
+        "result": "PASS: PARITY-MATCH with equal EDN from independent JVM and Jolt databases; Jolt REPL probe also emitted identical rows."
+      },
+      "verification": "Astra removed machine-specific paths from the driver, then ran independent Jolt and JVM processes: five-clause join rows, repeated bindings, names and totals matched after replacement and retraction."
+    },
+    {
+      "id": "JOLT-4",
+      "role": "sol",
+      "state": "done",
+      "requires": [
+        "JOLT-2"
+      ],
+      "title": "Persist an attribute/value index for bounded native point and range scans",
+      "paths": [
+        "src/datalevin/jolt/lmdb.jolt",
+        "src/datalevin/core.jolt",
+        "examples/jolt/test/native_index.clj",
+        "src/datalevin/jolt/ave.jolt"
+      ],
+      "accept": "Keep store upgrades atomic and use DLMDB cursor boundaries for a selective lookup. Verify reopen and measure visited entries.",
+      "evidence": {
+        "paths": [
+          "src/datalevin/jolt/lmdb.jolt",
+          "src/datalevin/jolt/ave.jolt",
+          "src/datalevin/core.jolt",
+          "examples/jolt/test/native_index.clj"
+        ],
+        "check": "Jolt v0.8.33 with libdlmdb.dylib from examples/jolt: jolt run test/native_index.clj <fresh-existing-v1-dir> <fresh-types-dir>. Also ran sales seed/check and transactions suite with the committed JOLT-2 evaluator isolated via -Scp.",
+        "result": "Native fixture passed with 512 migrated entries, 2 cursor visits for one-result point and 4 visits for three-result inclusive range, including one boundary probe. Verified injected migration rollback/retry, reopen, duplicates ordered by entity ID, signed endpoints, bool/ref/keyword/string typed order including supplementary UTF-8 and JVM oracle, long-key overflow/retraction, and stale/closed fallback. Sales fixture with committed evaluator matched 54 facts and all 4 rows; transactions passed. Integrated smoke initially hit JOLT-3 in-progress query returning zero sales rows."
+      },
+      "verification": "Astra independently verified 512-row migration rollback and retry, 2/4 native cursor steps, oversized keys and immutable fallbacks. JVM/Jolt public index_order.clj matched full :ave and inclusive ranges for U+E000, U+10000 and emoji from both live and stale views."
+    },
+    {
+      "id": "JOLT-5",
+      "role": "luna",
+      "state": "active",
+      "requires": [
+        "JOLT-3"
+      ],
+      "title": "Support comparison predicates with a JVM oracle",
+      "paths": [
+        "src/datalevin/jolt/query.cljc",
+        "examples/jolt/test/predicates.clj",
+        "examples/jolt/test/access.clj"
+      ],
+      "accept": "Implement common comparison predicates in conjunctions. Compare bound variables, constants, ordering and empty results with independent JVM execution.",
+      "claim": "7b6aa734779e4f878809a27dccd91242"
+    },
+    {
+      "id": "JOLT-6",
+      "role": "sol",
+      "state": "ready",
+      "requires": [
+        "JOLT-4"
+      ],
+      "title": "Drive selective Datalog pattern probes from a consistent native index view",
+      "paths": [
+        "src/datalevin/core.jolt",
+        "src/datalevin/jolt/query.cljc",
+        "examples/jolt/test/cursor_join.clj"
+      ],
+      "accept": "Probe only matching native index ranges for a disk-backed bound join. Check a stale snapshot and a concurrent writer, and count visited keys without materializing every entity."
+    },
+    {
+      "id": "JOLT-7",
+      "role": "luna",
+      "state": "ready",
+      "requires": [
+        "JOLT-5"
+      ],
+      "title": "Implement transaction lookup refs and unique identity upserts",
+      "paths": [
+        "src/datalevin/jolt/transaction.cljc",
+        "examples/jolt/test/identity.clj"
+      ],
+      "accept": "Match JVM behavior for lookup refs, identity upserts and conflicting transactions; preserve branch snapshot and rollback behavior."
+    }
+  ]
+}

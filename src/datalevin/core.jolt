@@ -209,7 +209,10 @@
   (let [[x y z] components]
     (as-datoms
       (if (= index :eav)
-        (sort-by identity (query/facts database x y z))
+        (sort-by (fn [[e a v]]
+                   [e (ave/attribute-prefix a)
+                    (ave/value-key (get-in database [:schema a :db/valueType]) v)])
+                 (query/facts database x y z))
         (or (native-datoms database x y z)
             (sort-by (partial ave-order (:schema database)) (query/facts database z x y)))))))
 

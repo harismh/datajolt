@@ -1,0 +1,145 @@
+#!/usr/bin/env python3
+"""Branch-local Jolt port board and real Codex CLI worker dispatcher."""
+import argparse
+import fcntl
+from fnmatch import fnmatch
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import uuid
+
+ROOT = Path(__file__).resolve().parents[1]
+BOARD = ROOT / "examples/jolt/board.json"
+LOCK = BOARD.with_suffix(".lock")
+parser = argparse.ArgumentParser(description=__doc__)
+commands = parser.add_subparsers(dest="action", required=True)
+ready = commands.add_parser("ready", help="list unblocked, unclaimed cards")
+ready.add_argument("role", nargs="?", choices=["sol", "luna"])
+commands.add_parser("list", help="list all cards")
+show = commands.add_parser("show")
+show.add_argument("id")
+accept = commands.add_parser("accept", help="accept a worker submission after independent verification")
+accept.add_argument("id")
+accept.add_argument("--check", required=True)
+for name in ["claim", "release", "complete"]:
+    cmd = commands.add_parser(name)
+    cmd.add_argument("id")
+    cmd.add_argument("role", choices=["sol", "luna"])
+    if name == "complete":
+        cmd.add_argument("--path", action="append", required=True)
+        cmd.add_argument("--check", required=True)
+        cmd.add_argument("--result", required=True)
+dispatch = commands.add_parser("dispatch", help="launch the role's configured Codex model on a ready card")
+dispatch.add_argument("role", choices=["sol", "luna"])
+dispatch.add_argument("id", nargs="?")
+dispatch.add_argument("--handoff", action="store_true",
+                      help="claim and emit a prompt for the host to deliver to the assigned model")
+args = parser.parse_args()
+
+def write(board):
+    # Lock a stable sibling inode while atomically replacing the catalog.
+    with tempfile.NamedTemporaryFile("w", dir=BOARD.parent, delete=False) as out:
+        json.dump(board, out, indent=2, ensure_ascii=False)
+        out.write("\n")
+        temp = out.name
+    os.replace(temp, BOARD)
+
+def worker_prompt(card):
+    return (
+        f"Implement {card['id']}: {card['title']}. You are the {card['role']} worker. "
+        f"Your card has been claimed. Read it with script/jolt-board show {card['id']}. "
+        f"Acceptance: {card['accept']} Permitted paths: {', '.join(card['paths'])}. "
+        "Use an actual Jolt REPL and verify the public behavior. Add the needed regression probe. "
+        "Use script/jolt-board complete with --path, --check and --result to record what ran. "
+        "Leave changes for coordinator review and commit. Do not push."
+    )
+
+with LOCK.open("a") as lock:
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    board = json.loads(BOARD.read_text())
+    cards = {card["id"]: card for card in board["cards"]}
+
+    def available(card):
+        return card["state"] == "ready" and all(
+            cards[dep]["state"] == "done" for dep in card.get("requires", []))
+
+    if args.action in ["ready", "list"]:
+        for card in cards.values():
+            if args.action == "list" or (available(card) and args.role in [None, card["role"]]):
+                print(card["id"], card["role"], card["state"], card["title"], sep="\t")
+        raise SystemExit(0)
+
+    if args.action == "dispatch" and not args.id:
+        args.id = next((k for k,c in cards.items() if c["role"] == args.role and available(c)), None)
+    card = cards.get(args.id)
+    if not card:
+        parser.exit(2, "No matching card. Use ready or show.\n")
+    if args.action == "show":
+        print(json.dumps(card, indent=2, ensure_ascii=False))
+        raise SystemExit(0)
+    if args.action == "accept":
+        if card["state"] != "review":
+            parser.exit(2, "Only submitted cards can be accepted.\n")
+        card["state"] = "done"
+        card["verification"] = args.check
+        write(board)
+        print(card["id"], "done")
+        raise SystemExit(0)
+    if card["role"] != args.role:
+        parser.exit(2, "Card belongs to a different role.\n")
+    if args.action in ["claim", "dispatch"]:
+        if not available(card):
+            parser.exit(2, "Card is claimed, blocked or complete.\n")
+        card["state"] = "active"
+        claim = uuid.uuid4().hex
+        card["claim"] = claim
+    else:
+        if card["state"] != "active":
+            parser.exit(2, "Card must be actively claimed.\n")
+        card.pop("claim", None)
+        if args.action == "release":
+            card["state"] = "ready"
+        else:
+            for path in args.path:
+                if not any(fnmatch(path, rule) for rule in card["paths"]) or not (ROOT / path).is_file():
+                    parser.exit(2, f"Path outside card scope or missing: {path}\n")
+            card["evidence"] = {"paths": args.path, "check": args.check, "result": args.result}
+            card["state"] = "review"
+    write(board)
+    if args.action == "dispatch":
+        # Start under the lock, but let the child claim/complete other work while running.
+        model = board["models"][args.role]
+        if args.handoff:
+            print(json.dumps({"card": card["id"], "role": args.role, "model": model,
+                              "prompt": worker_prompt(card)}, ensure_ascii=False))
+            raise SystemExit(0)
+        try:
+            worker = subprocess.Popen(["codex", "exec", "--sandbox", "workspace-write",
+                                       "--model", model, "-C", str(ROOT), worker_prompt(card)])
+        except OSError:
+            card.pop("claim", None)
+            card["state"] = "ready"
+            write(board)
+            raise
+    print(card["id"], card["state"], flush=True)
+if args.action == "dispatch":
+    try:
+        status = worker.wait()
+    except KeyboardInterrupt:
+        worker.terminate()
+        status = worker.wait() or 130
+    # A launcher can start normally and still die before reporting a result.
+    # Check the token under the lock so a newer claim survives an older exit.
+    with LOCK.open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        board = json.loads(BOARD.read_text())
+        card = next(c for c in board["cards"] if c["id"] == args.id)
+        if card["state"] == "active" and card.get("claim") == claim:
+            card.pop("claim")
+            card["state"] = "ready"
+            write(board)
+            print(card["id"], "released after incomplete worker exit")
+            status = status or 1
+    raise SystemExit(status)

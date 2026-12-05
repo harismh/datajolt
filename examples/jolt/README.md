@@ -1,0 +1,60 @@
+# Embedded Datalevin on Jolt
+
+Jolt loads a sibling `src/datalevin/core.jolt` for local database access. The JVM loads its existing `core.clj`. Both run the upstream Datalog parser from `parser.cljc`, whose reader conditional selects the parser's utility functions. The project in this directory puts the shared source on the classpath without resolving Datalevin's JVM-only Maven dependencies. [Jolt source precedence](https://jolt-lang.net/docs/cljc-interop.html#file_precedence_jolt_over_clj_over_cljc)
+
+## Start a REPL
+
+This port was exercised with Jolt v0.8.33 on macOS arm64 and DLMDB 1.1.0. Install the Jolt release for your platform. Set `DATALEVIN_DLMDB_LIBRARY` to the absolute path of the shared library, or put the library on the platform's dynamic-loader search path. The tested DLMDB revision is `32c59dd6e8eae08a7dd17ed8c2f0fa0a022bbec5`. [Jolt releases](https://github.com/jolt-lang/jolt/releases/tag/v0.8.33) · [DLMDB sources](https://github.com/datalevin/dlmdb/tree/32c59dd6e8eae08a7dd17ed8c2f0fa0a022bbec5)
+
+To build that library on macOS in a temporary directory:
+
+```sh
+build_dir=$(mktemp -d)
+git clone https://github.com/datalevin/dlmdb.git "$build_dir/dlmdb"
+git -C "$build_dir/dlmdb" checkout --detach 32c59dd6e8eae08a7dd17ed8c2f0fa0a022bbec5
+src_dir="$build_dir/dlmdb/libraries/liblmdb"
+cc -O2 -fPIC -pthread -dynamiclib "$src_dir/mdb.c" "$src_dir/midl.c" -o "$build_dir/libdlmdb.dylib"
+export DATALEVIN_DLMDB_LIBRARY="$build_dir/libdlmdb.dylib"
+cd examples/jolt
+jolt
+```
+
+```clojure
+(require '[datalevin.core :as d])
+(def schema {:customer/name {:db/valueType :db.type/string}
+             :sale/customer {:db/valueType :db.type/ref}})
+(with-open [c (d/create-conn "sales.db" schema)]
+  (d/transact! c [{:db/id -1 :customer/name "Jo"}
+                  {:db/id -2 :sale/customer -1}]))
+(with-open [c (d/get-conn "sales.db")]
+  (d/q '[:find ?name :where [?sale :sale/customer ?customer]
+                            [?customer :customer/name ?name]]
+       (d/db c)))
+;; => #{["Jo"]}
+```
+
+## Database behavior and scope
+
+- The public entry points include `create-conn`, `get-conn`, `close`, `closed?`, `db` (also `@conn`), `transact!`, `q`, `datoms`, `index-range` and `count-datoms`. A connection owns one native directory handle. `get-conn` reuses an open connection in the process. `create-conn` reports duplicate opens. Closing is idempotent.
+- Declare attribute types explicitly. This milestone accepts strings, booleans, EDN-round-trippable keywords, signed longs and entity references with cardinality one or many. Transactions accept entity maps with explicit `:db/id`, `:db/add` and `:db/retract`. Positive IDs and transaction-local negative tempids can refer forward. The report includes before/after views, resolved tempids and changed facts. Unsupported schema declarations and transaction forms raise errors.
+- A write transaction reads the committed revision and ID allocator, writes the changed entities and commits atomically. An exception aborts the native transaction. Repeating a committed add produces no duplicate fact. Each `db` is an immutable snapshot. Connections reuse their in-memory index at the same revision and refresh it after another process commits.
+- Query execution accepts positive EAV patterns with joins, constants, scalar `:in` arguments after the default source, wildcards and repeated variables. Relational, tuple, scalar and collection find shapes accept projected variables. The four-clause sales query exercises both entity and attribute/value lookups.
+- The Jolt v2 physical format stores a versioned header, schema, revision, ID allocator and per-entity UTF-8 EDN records and an ordered attribute/value index in DLMDB. Opening a v1 Jolt store builds the index in one transaction. For current views, native `:ave` point reads and inclusive `index-range` scans seek with DLMDB cursors. Oversized keys, closed connections and superseded snapshots use the immutable in-memory index. Cross-attribute iteration follows this port’s attribute order. The datoms exposed here are maps with `:e`, `:a` and `:v` keys. This format is specific to this port. Use a separate directory for JVM or SBCL stores. The current environment mapping is 256 MiB. The initial read materializes the entity map and builds its attribute/value index in memory. Snapshots retain their immutable data until released by the caller.
+- Lookup refs, uniqueness, arbitrary data types, nested entity expansion, rules, pull, the JVM spill layer, HA and the remote API are outside this subset. The port does not claim JOB coverage or performance parity.
+
+## Verify
+
+From the repository root run `script/test-jolt`. Set `JOLT` to an absolute executable path if needed. Each run uses fresh directories. One process commits the 17-sale dataset in batches, exits, and a second reopens it and compares the 2026 join with `test/sales17.edn`. That fixture came from a separate JVM reopen on Datalevin `fc56446e29e0384e4ce5e373c29b6c524c263255`. The transaction checks cover rollback/retry, ownership, replacement and retraction, unresolved tempids, Unicode, embedded NULs and snapshot isolation. A second-process writer also checks that the original connection sees newly committed state while its existing snapshot stays readable. Run `python3 examples/jolt/test/compare-parity.py` in a JVM checkout with compiled Java classes to compare mixed transactions and queries on both hosts; `--jvm-root` can point at a separate prepared checkout.
+
+## Work board
+
+From any checkout of the branch, `script/jolt-board list` shows ownership and status, and `script/jolt-board ready` shows cards whose dependencies were accepted. Each card defines its write paths and acceptance criteria. The JSON catalog lives alongside this guide. Updates are locked across processes and replaced atomically.
+
+```sh
+script/jolt-board ready sol
+script/jolt-board show JOLT-4
+script/jolt-board dispatch sol
+script/jolt-board dispatch luna
+```
+
+Each dispatch command claims an eligible card and launches `codex exec` using the explicit Sol or Luna model recorded in the board. For concurrent dispatch run the commands in separate terminals. When coordinating inside an existing Codex team, `dispatch ROLE --handoff` claims the card and prints the model and prompt for delivery to that actual subagent. A worker already launched by the host can claim its own initial assignment with `claim ID ROLE`. Workers submit with `complete ID ROLE --path FILE --check COMMAND --result OBSERVATION`, repeating `--path` for each file. The coordinator independently verifies the result and runs `accept ID --check OBSERVATION` to release dependent cards. `release ID ROLE` returns an interrupted active card to the queue. If a CLI worker exits before submitting, the dispatcher releases its own outstanding claim. A submitted card or a newer claim survives the previous worker’s exit. Run `python3 examples/jolt/test/board.py` to verify this recovery in a temporary board.
