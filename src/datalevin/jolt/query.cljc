@@ -163,24 +163,24 @@
   (let [values (mapv #(value-of row %) args)]
     (compare-values op (first values) (second values))))
 
-(defn- join-results [probe estimate vars result row patterns predicates]
+(defn- join-results [probe estimate accumulate result row patterns predicates]
   (if-let [[i clause] (first (keep-indexed
                               (fn [i clause]
                                 (when (ready-predicate? row clause) [i clause])) predicates))]
     (if (run-predicate row clause)
-      (join-results probe estimate vars result row patterns
+      (join-results probe estimate accumulate result row patterns
                     (into (subvec predicates 0 i) (subvec predicates (inc i))))
       result)
     (if (empty? patterns)
       (if (empty? predicates)
-        (conj result (mapv row vars))
+        (accumulate result row)
         (unsupported "unbound predicate argument" (mapv :args predicates)))
       (if-let [[i [e a v]] (choose-pattern estimate row patterns)]
         (let [terms (nth patterns i)
               remaining (into (subvec patterns 0 i) (subvec patterns (inc i)))]
           (reduce (fn [result fact]
                     (if-let [bindings (match-row row terms fact)]
-                      (join-results probe estimate vars result bindings remaining predicates)
+                      (join-results probe estimate accumulate result bindings remaining predicates)
                       result))
                   result (probe e a v)))
         result))))
@@ -194,6 +194,41 @@
                    (every? #(instance? datalevin.parser.Variable (:variable %)) (rest qin)))
       (unsupported "inputs (expected one default database followed by scalar arguments)" vars))
     (zipmap (rest vars) args)))
+
+(defn- minimum-var [element]
+  (let [f (:fn element)
+        args (:args element)]
+    (when-not (and (instance? datalevin.parser.PlainSymbol f)
+                   (= "min" (str (:symbol f)))
+                   (= 1 (count args))
+                   (instance? datalevin.parser.Variable (first args)))
+      (unsupported "aggregate (expected (min ?variable))" element))
+    (:symbol (first args))))
+
+(defn- projection [find]
+  (let [elements (p/find-elements find)]
+    (if (some p/aggregate? elements)
+      (do
+        (when-not (every? p/aggregate? elements)
+          (unsupported "grouped aggregate projection" elements))
+        [:minimum (mapv minimum-var elements)])
+      [:variables
+       (mapv (fn [element]
+               (when-not (instance? datalevin.parser.Variable element)
+                 (unsupported "projection" element))
+               (:symbol element))
+             elements)])))
+
+(defn- accumulate-minima [vars minima row]
+  (if (nil? minima)
+    (mapv row vars)
+    (reduce-kv (fn [current i variable]
+                 (let [candidate (get row variable)]
+                   ;; MIN uses Clojure comparison, including JVM string ordering.
+                   (if (neg? (compare candidate (nth current i)))
+                     (assoc current i candidate)
+                     current)))
+               minima vars)))
 
 (defn execute-with [query args probe estimate]
   (let [qm (if (map? query) query (p/query->map query))]
@@ -213,11 +248,14 @@
           unbound-vars (seq (remove (into pattern-vars (keys initial)) predicate-vars))
           _ (when unbound-vars
               (unsupported "unbound predicate variable" (vec unbound-vars)))
-          vars (mapv (fn [el]
-                       (when-not (instance? datalevin.parser.Variable el)
-                         (unsupported "projection" el))
-                       (:symbol el)) (p/find-elements qfind))
-          result (join-results probe estimate vars #{} initial patterns predicates)]
+          [kind vars] (projection qfind)
+          result (if (= :minimum kind)
+                   (if-let [minima (join-results probe estimate (partial accumulate-minima vars) nil
+                                                initial patterns predicates)]
+                     (list minima)
+                     ())
+                   (join-results probe estimate (fn [rows row] (conj rows (mapv row vars))) #{}
+                                 initial patterns predicates))]
       (cond
         (instance? datalevin.parser.FindRel qfind) result
         (instance? datalevin.parser.FindTuple qfind) (first result)

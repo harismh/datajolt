@@ -29,6 +29,7 @@ with tempfile.TemporaryDirectory(prefix="datalevin-jolt-") as temp:
     run("test/index_order.clj", root / "unicode")
     run("test/parity.clj", root / "parity")
     run("test/predicates.clj", root / "predicates")
+    run("test/minimum.clj", root / "minimum")
     # Hold one live connection and an older view while another process commits.
     ready = root / "reader-ready"
     db = root / "visibility"
