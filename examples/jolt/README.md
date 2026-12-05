@@ -58,6 +58,20 @@ python3 examples/jolt/test/compare-parity.py --case examples/jolt/test/predicate
 python3 examples/jolt/test/compare-parity.py --case examples/jolt/test/identity.clj
 ```
 
+## IMDb Join Order Benchmark coverage
+
+Run `python3 examples/jolt/test/job.py` from the repository root after compiling the JVM classes above. It accepts the same `--jvm-root` and `--jvm-cp` overrides as the other parity checks. The probe loads the upstream benchmark namespace on the JVM and resolves every entry in its published query registry to its value. It passes those values and the JVM parser’s normalized trees to a native Jolt REPL. The comparison checks each query name, find projection, input binding, ordered clause, node type, variable, constant and function symbol. The benchmark definition file has Git blob `ac3596dedac728d62de7012af61608f12aeb8b55`. [Upstream JOB definitions](https://github.com/datalevin/datalevin/blob/fc56446e29e0384e4ce5e373c29b6c524c263255/benchmarks/JOB-bench/src/datalevin_bench/core.clj#L562)
+
+| Jolt v0.8.33 result | Coverage |
+| --- | ---: |
+| Query parser trees matching JVM Datalevin | 113 / 113 |
+| Parsed patterns, predicates and function bindings | 1,700 / 404 / 1 |
+| Parsed aggregate projections | 282 `min`, 1 `datalevin-bench.core/sql-min` |
+| Original queries completing through public `d/q` on the fixture | 0 / 113 |
+| First executor rejection | 98 unsupported predicates, 15 unsupported projections |
+
+The fixture has eight entities and twelve facts. All 113 originals have an aggregate projection. Query 2a reaches that unsupported projection on Jolt. Its original JVM result is `[["Alpha"]]`. As a separate execution control, replacing just 2a’s projection with `?t.title` returns both matching titles, Alpha and Zulu, on both hosts. The probe requires no IMDb dataset and measures no query throughput.
+
 ## Work board
 
 From any checkout of the branch, `script/jolt-board list` shows ownership and status, and `script/jolt-board ready` shows cards whose dependencies were accepted. Each card defines its write paths and acceptance criteria. Proposed work stays in the backlog until the coordinator selects it with `script/jolt-board queue ID`. The JSON catalog lives alongside this guide. Updates are locked across processes and replaced atomically.

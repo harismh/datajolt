@@ -192,6 +192,31 @@
         "examples/jolt/test/aggregates.clj"
       ],
       "accept": "Match JVM output for grouping, scalar aggregates, duplicate values, :with and empty results."
+    },
+    {
+      "id": "JOLT-10",
+      "role": "astra",
+      "state": "done",
+      "requires": [
+        "JOLT-7"
+      ],
+      "title": "Compare the complete upstream JOB corpus on Jolt and JVM",
+      "paths": [
+        "examples/jolt/test/job*",
+        "examples/jolt/README.md"
+      ],
+      "accept": "Resolve all 113 benchmark query vars from upstream, compare normalized parsed structure on both hosts, and exercise the native public query API on a tiny fixture.",
+      "evidence": {
+        "paths": [
+          "examples/jolt/test/job.py",
+          "examples/jolt/test/job.clj",
+          "examples/jolt/test/job-jvm.clj",
+          "examples/jolt/README.md"
+        ],
+        "check": "python3 examples/jolt/test/job.py after clojure -T:build compile-java with JOLT and DATALEVIN_DLMDB_LIBRARY configured",
+        "result": "All 113 typed parser trees matched. Native public d/q completed 0 unchanged JOB queries on the 12-fact fixture: 98 stopped at unsupported predicates and 15 at aggregate projection. Original JVM 2a returned Alpha. Both hosts returned Alpha and Zulu using the original seven WHERE clauses and a variable projection."
+      },
+      "verification": "Two complete JVM/Jolt replays passed. The benchmark query source blob matched pinned upstream. The native REPL reported 1,700 patterns, 404 predicates, one function binding, 282 min and one qualified sql-min."
     }
   ]
 }
