@@ -7,6 +7,7 @@
                      :linux (or library "libdlmdb.so")}))
 (ffi/defcfn error-text "mdb_strerror" [:int] :string)
 (ffi/defcfn create-env "mdb_env_create" [:pointer] :int)
+(ffi/defcfn max-key-size "mdb_env_get_maxkeysize" [:pointer] :int)
 (ffi/defcfn set-mapsize "mdb_env_set_mapsize" [:pointer :size_t] :int)
 (ffi/defcfn open-darwin "mdb_env_open" [:pointer :string :uint :uint16] :int)
 (ffi/defcfn open-linux "mdb_env_open" [:pointer :string :uint :uint] :int)
@@ -50,7 +51,7 @@
       (let [txn (ffi/read out :pointer)
             result (try
                      (check :dbi-open (open-dbi txn nil 0 dbi))
-                     (f [txn (ffi/read dbi :uint)])
+                     (f [txn (ffi/read dbi :uint) (max-key-size env)])
                      (catch Throwable e (abort-txn txn) (throw e)))]
         ;; mdb_txn_commit consumes the handle, including on failure.
         (if write? (check :txn-commit (commit-txn txn)) (abort-txn txn))
@@ -83,20 +84,28 @@
         (do (write-text! arena v value)
             (check :put (put-val txn dbi k v 0)))))))
 
-(defn reduce-entries [[txn dbi] f init]
-  (with-open [arena (ffi/confined-arena)]
-    (let [out (ffi/alloc arena :pointer)
-          k (ffi/alloc arena mdb-val) v (ffi/alloc arena mdb-val)]
-      (check :cursor-open (open-cursor txn dbi out))
-      (let [cursor (ffi/read out :pointer)]
-        (try
-          (loop [acc init, op 0] ; MDB_FIRST / MDB_NEXT
-            (let [rc (cursor-get cursor k v op)]
-              (if (= rc not-found) acc
-                  (do (check :cursor-get rc)
-                      (let [next (f acc (read-text k) (read-text v))]
-                        (if (reduced? next) @next (recur next 8)))))))
-          (finally (close-cursor cursor)))))))
+(defn reduce-entries
+  ([txn f init] (reduce-entries txn nil nil f init))
+  ([[txn dbi] lower upper f init]
+   (with-open [arena (ffi/confined-arena)]
+     (let [out (ffi/alloc arena :pointer)
+           k (ffi/alloc arena mdb-val) v (ffi/alloc arena mdb-val)]
+       (check :cursor-open (open-cursor txn dbi out))
+       (let [cursor (ffi/read out :pointer)]
+         (try
+           (when lower (write-text! arena k lower))
+           (loop [acc init, op (if lower 17 0)] ; MDB_SET_RANGE / MDB_FIRST
+             (let [rc (cursor-get cursor k v op)]
+               (if (= rc not-found)
+                 acc
+                 (do
+                   (check :cursor-get rc)
+                   (let [key (read-text k)]
+                     (if (and upper (not (neg? (compare key upper))))
+                       acc
+                       (let [next (f acc key (read-text v))]
+                         (if (reduced? next) @next (recur next 8))))))))) ; MDB_NEXT
+           (finally (close-cursor cursor))))))))
 
 (defn populated? [[txn dbi]]
   ;; Test only whether a key exists: a foreign environment can contain binary

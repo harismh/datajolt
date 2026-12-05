@@ -1,0 +1,42 @@
+(ns datalevin.jolt.ave
+  "Lexicographic ASCII keys for Jolt's typed attribute/value index.")
+
+(def prefix "a/")
+
+(defn- utf8-key [s]
+  (let [out (StringBuilder.)]
+    (doseq [byte (.getBytes ^String s "UTF-8")]
+      (.append out (format "%02x" (bit-and 255 byte))))
+    (str out)))
+
+(defn- keyword-key [kw]
+  (str (if-let [ns (namespace kw)] (str "1" (utf8-key ns)) "0")
+       "!" (utf8-key (name kw)) "!"))
+
+(defn attribute-prefix [attr]
+  (when (keyword? attr) (str prefix (keyword-key attr))))
+
+(defn- integer-key [x]
+  (format "%020d" (+ (bigint x) 9223372036854775808N)))
+
+(defn value-key [type value]
+  (case type
+    :db.type/string (when (string? value) (str (utf8-key value) "!"))
+    :db.type/boolean (when (boolean? value) (if value "1!" "0!"))
+    :db.type/keyword (when (keyword? value) (keyword-key value))
+    :db.type/long (when (and (integer? value) (<= Long/MIN_VALUE value Long/MAX_VALUE))
+                    (integer-key value))
+    :db.type/ref (when (and (integer? value) (<= 1 value Long/MAX_VALUE))
+                   (integer-key value))
+    nil))
+
+(defn entity-key [eid]
+  (when (and (integer? eid) (<= 1 eid Long/MAX_VALUE))
+    (integer-key eid)))
+
+(defn fact-key [type e a v]
+  (str (attribute-prefix a) (value-key type v) (entity-key e)))
+
+(defn upper-bound [prefix]
+  ;; Every key continuation is ASCII and sorts below "~".
+  (str prefix "~"))
