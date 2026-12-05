@@ -17,6 +17,7 @@ with tempfile.TemporaryDirectory(prefix="datalevin-jolt-") as temp:
     run("test/sales.clj", "seed", root / "sales")
     run("test/sales.clj", "check", root / "sales", "test/sales17.edn")
     run("test/transactions.clj", root / "transactions")
+    run("test/identity.clj", root / "identity")
     run("test/cursor_join.clj", "seed", root / "cursor-join")
     run("test/cursor_join.clj", "observe", root / "cursor-join", jolt)
     run("test/access.clj")

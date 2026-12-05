@@ -20,6 +20,8 @@ ready.add_argument("role", nargs="?", choices=["sol", "luna"])
 commands.add_parser("list", help="list all cards")
 show = commands.add_parser("show")
 show.add_argument("id")
+queue = commands.add_parser("queue", help="mark a proposed backlog card ready for dispatch")
+queue.add_argument("id")
 accept = commands.add_parser("accept", help="accept a worker submission after independent verification")
 accept.add_argument("id")
 accept.add_argument("--check", required=True)
@@ -78,6 +80,13 @@ with LOCK.open("a") as lock:
         parser.exit(2, "No matching card. Use ready or show.\n")
     if args.action == "show":
         print(json.dumps(card, indent=2, ensure_ascii=False))
+        raise SystemExit(0)
+    if args.action == "queue":
+        if card["state"] != "backlog":
+            parser.exit(2, "Only backlog cards can be queued.\n")
+        card["state"] = "ready"
+        write(board)
+        print(card["id"], "ready")
         raise SystemExit(0)
     if args.action == "accept":
         if card["state"] != "review":

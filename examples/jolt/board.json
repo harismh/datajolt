@@ -91,7 +91,7 @@
     {
       "id": "JOLT-5",
       "role": "luna",
-      "state": "active",
+      "state": "done",
       "requires": [
         "JOLT-3"
       ],
@@ -102,12 +102,21 @@
         "examples/jolt/test/access.clj"
       ],
       "accept": "Implement common comparison predicates in conjunctions. Compare bound variables, constants, ordering and empty results with independent JVM execution.",
-      "claim": "7b6aa734779e4f878809a27dccd91242"
+      "evidence": {
+        "paths": [
+          "src/datalevin/jolt/query.cljc",
+          "examples/jolt/test/predicates.clj",
+          "examples/jolt/test/access.clj"
+        ],
+        "check": "script/test-jolt; python3 examples/jolt/test/compare-parity.py --case examples/jolt/test/predicates.clj with a prepared JVM checkout; actual Jolt REPL load of predicates.clj; repeat for parity.clj.",
+        "result": "PASS: full Jolt checks, JVM and Jolt predicate EDN match, REPL output matches; transaction/query parity remains matching. Unbound and unsupported predicate checks validated on empty data; indexed join test accesses 2 candidates."
+      },
+      "verification": "Astra independently ran the complete Jolt suite and compared the predicates fixture with JVM Datalevin including long 42 versus double 42.0, source order, string bounds, missing inputs and unbound variables; outputs matched."
     },
     {
       "id": "JOLT-6",
       "role": "sol",
-      "state": "ready",
+      "state": "done",
       "requires": [
         "JOLT-4"
       ],
@@ -115,14 +124,26 @@
       "paths": [
         "src/datalevin/core.jolt",
         "src/datalevin/jolt/query.cljc",
-        "examples/jolt/test/cursor_join.clj"
+        "examples/jolt/test/cursor_join.clj",
+        "src/datalevin/jolt/lmdb.jolt"
       ],
-      "accept": "Probe only matching native index ranges for a disk-backed bound join. Check a stale snapshot and a concurrent writer, and count visited keys without materializing every entity."
+      "accept": "Probe only matching native index ranges for a disk-backed bound join. Check a stale snapshot and a concurrent writer, and count visited keys without materializing every entity.",
+      "evidence": {
+        "paths": [
+          "src/datalevin/core.jolt",
+          "src/datalevin/jolt/lmdb.jolt",
+          "src/datalevin/jolt/query.cljc",
+          "examples/jolt/test/cursor_join.clj"
+        ],
+        "check": "With Jolt v0.8.33 and DATALEVIN_DLMDB_LIBRARY set, from examples/jolt run jolt run test/cursor_join.clj seed <fresh-db> then jolt run test/cursor_join.clj observe <db> <absolute-jolt>. Also ran script/test-jolt with a31f1e25 transaction.cljc isolated via -Scp while JOLT-7 was in progress.",
+        "result": "Cursor fixture and independent coordinator replay passed. Cold reopen opened one shared DBI and read one header, d/db read one header and retained one reader, and d/q accessed one AVE row, its boundary, and one entity by key. Zero e/ enumeration across reopen + db + q on 512 facts. Independent writers committed before first query, between AV/E probes, and after close. Refresh and close each materialized 511 entity records and released one retained reader; stale and closed queries preserved their revision. Injected close failure released the reader and env exactly once. Isolated smoke passed sales, transactions, cursor fixture and access, then reached an expected native-index assertion update for the first materializing overflow fallback, owned by coordinator."
+      },
+      "verification": "Astra replayed cold reopen, capture and q with concurrent writers: 1 DBI open, 2 header points, 2 AVE cursor visits, 1 matching AVE row and 1 entity point, no full scan until refresh. Verified failure/retry preserves the old read revision, close releases native resources on error, and oversized fallback scans once."
     },
     {
       "id": "JOLT-7",
       "role": "luna",
-      "state": "ready",
+      "state": "done",
       "requires": [
         "JOLT-5"
       ],
@@ -131,7 +152,46 @@
         "src/datalevin/jolt/transaction.cljc",
         "examples/jolt/test/identity.clj"
       ],
-      "accept": "Match JVM behavior for lookup refs, identity upserts and conflicting transactions; preserve branch snapshot and rollback behavior."
+      "accept": "Match JVM behavior for lookup refs, identity upserts and conflicting transactions; preserve branch snapshot and rollback behavior.",
+      "evidence": {
+        "paths": [
+          "src/datalevin/jolt/transaction.cljc",
+          "examples/jolt/test/identity.clj"
+        ],
+        "check": "script/test-jolt; JOLT=... DATALEVIN_DLMDB_LIBRARY=... python3 examples/jolt/test/compare-parity.py --case examples/jolt/test/identity.clj --jvm-root \"$JVM_ROOT\" --jvm-cp \"$JVM_CP\"; load identity.clj in `jolt repl` with a fresh dbdir",
+        "result": "PASS: full Jolt checks and JVM/Jolt EDN match. Identity lookup and id/ref upserts, repeated and coalesced tempids, many-ref lookup, same-tx prior identity lookup, conflict rollback, reopen and next ID verified; failed future/retracted lookups and explicit conflicts matched JVM. No-id retry allocated 31 after failed explicit 999/998 writes."
+      },
+      "verification": "Astra independently replayed the complete native suite and compared identity.clj on Jolt v0.8.33 and the pinned JVM. Both returned the same five persisted rows, friend 10, friends [20 23], and next ID 31 after failed writes claiming IDs 998/999. The full suite also passed with the final per-transaction ownership map."
+    },
+    {
+      "id": "JOLT-8",
+      "role": "sol",
+      "state": "backlog",
+      "requires": [
+        "JOLT-6"
+      ],
+      "title": "Bound the cost of completing a short-lived native read",
+      "paths": [
+        "src/datalevin/core.jolt",
+        "src/datalevin/jolt/lmdb.jolt",
+        "examples/jolt/test/scoped_read.clj"
+      ],
+      "accept": "Provide a scoped read with deterministic release and no full entity traversal on exit. Keep ordinary immutable view behavior and measure the complete open, query and close path."
+    },
+    {
+      "id": "JOLT-9",
+      "role": "luna",
+      "state": "backlog",
+      "requires": [
+        "JOLT-5"
+      ],
+      "title": "Add grouped count and sum with :with semantics",
+      "paths": [
+        "src/datalevin/jolt/query.cljc",
+        "src/datalevin/jolt/aggregate.cljc",
+        "examples/jolt/test/aggregates.clj"
+      ],
+      "accept": "Match JVM output for grouping, scalar aggregates, duplicate values, :with and empty results."
     }
   ]
 }
