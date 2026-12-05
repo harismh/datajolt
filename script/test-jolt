@@ -17,6 +17,8 @@ with tempfile.TemporaryDirectory(prefix="datalevin-jolt-") as temp:
     run("test/sales.clj", "seed", root / "sales")
     run("test/sales.clj", "check", root / "sales", "test/sales17.edn")
     run("test/transactions.clj", root / "transactions")
+    run("test/cursor_join.clj", "seed", root / "cursor-join")
+    run("test/cursor_join.clj", "observe", root / "cursor-join", jolt)
     run("test/access.clj")
     migration = root / "migration"
     migration.mkdir()
@@ -29,6 +31,7 @@ with tempfile.TemporaryDirectory(prefix="datalevin-jolt-") as temp:
     # Hold one live connection and an older view while another process commits.
     ready = root / "reader-ready"
     db = root / "visibility"
+    run("test/process_visibility.clj", "seed", db)
     reader = subprocess.Popen([jolt, "test/process_visibility.clj", "observe", str(db), str(ready)],
                               cwd=project, text=True, stdin=subprocess.PIPE)
     try:

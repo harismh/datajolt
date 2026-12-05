@@ -1,5 +1,5 @@
 (ns datalevin.core
-  "Embedded Datalevin subset for Jolt. Each db is an immutable materialized view."
+  "Embedded Datalevin subset for Jolt. Each db is an immutable revision view."
   (:require [clojure.edn :as edn]
             [clojure.java.io :as io]
             [datalevin.jolt.ave :as ave]
@@ -10,17 +10,29 @@
 (def ^:private header-key "datalevin/jolt/header")
 (def ^:private connections (atom {}))
 
-(declare db close)
+(declare db close snapshot-data)
 (deftype Connection [path env cached]
   clojure.lang.IDeref
   (deref [this] (db this))
   java.io.Closeable
   (close [this] (close this)))
 
-(defrecord Database [schema entities ave revision])
-(defn- snapshot [conn header entities]
-  (with-meta (->Database (:schema header) entities (query/index-entities entities) (:revision header))
-    {::connection conn}))
+(deftype Database [conn schema revision materialized]
+  clojure.lang.ILookup
+  (valAt [this k] (.valAt this k nil))
+  (valAt [this k not-found]
+    (case k
+      :schema schema
+      :revision revision
+      :entities (:entities (snapshot-data this))
+      :ave (:ave (snapshot-data this))
+      not-found)))
+
+(defn- entity-view [entities]
+  {:entities entities :ave (query/index-entities entities)})
+
+(defn- snapshot [conn header data]
+  (Database. conn (:schema header) (:revision header) (atom data)))
 
 (defn- encode [value]
   (binding [*print-length* nil *print-level* nil *print-readably* true *print-meta* false *print-dup* false]
@@ -109,79 +121,174 @@
 
 (defn closed? [^Connection conn] (nil? @(.-env conn)))
 
+(defn- snapshot-data [^Database database]
+  (let [state (.-materialized database)
+        conn (.-conn database)]
+    (or @state
+        (locking conn
+          (or @state
+              (let [{:keys [view txn]} @(.-cached conn)]
+                (when-not (and (identical? database view) txn)
+                  (throw (ex-info "Database snapshot reader is unavailable" {:revision (:revision database)})))
+                (let [data (entity-view (read-entities txn))]
+                  (reset! state data)
+                  data)))))))
+
+(defn- retire-reader! [^Connection conn closing?]
+  (when-let [{:keys [view txn]} @(.-cached conn)]
+    (when txn
+      (try
+        ;; Preserve the old revision before releasing its native reader.
+        (snapshot-data view)
+        (finally
+          ;; A failed refresh/write can be retried against the original reader.
+          ;; Closing must release it even if materialization itself failed.
+          (let [data @(.-materialized ^Database view)]
+            (when (or closing? data)
+              (reset! (.-cached conn) (when data {:view view}))
+              (lmdb/release-read txn))))))))
+
 (defn close [^Connection conn]
   ;; Registry before connection is the lock order used by both open and close.
   (locking connections
     (locking conn
       (when-let [handle @(.-env conn)]
-        (reset! (.-env conn) nil)
-        (reset! (.-cached conn) nil)
-        (swap! connections dissoc (.-path conn))
-        (lmdb/close-env handle))))
+        (try
+          (retire-reader! conn true)
+          (finally
+            (reset! (.-env conn) nil)
+            (reset! (.-cached conn) nil)
+            (swap! connections dissoc (.-path conn))
+            (lmdb/close-env handle))))))
   nil)
 
-(defn- current-view [^Connection conn txn h]
-  (let [prior @(.-cached conn)]
-    (if (and prior (= (:revision h) (:revision prior))) prior
-        (snapshot conn h (read-entities txn)))))
+(defn- open-env! [^Connection conn]
+  (or @(.-env conn)
+      (throw (ex-info "Connection is closed" {:path (.-path conn)}))))
 
-(defn- with-txn [^Connection conn write? f]
+(defn db [^Connection conn]
   (locking conn
-    (if-let [handle @(.-env conn)]
-      (let [value (lmdb/transact handle write? f)]
-        ;; Publish only after a successful native commit. An intervening writer in
-        ;; another process is detected from the next native transaction's header.
-        (reset! (.-cached conn) (if write? (:db-after value) value))
-        value)
-      (throw (ex-info "Connection is closed" {:path (.-path conn)})))))
+    (let [txn (lmdb/retain-read (open-env! conn))
+          adopted? (volatile! false)]
+      (try
+        (let [h (header txn)
+              prior (:view @(.-cached conn))]
+          (if (and prior (= (:revision h) (:revision prior)))
+            prior
+            (do
+              (retire-reader! conn false)
+              (let [view (snapshot conn h nil)]
+                (reset! (.-cached conn) {:view view :txn txn :header h})
+                (vreset! adopted? true)
+                view))))
+        (finally
+          (when-not @adopted? (lmdb/release-read txn)))))))
 
-(defn db [conn]
-  (with-txn conn false (fn [txn] (current-view conn txn (header txn)))))
+(defn transact! [^Connection conn tx-data]
+  (locking conn
+    (let [env (open-env! conn)]
+      (retire-reader! conn false)
+      (let [result
+            (lmdb/transact
+              env true
+              (fn [txn]
+                ;; Allocate IDs and commit entity, index and header changes together.
+                (let [h (header txn)
+                      prior (:view @(.-cached conn))
+                      before (if (and prior (= (:revision h) (:revision prior)))
+                               prior
+                               (snapshot conn h (entity-view (read-entities txn))))
+                      {:keys [entities high-id tempids changed tx-data]}
+                      (tx/apply-tx (:schema h) (:entities before) (:high-id h) tx-data)
+                      overflow (reduce (partial maintain-index! txn (:schema h)) (:ave-overflow h) tx-data)
+                      after-h (assoc h :revision (inc (:revision h)) :high-id high-id :ave-overflow overflow)]
+                  (doseq [id changed]
+                    (lmdb/store! txn (str "e/" id) (when-let [attrs (get entities id)] (encode attrs))))
+                  (lmdb/store! txn header-key (encode after-h))
+                  {:db-before before
+                   :db-after (snapshot conn after-h
+                                       {:entities entities
+                                        :ave (reduce query/index-change (:ave before) tx-data)})
+                   :tempids tempids :tx-data tx-data})))]
+        ;; Publish only after a successful native commit.
+        (reset! (.-cached conn) {:view (:db-after result)})
+        result))))
 
-(defn transact! [conn tx-data]
-  (with-txn
-    conn true
-    (fn [txn]
-      ;; Read and update inside the same DLMDB write transaction, including
-      ;; id allocation. Other processes can commit between separate calls.
-      (let [h (header txn)
-            before (current-view conn txn h)
-            {:keys [entities high-id tempids changed tx-data]}
-            (tx/apply-tx (:schema h) (:entities before) (:high-id h) tx-data)
-            overflow (reduce (partial maintain-index! txn (:schema h)) (:ave-overflow h) tx-data)
-            after-h (assoc h :revision (inc (:revision h)) :high-id high-id :ave-overflow overflow)]
-        (doseq [id changed]
-          (lmdb/store! txn (str "e/" id) (when-let [attrs (get entities id)] (encode attrs))))
-        (lmdb/store! txn header-key (encode after-h))
-        {:db-before before
-         :db-after (assoc before :entities entities :revision (:revision after-h)
-                         :ave (reduce query/index-change (:ave before) tx-data))
-         :tempids tempids :tx-data tx-data}))))
+(defn- with-snapshot-txn [^Database database f]
+  (let [conn (.-conn database)]
+    (locking conn
+      (let [{:keys [view txn] h :header} @(.-cached conn)]
+        (if (and txn (identical? view database))
+          (f txn h)
+          (when-let [env @(.-env conn)]
+            (lmdb/transact
+              env false
+              (fn [txn]
+                (let [h (header txn)]
+                  (when (= (:revision database) (:revision h))
+                    (f txn h)))))))))))
+
+(defn- scan-ave [txn h attr lower upper]
+  (let [overflow (:ave-overflow h)]
+    (when (and (= 2 (:datalevin.jolt/format h))
+               (if attr (not (contains? overflow attr)) (empty? overflow))
+               (<= (count lower) (nth txn 2)))
+      (if (neg? (compare lower upper))
+        (lmdb/reduce-entries txn lower upper
+                             (fn [triples _ raw] (conj triples (edn/read-string raw))) [])
+        []))))
+
+(defn- ava-scan [txn h attr value]
+  (when-let [prefix (ave/attribute-prefix attr)]
+    (let [encoded (when (some? value)
+                    (ave/value-key (get-in h [:schema attr :db/valueType]) value))]
+      (when (or (nil? value) encoded)
+        (let [lower (str prefix encoded)]
+          (scan-ave txn h attr lower (ave/upper-bound lower)))))))
+
+(defn- native-probe [txn h database cached-entities e a v]
+  (or (cond
+        (some? e)
+        (when (ave/entity-key e)
+          (let [attrs (if (contains? @cached-entities e)
+                        (get @cached-entities e)
+                        (let [attrs (some-> (lmdb/lookup txn (str "e/" e)) edn/read-string)]
+                          (vswap! cached-entities assoc e attrs)
+                          attrs))]
+            (query/facts {:entities {e attrs}} e a v)))
+
+        a (ava-scan txn h a v)
+        (nil? v) (scan-ave txn h nil ave/prefix (ave/upper-bound ave/prefix)))
+      (query/facts (snapshot-data database) e a v)))
+
+(defn- native-probe-cost [[e a v]]
+  (cond
+    (some? e) 1
+    (and a (some? v)) 2
+    a 3
+    :else 4))
 
 (defn q [query-form database & args]
   (when-not (instance? Database database)
     (throw (ex-info "Expected a database from datalevin.core/db" {})))
-  (query/execute query-form database args))
+  (if-let [result (with-snapshot-txn
+                    database
+                    (fn [txn h]
+                      ;; Wrap the result to distinguish a nil scalar from a stale view.
+                      [(query/execute-with
+                         query-form args
+                         (partial native-probe txn h database (volatile! {}))
+                         (if-let [data @(.-materialized ^Database database)]
+                           (partial query/candidate-count data)
+                           native-probe-cost))]))]
+    (first result)
+    (query/execute query-form (snapshot-data database) args)))
 
-(defn count-datoms [database e a v] (count (query/facts database e a v)))
+(defn count-datoms [database e a v]
+  (count (query/facts (snapshot-data database) e a v)))
 
 (defn- native-ave [database attr lower upper]
-  (when-let [^Connection conn (::connection (meta database))]
-    (locking conn
-      (when-let [env @(.-env conn)]
-        (lmdb/transact
-          env false
-          (fn [txn]
-            (let [h (header txn)
-                  overflow (:ave-overflow h)]
-              (when (and (= (:revision database) (:revision h))
-                         (= 2 (:datalevin.jolt/format h))
-                         (if attr (not (contains? overflow attr)) (empty? overflow))
-                         (<= (count lower) (nth txn 2)))
-                (if (neg? (compare lower upper))
-                  (lmdb/reduce-entries txn lower upper
-                                       (fn [triples _ raw] (conj triples (edn/read-string raw))) [])
-                  [])))))))))
+  (with-snapshot-txn database #(scan-ave %1 %2 attr lower upper)))
 
 (defn- native-datoms [database a v e]
   (cond
@@ -212,9 +319,9 @@
         (sort-by (fn [[e a v]]
                    [e (ave/attribute-prefix a)
                     (ave/value-key (get-in database [:schema a :db/valueType]) v)])
-                 (query/facts database x y z))
+                 (query/facts (snapshot-data database) x y z))
         (or (native-datoms database x y z)
-            (sort-by (partial ave-order (:schema database)) (query/facts database z x y)))))))
+            (sort-by (partial ave-order (:schema database)) (query/facts (snapshot-data database) z x y)))))))
 
 (defn index-range
   "Return datoms for attr inside the inclusive AVE bounds. A nil bound is open."
@@ -229,7 +336,7 @@
         (or (when (and (or (nil? start) first-key) (or (nil? end) last-key))
               (native-ave database attr (str prefix first-key)
                           (ave/upper-bound (str prefix last-key))))
-            (->> (query/facts database nil attr nil)
+            (->> (query/facts (snapshot-data database) nil attr nil)
                  (filter (fn [[_ _ value]]
                            (let [key (ave/value-key type value)]
                              (and (or (nil? start)

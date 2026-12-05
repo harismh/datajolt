@@ -11,7 +11,7 @@
 (ffi/defcfn set-mapsize "mdb_env_set_mapsize" [:pointer :size_t] :int)
 (ffi/defcfn open-darwin "mdb_env_open" [:pointer :string :uint :uint16] :int)
 (ffi/defcfn open-linux "mdb_env_open" [:pointer :string :uint :uint] :int)
-(ffi/defcfn close-env "mdb_env_close" [:pointer] :void)
+(ffi/defcfn close-raw-env "mdb_env_close" [:pointer] :void)
 (ffi/defcfn begin-txn "mdb_txn_begin" [:pointer :pointer :uint :pointer] :int)
 (ffi/defcfn abort-txn "mdb_txn_abort" [:pointer] :void)
 (ffi/defcfn commit-txn "mdb_txn_commit" [:pointer] :int)
@@ -30,6 +30,24 @@
   (when-not (zero? rc)
     (throw (ex-info (str op ": " (error-text rc)) {:op op :code rc}))))
 
+(defn- start-txn [env write?]
+  (with-open [arena (ffi/confined-arena)]
+    (let [out (ffi/alloc arena :pointer)]
+      (check :txn-begin (begin-txn env ffi/null (if write? 0 131072) out)) ; MDB_RDONLY
+      (ffi/read out :pointer))))
+
+(defn- main-dbi [env]
+  ;; Open and publish the DBI once, before any other transaction uses it.
+  (with-open [arena (ffi/confined-arena)]
+    (let [out (ffi/alloc arena :uint)
+          txn (start-txn env false)
+          dbi (try
+                (check :dbi-open (open-dbi txn nil 0 out))
+                (ffi/read out :uint)
+                (catch Throwable e (abort-txn txn) (throw e)))]
+      (check :txn-commit (commit-txn txn))
+      dbi)))
+
 (defn open [path]
   (with-open [arena (ffi/confined-arena)]
     (let [out (ffi/alloc arena :pointer)]
@@ -40,22 +58,26 @@
           (check :env-open
                  ((if (= "Mac OS X" (System/getProperty "os.name")) open-darwin open-linux)
                   env path 2097152 384)) ; MDB_NOTLS, mode 0600
-          env
-          (catch Throwable e (close-env env) (throw e)))))))
+          [env (main-dbi env) (max-key-size env)]
+          (catch Throwable e (close-raw-env env) (throw e)))))))
 
-(defn transact [env write? f]
-  (with-open [arena (ffi/confined-arena)]
-    (let [out (ffi/alloc arena :pointer)
-          dbi (ffi/alloc arena :uint)]
-      (check :txn-begin (begin-txn env ffi/null (if write? 0 131072) out))
-      (let [txn (ffi/read out :pointer)
-            result (try
-                     (check :dbi-open (open-dbi txn nil 0 dbi))
-                     (f [txn (ffi/read dbi :uint) (max-key-size env)])
-                     (catch Throwable e (abort-txn txn) (throw e)))]
-        ;; mdb_txn_commit consumes the handle, including on failure.
-        (if write? (check :txn-commit (commit-txn txn)) (abort-txn txn))
-        result))))
+(defn close-env [[env]]
+  (close-raw-env env))
+
+(defn transact [[env dbi key-size] write? f]
+  (let [txn (start-txn env write?)
+        result (try
+                 (f [txn dbi key-size])
+                 (catch Throwable e (abort-txn txn) (throw e)))]
+    ;; mdb_txn_commit consumes the handle, including on failure.
+    (if write? (check :txn-commit (commit-txn txn)) (abort-txn txn))
+    result))
+
+(defn retain-read [[env dbi key-size]]
+  [(start-txn env false) dbi key-size])
+
+(defn release-read [[txn]]
+  (abort-txn txn))
 
 (defn- write-text! [arena slot text]
   (let [bs (.getBytes ^String text "UTF-8")]

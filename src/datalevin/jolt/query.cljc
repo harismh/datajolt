@@ -96,7 +96,7 @@
           row (map vector terms fact)))
 
 ;; Count index candidates before applying repeated-variable and constant checks.
-(defn- candidate-count [{:keys [entities ave]} [e a v]]
+(defn candidate-count [{:keys [entities ave]} [e a v]]
   (cond
     (some? e)
     (let [attrs (get entities e)]
@@ -125,12 +125,12 @@
 (defn- lookup-for [row terms]
   (mapv #(value-of row %) terms))
 
-(defn- choose-pattern [db row patterns]
+(defn- choose-pattern [estimate row patterns]
   (if (= 1 (count patterns))
     [0 (lookup-for row (first patterns))]
     (reduce-kv (fn [[_ _ best-count :as best] i terms]
                  (let [lookup (lookup-for row terms)
-                       n (candidate-count db lookup)]
+                       n (estimate lookup)]
                    (cond
                      (zero? n) (reduced nil)
                      (or (nil? best-count) (< n best-count)) [i lookup n]
@@ -163,26 +163,26 @@
   (let [values (mapv #(value-of row %) args)]
     (compare-values op (first values) (second values))))
 
-(defn- join-results [db vars result row patterns predicates]
+(defn- join-results [probe estimate vars result row patterns predicates]
   (if-let [[i clause] (first (keep-indexed
                               (fn [i clause]
                                 (when (ready-predicate? row clause) [i clause])) predicates))]
     (if (run-predicate row clause)
-      (join-results db vars result row patterns
+      (join-results probe estimate vars result row patterns
                     (into (subvec predicates 0 i) (subvec predicates (inc i))))
       result)
     (if (empty? patterns)
       (if (empty? predicates)
         (conj result (mapv row vars))
         (unsupported "unbound predicate argument" (mapv :args predicates)))
-      (if-let [[i [e a v]] (choose-pattern db row patterns)]
+      (if-let [[i [e a v]] (choose-pattern estimate row patterns)]
         (let [terms (nth patterns i)
               remaining (into (subvec patterns 0 i) (subvec patterns (inc i)))]
           (reduce (fn [result fact]
                     (if-let [bindings (match-row row terms fact)]
-                      (join-results db vars result bindings remaining predicates)
+                      (join-results probe estimate vars result bindings remaining predicates)
                       result))
-                  result (facts db e a v)))
+                  result (probe e a v)))
         result))))
 
 (defn- inputs [qin args]
@@ -195,7 +195,7 @@
       (unsupported "inputs (expected one default database followed by scalar arguments)" vars))
     (zipmap (rest vars) args)))
 
-(defn execute [query db args]
+(defn execute-with [query args probe estimate]
   (let [qm (if (map? query) query (p/query->map query))]
     (when-not (every? #{:find :in :where} (keys qm))
       (unsupported "section" (keys qm)))
@@ -217,10 +217,13 @@
                        (when-not (instance? datalevin.parser.Variable el)
                          (unsupported "projection" el))
                        (:symbol el)) (p/find-elements qfind))
-          result (join-results db vars #{} initial patterns predicates)]
+          result (join-results probe estimate vars #{} initial patterns predicates)]
       (cond
         (instance? datalevin.parser.FindRel qfind) result
         (instance? datalevin.parser.FindTuple qfind) (first result)
         (instance? datalevin.parser.FindScalar qfind) (ffirst result)
         (instance? datalevin.parser.FindColl qfind) (mapv first result)
         :else (unsupported "find shape" qfind)))))
+
+(defn execute [query db args]
+  (execute-with query args (partial facts db) (partial candidate-count db)))

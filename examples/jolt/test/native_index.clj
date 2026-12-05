@@ -122,7 +122,10 @@
             [long-point trace] (cursor-observation #(d/datoms db :ave :idx/text long-text))]
         (verify-order! db)
         (verify! [{:e 100 :a :idx/text :v long-text}] long-point)
-        (verify! [] trace)
+        ;; Cold overflow fallback builds the immutable entity map on first use.
+        ;; Two entity records and the terminal MDB_NOTFOUND exhaust this cursor.
+        (verify! [[17 0] [8 0] [8 -30798]] trace)
+        (verify! [long-point []] (cursor-observation #(d/datoms db :ave :idx/text long-text)))
         (verify! [long-text] (mapv :v (d/index-range db :idx/text long-text long-text))))
       (d/transact! conn [[:db/retract 100 :idx/text long-text]])
       (let [[point trace] (cursor-observation #(d/datoms @conn :ave :idx/text "😀"))]
