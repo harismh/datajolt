@@ -63,12 +63,22 @@
              (q/execute '[:find ?e ?v :where [?e :label ?v] [?e]] updated []))))
 
 (defn unsupported-clause! []
+  (doseq [query ['[:find ?e :where [?e :missing 0] [(unknown ?e)]]
+                 '[:find ?e :where [?e :missing 0] [(foreign/= ?e 2)]]]]
+    (let [message (try
+                    (q/execute query (snapshot {}) [])
+                    (catch Exception ex (ex-message ex)))]
+      (verify! "Unsupported Jolt query predicate" message))))
+
+(defn unbound-predicate! []
   (let [message (try
-                  (q/execute '[:find ?e :where [?e :missing 0] [(= ?e 2)]] (snapshot {}) [])
+                  (q/execute '[:find ?e :where [?e :missing 0] [(> ?unknown 2)]] (snapshot {}) [])
                   (catch Exception ex (ex-message ex)))]
-    (verify! "Unsupported Jolt query clause" message)))
+    (verify! "Unsupported Jolt query unbound predicate variable" message)))
+
 
 (skewed-join!)
 (pattern-coverage!)
 (index-changes!)
 (unsupported-clause!)
+(unbound-predicate!)

@@ -59,6 +59,29 @@
     (unsupported "clause" clause))
   (into (mapv term (:pattern clause)) (repeat (- 3 (count (:pattern clause))) [:any nil])))
 
+(def ^:private comparison-ops #{"=" "not=" "<" "<=" ">" ">=" "==" "!="})
+
+(defn- predicate [clause]
+  (let [op (when (instance? datalevin.parser.PlainSymbol (:fn clause))
+             (some-> (get-in clause [:fn :symbol]) str))
+        args (:args clause)]
+    (when-not (and (instance? datalevin.parser.Predicate clause)
+                   (contains? comparison-ops op)
+                   (= 2 (count args)))
+      (unsupported "predicate" clause))
+    {:kind :predicate
+     :op op
+     :args (mapv (fn [arg]
+                   (cond
+                     (instance? datalevin.parser.Variable arg) [:var (:symbol arg)]
+                     (instance? datalevin.parser.Constant arg) [:constant (:value arg)]
+                     :else (unsupported "predicate argument" arg))) args)}))
+
+(defn- compile-clause [clause]
+  (if (instance? datalevin.parser.Pattern clause)
+    {:kind :pattern :terms (pattern clause)}
+    (predicate clause)))
+
 (defn- value-of [row [kind x]]
   (case kind :constant x :var (get row x) nil))
 
@@ -114,18 +137,53 @@
                      :else best)))
                nil patterns)))
 
-(defn- join-results [db vars result row patterns]
-  (if (empty? patterns)
-    (conj result (mapv row vars))
-    (if-let [[i [e a v]] (choose-pattern db row patterns)]
-      (let [terms (nth patterns i)
-            remaining (into (subvec patterns 0 i) (subvec patterns (inc i)))]
-        (reduce (fn [result fact]
-                  (if-let [bindings (match-row row terms fact)]
-                    (join-results db vars result bindings remaining)
-                    result))
-                result (facts db e a v)))
-      result)))
+(defn- compare-ordered [x y]
+  ;; Comparison follows Clojure ordering for same-type values and numeric
+  ;; cross-types. Datalevin's full cross-type comparator is JVM-only.
+  (when-not (or (= (type x) (type y))
+                (and (number? x) (number? y)))
+    (unsupported "comparison types (expected matching types or numbers)" [x y]))
+  (compare x y))
+
+(defn- compare-values [op x y]
+  (case op
+    "=" (= x y)
+    "not=" (not= x y)
+    "==" (clojure.core/== x y)
+    "!=" (not= x y)
+    "<" (neg? (compare-ordered x y))
+    "<=" (not (pos? (compare-ordered x y)))
+    ">" (pos? (compare-ordered x y))
+    ">=" (not (neg? (compare-ordered x y)))))
+
+(defn- ready-predicate? [row {:keys [args]}]
+  (every? (fn [[kind x]] (or (= kind :constant) (contains? row x))) args))
+
+(defn- run-predicate [row {:keys [op args]}]
+  (let [values (mapv #(value-of row %) args)]
+    (compare-values op (first values) (second values))))
+
+(defn- join-results [db vars result row patterns predicates]
+  (if-let [[i clause] (first (keep-indexed
+                              (fn [i clause]
+                                (when (ready-predicate? row clause) [i clause])) predicates))]
+    (if (run-predicate row clause)
+      (join-results db vars result row patterns
+                    (into (subvec predicates 0 i) (subvec predicates (inc i))))
+      result)
+    (if (empty? patterns)
+      (if (empty? predicates)
+        (conj result (mapv row vars))
+        (unsupported "unbound predicate argument" (mapv :args predicates)))
+      (if-let [[i [e a v]] (choose-pattern db row patterns)]
+        (let [terms (nth patterns i)
+              remaining (into (subvec patterns 0 i) (subvec patterns (inc i)))]
+          (reduce (fn [result fact]
+                    (if-let [bindings (match-row row terms fact)]
+                      (join-results db vars result bindings remaining predicates)
+                      result))
+                  result (facts db e a v)))
+        result))))
 
 (defn- inputs [qin args]
   (let [vars (mapv (fn [input]
@@ -142,13 +200,24 @@
     (when-not (every? #{:find :in :where} (keys qm))
       (unsupported "section" (keys qm)))
     (let [{:keys [qfind qin qwhere]} (p/parse-query qm)
-          patterns (mapv pattern qwhere)
+          clauses (mapv compile-clause qwhere)
+          patterns (mapv :terms (filter #(= :pattern (:kind %)) clauses))
+          predicates (filterv #(= :predicate (:kind %)) clauses)
           initial (inputs qin args)
+          predicate-vars (into #{} (mapcat (fn [clause]
+                                             (keep (fn [[kind x]] (when (= kind :var) x))
+                                                   (:args clause))) predicates))
+          pattern-vars (into #{} (mapcat (fn [terms]
+                                           (keep (fn [[kind x]] (when (= kind :var) x)) terms))
+                                         patterns))
+          unbound-vars (seq (remove (into pattern-vars (keys initial)) predicate-vars))
+          _ (when unbound-vars
+              (unsupported "unbound predicate variable" (vec unbound-vars)))
           vars (mapv (fn [el]
                        (when-not (instance? datalevin.parser.Variable el)
                          (unsupported "projection" el))
                        (:symbol el)) (p/find-elements qfind))
-          result (join-results db vars #{} initial patterns)]
+          result (join-results db vars #{} initial patterns predicates)]
       (cond
         (instance? datalevin.parser.FindRel qfind) result
         (instance? datalevin.parser.FindTuple qfind) (first result)
