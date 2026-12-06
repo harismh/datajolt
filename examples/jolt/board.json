@@ -969,7 +969,13 @@
         "benchmarks/LDBC-SNB-bench"
       ],
       "checkpoint": "JOLT-60 admitted all 55085334 constructor Datoms, 55076359 unique EAV after reopen. Running the complete original native 21-case harness and actual optional SF1 147-entry parameter schedule on JOLT-61; exact JVM per-case comparisons retained separately.",
-      "owner": "astra_jolt"
+      "owner": "astra_jolt",
+      "active-work": "All 18 SF1 constructors and full reopened storage passed; Astra and Sol execute 21 bundled and the additional external SF1 parameter cases.",
+      "children": [
+        "JOLT-60",
+        "JOLT-61",
+        "JOLT-68"
+      ]
     },
     {
       "id": "JOLT-39",
@@ -1056,7 +1062,14 @@
         "benchmarks/idoc-bench"
       ],
       "prior-claim": "e0cbe6db242b43ebbf1ce7d52651015b",
-      "verification-pending": "Full original embedded driver at Jolt c5bd90aa27b314e59fb75e9206112811485ae466 and JVM fc56446e29e0384e4ce5e373c29b6c524c263255 passed 12/12 A,C,F × one/four workers × strict/relaxed WAL cells. 48 separate processes. Full schedules, point and update controls and all 20 query controls per cell matched. See examples/jolt/parity/idoc/embedded-captures.json and embedded-captures.tar.gz. Shared remote Datalevin URI remains open."
+      "verification-pending": "Full original embedded driver at Jolt c5bd90aa27b314e59fb75e9206112811485ae466 and JVM fc56446e29e0384e4ce5e373c29b6c524c263255 passed 12/12 A,C,F × one/four workers × strict/relaxed WAL cells. 48 separate processes. Full schedules, point and update controls and all 20 query controls per cell matched. See examples/jolt/parity/idoc/embedded-captures.json and embedded-captures.tar.gz. Shared remote Datalevin URI remains open.",
+      "owner": "astra_jolt",
+      "active-work": "12 original full embedded cases pass; full independent client/server run in progress on 336d40d18ac4eee09e81651c29fad28fb0bfd2c2 and JVM fc56446e29e0384e4ce5e373c29b6c524c263255.",
+      "children": [
+        "JOLT-52",
+        "JOLT-62",
+        "JOLT-64"
+      ]
     },
     {
       "id": "JOLT-42",
@@ -1083,7 +1096,7 @@
     {
       "id": "JOLT-43",
       "role": "sol",
-      "state": "ready",
+      "state": "active",
       "title": "Close search workload parity gaps",
       "requires": [
         "JOLT-33",
@@ -1096,12 +1109,18 @@
       "accept": "Expose persistent KV/index writer, reopen, search and ranking. Validate known hits, then original Wikipedia/TREC corpus and Lucene comparison.",
       "sources": [
         "benchmarks/search-bench"
+      ],
+      "owner": "coordinator",
+      "active-work": "The verified complete Wikimedia archive is extracting, passing 2.5M real documents. Root tracks full corpus indexing and the 40000 original TREC queries. The complete small-corpus 40000-query differential already passed.",
+      "children": [
+        "JOLT-52",
+        "JOLT-58"
       ]
     },
     {
       "id": "JOLT-44",
       "role": "luna",
-      "state": "ready",
+      "state": "active",
       "title": "Close TPC-C workload parity gaps",
       "requires": [
         "JOLT-33"
@@ -1116,7 +1135,15 @@
       ],
       "checkpoint": "Native Jolt a79cd3e2 / JVM fc56446e both completed 100000 measured original TPC-C transactions after 4000 warmups, one warehouse and four terminals, strict embedded WAL: 45173 NewOrders, 44714 commits, 459 expected rollbacks. All original order/district/payment invariants passed. Full row receipts: examples/jolt/parity/tpcc/{a79cd3e2,fc56446e}-4-terminal.edn. One-terminal and client/server modes remain. Single-terminal native Jolt a79cd3e2 and JVM fc56446e also passed all 100000 measured and 1000 warmup, all 5 complete transaction counts and accounting. 45150 NewOrders, 44701 commits, 449 rollbacks; only remote remains for the two terminal configurations.",
       "additional-controls": "Coordinator /root owns the original scalar/reference controls, W1/T1 and cross-warehouse W2/T4 for 10,000 transactions in embedded and remote modes; those differ from the already accepted embedded W1 100,000-transaction configurations.",
-      "seed-fingerprint": "Original nine-table datalevin-tpcc.verify seed-fingerprint requires JVM MessageDigest at Jolt a79cd3e29c71d4b71ada46227cd338b921e46e21. Root owns portable fingerprint/reference frontend and the two W1/T1 and W2/T4 10,000-transaction controls."
+      "seed-fingerprint": "Original nine-table datalevin-tpcc.verify seed-fingerprint requires JVM MessageDigest at Jolt a79cd3e29c71d4b71ada46227cd338b921e46e21. Root owns portable fingerprint/reference frontend and the two W1/T1 and W2/T4 10,000-transaction controls.",
+      "owner": "coordinator",
+      "active-work": "Published W1/T1 and W2/T4 10000 transactions and W1/T4 100000 original transactions in genuine remote mode are running on Jolt 8b8cfebad5ece43117da927f18d6d87ccdcc083b. Embedded W1 and original 9-table verification are separate gates.",
+      "children": [
+        "JOLT-52",
+        "JOLT-62",
+        "JOLT-64",
+        "JOLT-66"
+      ]
     },
     {
       "id": "JOLT-45",
@@ -1139,12 +1166,19 @@
       ],
       "prior-claim": "bbc2cad9185d42ab8b5194cb37ee3df7",
       "verification-pending": "JOLT-63 verified native transactional admissions, revisions, full 480 DSB / 44 JCC-H query comparisons and mutations. The original JVM still supplies prepared table Datoms and SQL/parameter-to-Datalog translation. JOLT-65 tracks independent end-to-end native preparation and original CLI.",
-      "transactional-card": "JOLT-63 / sol"
+      "transactional-card": "JOLT-63 / sol",
+      "owner": "astra_jolt",
+      "active-work": "Full 480 DSB/44 JCC-H transactional results pass. Raw JCC-H native CLI/source admission and independent 44 raw query forms are separate acceptance, plus original DSB SQL.",
+      "children": [
+        "JOLT-63",
+        "JOLT-65",
+        "JOLT-67"
+      ]
     },
     {
       "id": "JOLT-46",
       "role": "luna",
-      "state": "ready",
+      "state": "active",
       "title": "Close write and YCSB workload parity gaps",
       "requires": [
         "JOLT-33",
@@ -1162,7 +1196,15 @@
       "checkpoint": "Original JVM fc56446e29e0384e4ce5e373c29b6c524c263255 and Jolt bd49ca67be48f02ead76cfd67bdf131074da5148 exercised 62 embedded write configurations on small stores; public native async/metadata and strict-WAL reopen controls are in parity/write. Original YCSB E, 1 worker, seed 17, Jolt 568871c6596677f3bd7dacb526b19bdfdd7c0d63: 94,989 measured scans, 5,011 inserts, 15,011 final rows, all ten fields match JVM after warmup and measurement (0edeb818). Coordinator owns ongoing embedded YCSB matrices. Full million-record and remote write configurations remain open.",
       "ycsb-embedded": "Seed 17 Jolt 568871c6596677f3bd7dacb526b19bdfdd7c0d63 vs JVM fc56446e29e0384e4ce5e373c29b6c524c263255 passed published 24/24 configurations, 14 exact all-field and 10 concurrent-invariant cases, 2.4M measured ops. Receipt 901e848f. Native remote and complete write matrices remain open.",
       "write-published": "84 distinct Datalevin cases, 76 pure/concurrent/cache profiles and 8 mixed, one million per published schedule. Astra owns the accepted Datalog strict-WAL batch-1000 single-caller pure and the strict mixed COW replay. /root owns all other 82 full cases, Jolt bd49ca67be48f02ead76cfd67bdf131074da5148 vs JVM fc56446e29e0384e4ce5e373c29b6c524c263255. The 62-case smoke uses smaller inputs.",
-      "embedded-ycsb": "Jolt 568871c6596677f3bd7dacb526b19bdfdd7c0d63 vs JVM fc56446e29e0384e4ce5e373c29b6c524c263255 48/48 original embedded YCSB cases at seeds 17 and 42, half under each seed. In each matrix 14 checked exact all-field values and 10 full concurrent invariant gates. Remote separate-process matrix in progress at Jolt 336d40d18ac4eee09e81651c29fad28fb0bfd2c2."
+      "embedded-ycsb": "Jolt 568871c6596677f3bd7dacb526b19bdfdd7c0d63 vs JVM fc56446e29e0384e4ce5e373c29b6c524c263255 48/48 original embedded YCSB cases at seeds 17 and 42, half under each seed. In each matrix 14 checked exact all-field values and 10 full concurrent invariant gates. Remote separate-process matrix in progress at Jolt 336d40d18ac4eee09e81651c29fad28fb0bfd2c2.",
+      "owner": "coordinator",
+      "active-work": "84 full Write variants across KV/Datalog; three one-million strict Datalog writes verified, mixed+remaining configurations active. 48/48 complete embedded YCSB seeds and genuine published remote matrix running.",
+      "children": [
+        "JOLT-52",
+        "JOLT-62",
+        "JOLT-64",
+        "JOLT-66"
+      ]
     },
     {
       "id": "JOLT-47",
@@ -1193,7 +1235,15 @@
       "verification-pending": "Full canonical STATS transactional ingestion at Jolt 12c7e8aa21d20959a61c46bdf5a38e3658bc5e4d and upstream source/JVM fc56446e29e0384e4ce5e373c29b6c524c263255: 1,029,842 rows and 4,945,922 facts after close/reopen. See parity/loader/stats-full-observed.edn. Remaining large loaders, bounded ingestion, full JOB and transactional count execution are separate gates.",
       "transactional-owner": "coordinator /root, full 146 transactional counts at the correct exposed revision, independent stale/updated read checks.",
       "stats-complete": "Original full transactional CLI, Jolt b5a417e2675c1a05e005b8d4f806c53135baac96 vs JVM fc56446e29e0384e4ce5e373c29b6c524c263255 matched all 146 on fresh loads and separate-process reopens (0c989715). Continue canonical DSB/JCC-H on JOLT-63.",
-      "full-components": "Complete canonical JOB, STATS, 18-table LDBC, raw JSON Math (ef6f4189), DataScript writes, and both generated analytical table streams (bedf2c55). Original native OpenRuleBench loading/driver and the analytical raw preparation remain on JOLT-42 and JOLT-65."
+      "full-components": "Complete canonical JOB, STATS, 18-table LDBC, raw JSON Math (ef6f4189), DataScript writes, and both generated analytical table streams (bedf2c55). Original native OpenRuleBench loading/driver and the analytical raw preparation remain on JOLT-42 and JOLT-65.",
+      "owner": "astra_jolt",
+      "active-work": "Full STATS JOB LDBC Math and analytical source-loader milestones linked; remaining actual data and CLI gates tracked separately.",
+      "children": [
+        "JOLT-60",
+        "JOLT-63",
+        "JOLT-65",
+        "JOLT-67"
+      ]
     },
     {
       "id": "JOLT-48",
@@ -1518,7 +1568,7 @@
     {
       "id": "JOLT-62",
       "role": "luna",
-      "state": "ready",
+      "state": "active",
       "title": "Deliver native Datalevin client/server transport for original remote benchmark modes",
       "requires": [
         "JOLT-52"
@@ -1533,7 +1583,13 @@
       "accept": "Start a separately owned process at a real loopback dtlv:// URI with credentials, path isolation, explicit handle close, transaction commit/abort and disconnect ownership. Cover named KV get/put/atomic update, prepared reads, Datalog queries and explicit transactions with read-your-writes for IDoc, TPC-C, YCSB and any documented write mode. Probe the original wire/version negotiation and record exact interoperability scope. Compare embedded/remote & original JVM rows, remote strict/relaxed acknowledgement, multi-client isolation and reconnect. Keep remote modes open until each workload passes its full original checks.",
       "checkpoint": "0edeb818 checks embedded YCSB E at Jolt 568871c6596677f3bd7dacb526b19bdfdd7c0d63 against JVM fc56446e29e0384e4ce5e373c29b6c524c263255. Native remote client/server is independently required for JOLT-41, 44, 46 and this card.",
       "tpcc-controls": "Run genuine remote URI/server W1/T1 and W2/T4 scalar/reference, 10,000 each, and full documented W1/T4; compare cross-warehouse amounts, districts and stock metrics with original JVM fc56446e.",
-      "server-prerequisite": "JOLT-64 / Sol after JOLT-63. Luna then integrates the original remote workload clients and runs full deployment comparisons."
+      "server-prerequisite": "JOLT-64 / Sol after JOLT-63. Luna then integrates the original remote workload clients and runs full deployment comparisons.",
+      "owner": "coordinator",
+      "active-work": "Root runs the original YCSB and TPC-C remote matrices; Astra runs original IDoc remote full after real native server. Checked-in JOLT-64 transport and JOLT-66 first full-W1 transaction fix are accepted.",
+      "children": [
+        "JOLT-64",
+        "JOLT-66"
+      ]
     },
     {
       "id": "JOLT-63",
@@ -1640,7 +1696,7 @@
     {
       "id": "JOLT-66",
       "role": "sol",
-      "state": "active",
+      "state": "done",
       "title": "Run remote write transactions over full transactional stores with correct view lifetimes and bounded retirement work",
       "requires": [
         "JOLT-64"
@@ -1652,7 +1708,22 @@
         "examples/jolt/parity/remote/**"
       ],
       "accept": "At native 336d40d18ac4eee09e81651c29fad28fb0bfd2c2 the first original full W1 TPC-C transaction failed after 300s; no WAL append. Profile actual server begin and reader retirement. Preserve genuine retained read consistency and callbacks, concurrent client isolation, rollback and restart. Demonstrate a complete full-W1 original 20-transaction control against JVM fc56446e29e0384e4ce5e373c29b6c524c263255 reference and timed start of actual published controls. JOLT-62 owns the full deployment matrices.",
-      "claim": "3448513b45e141a5b9f2ee8986eaf7ff"
+      "evidence": {
+        "paths": [
+          "examples/jolt/parity/remote/BOUNDED-TPCC.md",
+          "examples/jolt/parity/remote/bounded-history.clj",
+          "examples/jolt/parity/remote/compare-tpcc.clj",
+          "examples/jolt/parity/remote/tpcc-bounded-start.clj",
+          "examples/jolt/parity/remote/tpcc-jvm20.edn",
+          "examples/jolt/parity/remote/tpcc-native20.edn",
+          "src/datalevin/core.jolt",
+          "src/datalevin/jolt/remote_history.jolt",
+          "src/datalevin/server.jolt"
+        ],
+        "check": "Original pinned JVM fc56446e29e0384e4ce5e373c29b6c524c263255 and exact archived native Jolt 8b8cfebad5ece43117da927f18d6d87ccdcc083b: parity/tpcc/driver.clj W1/T1, zero warmup, 20 measured, separate native server and JVM seed clones. parity/remote/tpcc-bounded-start.clj forbids whole-entity enumeration. Run verify.sh for process restart/disconnect and final archived 617c83d2 bounded-history.clj plus compare-tpcc.clj.",
+        "result": "Legacy full seed reproduced stall at before-retire before native begin. Full new native seed begin 17.959 ms and actual TPC-C ref-tempid mutation 35.026 ms, no full enumeration, rollback checked. Original remote native and pinned JVM accepted all district/order/payment invariants and identical operation counts, 9 commits, payment/customer totals. Measured 23.689295s native and 2.040161208s JVM, archive process checks passed. Published native W1/T1 10K server ready at 18:04:26 JST on 8b8cfeba; by 18:08:31 WAL grew 38,806,814 bytes from pristine, confirming sustained writes. Full deployment outcomes remain JOLT-62. Exact reports in 617c83d2."
+      },
+      "verification": "Reviewed original JVM/native full W1 20-transaction differential at 8b8cfeba, nine committed new orders, complete accounting, 617c83d2 regressions and published remote W1 WAL activity. Root independently confirmed original 336d beforehand timed out with zero WAL. Full matrices remain JOLT-62."
     },
     {
       "id": "JOLT-67",
@@ -1667,6 +1738,25 @@
         "examples/jolt/parity/dsb/**"
       ],
       "accept": "On Jolt v0.8.33 compile all 480 original SF1 seed-42 SQL files (DSB ec9a156ceee923db1114cbe388f6183b53d49787) into normalized schema-aware plans. Compare original JVM fc56446e29e0384e4ce5e373c29b6c524c263255 compiler outputs, nested predicates, numeric/string literals, aliases and comparisons; retain rejection of unsupported SQL. Drive the actual native benchmark CLI on all 24 raw tables without a runtime JVM helper, compare every public result with the 480 published answers. JOLT-63 already covers the exported native transactional Datalog path."
+    },
+    {
+      "id": "JOLT-68",
+      "role": "sol",
+      "state": "active",
+      "title": "Verify and scale original LDBC IC14 weighted interaction rules and IC10 per-person scores on reopened SF1",
+      "requires": [
+        "JOLT-60"
+      ],
+      "paths": [
+        "src/datalevin/jolt/query/bound_rules.cljc",
+        "src/datalevin/jolt/query/interaction*.clj*",
+        "src/datalevin/jolt/sparse.jolt",
+        "benchmarks/LDBC-SNB-bench/src/ldbc_snb_bench/queries/**",
+        "examples/jolt/parity/ldbc/weighted*",
+        "src/datalevin/jolt/query.cljc (single bound-rules/rows call to pass probe)"
+      ],
+      "accept": "Original complete revision-18 SF1 database with 55076359 facts; compare all ordered typed values of the session-bundled IC14 (17 rows), IC10 (10 rows) with actual JVM fc56446e29e0384e4ce5e373c29b6c524c263255. Profile before changing the general bound rule path. Preserve duplicate derivation/content handling, unit weights, NULL/empty and 0/1/multiple friends; avoid query-ID fast paths, precomputed answers and JVM delegation. Record Jolt version, pinned SHA, per-query wall/RSS, and at least one standard native success versus actual JVM external IC14 parameters if comparable; isolate original JVM OOM separately. Astra independently owns the rest of 21+147 schedules and posting domains.",
+      "claim": "f528ece360ac4f0ea794c4f863b17e64"
     }
   ]
 }
