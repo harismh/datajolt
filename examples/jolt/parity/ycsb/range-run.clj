@@ -34,9 +34,10 @@
                   (reopened-digest (str (io/file server-directory "ycsb-1")) warmup)))))
 
 (when (seq *command-line-args*)
-  (let [[output revision] *command-line-args*
+  (let [[output revision worker-count] *command-line-args*
+        workers (parse-long (or worker-count "1"))
         options (runner/options {:system :datalevin :mode :remote :api :kv :workload :e
-                                 :client-counts [1] :seed 17 :records 10000 :ops 100000
+                                 :client-counts [workers] :seed 17 :records 10000 :ops 100000
                                  :warmup 20000 :durability :strict :keep-db? true})
         run-phase (fn [db space sampler opts phase operations]
                     (println "YCSB-KV-E-PHASE-START" phase operations)

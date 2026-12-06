@@ -3,7 +3,8 @@
   (:require [clojure.string :as str]
             [datalevin.jolt.prepared :as prepared]
             [datalevin.jolt.remote-wire :as wire])
-  (:import [java.net InetSocketAddress Socket URI]))
+  (:import [java.net InetSocketAddress Socket URI]
+           [java.util.concurrent ArrayBlockingQueue TimeUnit]))
 
 (declare db close!)
 
@@ -11,7 +12,7 @@
 
 (deftype Session [socket streams live])
 
-(deftype Handle [session kind closed]
+(deftype Handle [session peers available timeout-ms kind closed]
   clojure.lang.IDeref
   (deref [this] (db this))
   java.io.Closeable
@@ -54,7 +55,11 @@
 
 (defn- session-of [value]
   (cond
-    (handle? value) (.-session ^Handle value)
+    (handle? value)
+    (let [handle ^Handle value]
+      (when @(.-closed handle)
+        (throw (ex-info "Remote handle is closed" {:error :remote/closed})))
+      (.-session handle))
     (view? value)
     (let [scope (.-live-scope ^View value)]
       (when (and scope (not @scope))
@@ -67,16 +72,32 @@
       (.-session tx))
     :else (throw (ex-info "Expected a remote handle" {:error :remote/handle}))))
 
+(def ^:private pooled-kv-reads
+  #{:get-value :get-range :get-first-n :list-dbis :stat :entries :get-env-flags :txlog-watermarks})
+
+(defn- on-session [session request]
+  (locking session (wire/result (exchange! session request))))
+
 (defn call! [target op & args]
-  (let [session (session-of target)]
-    (locking session
-      (wire/result
-        (exchange! session
-          (cond-> {:op op :args args :view (when (view? target) (.-token ^View target))}
-            (and (= op :get-first-n) (handle? target) (= :kv (.-kind ^Handle target))
-                 (= :string (nth args 3 nil)) (= :data (nth args 4 nil))
-                 (not (nth args 5 nil)))
-            (assoc :string-page :nippy-v1)))))))
+  (let [session (session-of target)
+        kv? (and (handle? target) (= :kv (.-kind ^Handle target)))
+        request (cond-> {:op op :args args :view (when (view? target) (.-token ^View target))}
+                  (and kv? (= op :get-first-n)
+                       (= :string (nth args 3 nil)) (= :data (nth args 4 nil))
+                       (not (nth args 5 nil)))
+                  (assoc :string-page :nippy-v1))
+        available (when (and kv? (pooled-kv-reads op) (nil? *scoped-session*))
+                    (.-available ^Handle target))]
+    (if available
+      (let [^ArrayBlockingQueue queue available
+            ^Session lease (.poll queue (.-timeout-ms ^Handle target) TimeUnit/MILLISECONDS)]
+        (when-not lease
+          (throw (ex-info "Timed out waiting for a remote read session" {:error :remote/pool-timeout})))
+        (try
+          (session-of target)
+          (on-session lease request)
+          (finally (when @(.-live lease) (.offer queue lease)))))
+      (on-session session request))))
 
 (defn- uri-options [s]
   (let [uri (try (URI. s)
@@ -94,33 +115,50 @@
     {:port (let [n (.getPort uri)] (if (neg? n) 8898 n))
      :user user :password password :store (subs path 1)}))
 
-(defn- timeout [options]
+(defn- client-options [kind options]
   (let [{:keys [pool-size read-cache-limit time-out] :as client} (:client-opts options)
+        size (or pool-size 1)
         ms (or time-out
                (some-> (System/getenv "DATALEVIN_JOLT_REMOTE_TIMEOUT_MS") parse-long)
                wire/default-timeout-ms)]
     (when-not (and (or (nil? client) (map? client))
                    (every? #{:pool-size :read-cache-limit :time-out} (keys client))
-                   (or (nil? pool-size) (= 1 pool-size))
+                   (integer? size) (<= 1 size (if (= kind :kv) 63 1))
                    (or (nil? read-cache-limit) (= 0 read-cache-limit))
                    (integer? ms) (<= 1 ms Integer/MAX_VALUE))
-      (throw (ex-info "Jolt remote requires one connection with no client-side cache"
+      (throw (ex-info "Unsupported remote pool, cache, or timeout option"
                       {:error :remote/client-options})))
-    ms))
+    [size ms]))
 
-(defn open! [path kind schema options]
-  (let [{:keys [port user password store]} (uri-options path)
-        ms (timeout options)
-        socket (Socket.)]
+(defn- connect! [{:keys [port user password store]} ms kind schema options]
+  (let [socket (Socket.)]
     (try
       (.connect socket (InetSocketAddress. "127.0.0.1" port) (min 10000 ms))
       (.setSoTimeout socket ms)
-      (let [session (Session. socket (wire/streams socket) (atom true))
-            handle (Handle. session kind (atom false))]
-        (call! handle :login wire/version user password)
-        (call! handle :open store kind schema options)
-        handle)
-      (catch Exception e (.close socket) (throw e)))))
+      (let [session (Session. socket (wire/streams socket) (atom true))]
+        (on-session session {:op :login :args [wire/version user password]})
+        (on-session session {:op :open :args [store kind schema options]})
+        session)
+      (catch Throwable e (.close socket) (throw e)))))
+
+(defn open! [path kind schema options]
+  (let [address (uri-options path)
+        [size ms] (client-options kind options)
+        sessions (volatile! [])]
+    (try
+      (dotimes [_ (if (= 1 size) 1 (inc size))]
+        (vswap! sessions conj (connect! address ms kind schema options)))
+      (let [[session & peers] @sessions
+            ;; The owner socket stays available to writes and session-local
+            ;; prepared operations even while the read peers are busy.
+            available (when (seq peers)
+                        (let [queue (ArrayBlockingQueue. (count peers) true)]
+                          (doseq [peer peers] (.add queue peer))
+                          queue))]
+        (Handle. session peers available ms kind (atom false)))
+      (catch Throwable e
+        (doseq [session @sessions] (disconnect! session))
+        (throw e)))))
 
 (defn closed? [^Handle handle]
   (or @(.-closed handle) (not @(.-live ^Session (.-session handle)))))
@@ -129,9 +167,13 @@
   (when (identical? *scoped-session* (.-session handle))
     (throw (ex-info "Cannot close a remote handle from its active scope" {:error :remote/scope})))
   (when (compare-and-set! (.-closed handle) false true)
-    (try
-      (when @(.-live ^Session (.-session handle)) (call! handle :close))
-      (finally (disconnect! (.-session handle)))))
+    (let [failure (volatile! nil)]
+      (doseq [^Session session (conj (vec (.-peers handle)) (.-session handle))]
+        (try
+          (when @(.-live session) (on-session session {:op :close}))
+          (catch Exception e (when-not @failure (vreset! failure e)))
+          (finally (disconnect! session))))
+      (when-let [e @failure] (throw e))))
   nil)
 
 (defn- view [target {:keys [token details]} scope]
