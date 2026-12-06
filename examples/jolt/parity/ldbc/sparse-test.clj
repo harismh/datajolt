@@ -1,4 +1,4 @@
-(require '[datalevin.core :as d])
+(require '[datalevin.core :as d] '[datalevin.jolt.lmdb :as lmdb])
 
 (def schema
   {:person/id {:db/valueType :db.type/long :db/unique :db.unique/identity}
@@ -62,4 +62,19 @@
     (try
       (assert (= #{[eid other] [eid (inc other)]} (d/q query (d/db c) new-date)))
       (finally (d/close c)))))
+(let [path (str (first *command-line-args*) "-growth")
+      seen (volatile! 0)
+      large (apply str (repeat 1200 "v"))
+      db (d/empty-db path {:large {:db/valueType :db.type/string}} {:kv-opts {:mapsize 1}})
+      conn (d/get-conn path)]
+  (try
+    (let [handle @(.-env conn)
+          before (lmdb/map-size handle)
+          datoms (eduction (map #(do (vswap! seen inc) (d/datom % :large large))) (range 3000))
+          after (binding [d/*sparse-fill* true] (d/fill-db db datoms))]
+      (assert (= 3000 @seen (d/count-datoms after nil :large nil)))
+      (assert (> (lmdb/map-size handle) before))
+      (assert (= large (:large (d/entity after 0))))
+      (assert (= 0 (d/count-datoms db nil nil nil))))
+    (finally (d/close conn) (d/close-db db))))
 (println "SPARSE-SF1-TYPED-SNAPSHOT-VERIFIED")
