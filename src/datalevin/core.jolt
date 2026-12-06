@@ -15,6 +15,8 @@
             [datalevin.jolt.pull :as pull-engine]
             [datalevin.jolt.query :as query]
             [datalevin.jolt.query-source :as source]
+            [datalevin.jolt.ranked-sources :as ranked]
+            [datalevin.jolt.text-index :as text-index]
             [datalevin.jolt.transaction :as tx]
             [datalevin.jolt.wal :as wal]))
 
@@ -165,6 +167,38 @@
       (idoc-index/update-document! txn a e (first (get-in before [e a]))
                                   (first (get-in after [e a]))))))
 
+(defn- update-ranked-index [txn schema options before after changes info]
+  (let [ranked-attrs (into #{} (keep (fn [[a spec]]
+                                      (when (or (:db/fulltext spec)
+                                                (= :db.type/vec (:db/valueType spec))) a)))
+                           schema)]
+    (if (empty? ranked-attrs)
+      info
+      (reduce (fn [info [e a]]
+                (let [spec (get schema a)
+                      old-value (first (get-in before [e a]))
+                      value (first (get-in after [e a]))]
+                  (if (:db/fulltext spec)
+                    (if (= old-value value)
+                      info
+                      (do
+                        (when txn (text-index/update-text! txn a e old-value value))
+                        (update info a text-index/advance-info e value)))
+                    (do
+                      (when value
+                        (ranked/vector-components value (get-in options [:vector-opts :dimensions] 128)))
+                      info))))
+              info
+              (distinct (keep (fn [{:keys [e a]}] (when (contains? ranked-attrs a) [e a]))
+                              changes))))))
+
+(defn- native-entity-view [schema txn]
+  (assoc (entity-view schema (read-entities txn))
+         :text-index (into {} (keep (fn [[attr spec]]
+                                     (when (:db/fulltext spec)
+                                       [attr (text-index/snapshot-info txn attr)])))
+                           schema)))
+
 (defn- upgrade! [txn h]
   (let [schema (:schema h)
         overflow
@@ -210,9 +244,18 @@
   (let [options (if (nil? options) {} options)
         kv (:kv-opts options {})]
     (when-not (and (map? options) (map? kv)
-                   (every? (into wal-options [:kv-opts :client-opts :cache-limit :background-sampling? :closed-schema? :validate-data?])
+                   (every? (into wal-options [:kv-opts :client-opts :cache-limit :background-sampling? :closed-schema? :validate-data? :search-domains :vector-opts])
                            (keys options))
                    (every? (into wal-options [:mapsize :inmemory? :flags]) (keys kv))
+                   (or (nil? (:search-domains options))
+                       (and (map? (:search-domains options))
+                            (every? (fn [[name spec]] (and (string? name) (= {} spec)))
+                                    (:search-domains options))))
+                   (or (nil? (:vector-opts options))
+                       (let [spec (:vector-opts options)]
+                         (and (map? spec) (every? #{:dimensions :metric-type} (keys spec))
+                              (= :euclidean (:metric-type spec :euclidean))
+                              (pos-int? (:dimensions spec 128)))))
                    (or (not (contains? options :client-opts))
                        (let [client (:client-opts options)]
                          (and (map? client) (every? #{:pool-size :read-cache-limit} (keys client))
@@ -300,7 +343,7 @@
                                             (identical? (:owner scope) (Thread/currentThread))))
           (throw (ex-info "Scoped database view has expired" {:revision (.-revision database)})))
         (or @state
-            (let [data (entity-view (:schema database) (read-entities (:txn scope)))]
+            (let [data (native-entity-view (:schema database) (:txn scope))]
               (reset! state data)
               data)))
       (or @state
@@ -309,7 +352,7 @@
                 (let [{:keys [view txn]} @(.-cached conn)]
                   (when-not (and txn view (identical? (.-materialized database) (.-materialized ^Database view)))
                     (throw (ex-info "Database snapshot reader is unavailable" {:revision (:revision database)})))
-                  (let [data (entity-view (:schema database) (read-entities txn))]
+                  (let [data (native-entity-view (:schema database) txn)]
                     (reset! state data)
                     data))))))))
 
@@ -418,7 +461,7 @@
   (let [h (header txn)
         before (if (and prior (= (:revision h) (:revision prior)))
                  prior
-                 (snapshot source-conn h (entity-view (:schema h) (read-entities txn))))
+                 (snapshot source-conn h (native-entity-view (:schema h) txn)))
         before-data (snapshot-data before)
         schema (tx/schema-for-tx (:schema h) (get-in h [:opts :closed-schema?]) forms)
         {:keys [entities high-id tempids changed tx-data identity-index]}
@@ -426,7 +469,9 @@
                      forms (:identity-index before-data) (:ave before-data))
         changes (remove :report-only tx-data)
         overflow (reduce (partial maintain-index! txn schema) (:ave-overflow h) changes)
-        after-h (assoc h :schema schema :revision (or revision (inc (:revision h))) :high-id high-id :ave-overflow overflow)]
+        after-h (assoc h :schema schema :revision (or revision (inc (:revision h))) :high-id high-id :ave-overflow overflow)
+        text-index (update-ranked-index txn schema (:opts h) (:entities before-data) entities
+                                        changes (:text-index before-data))]
     (maintain-document-index! txn schema (:entities before-data) entities changes)
     (doseq [id changed]
       (lmdb/store! txn (str "e/" id) (when-let [attrs (get entities id)] (encode attrs))))
@@ -434,7 +479,7 @@
     {:db-before before
      :db-after (snapshot source-conn after-h
                          {:entities entities
-                          :identity-index identity-index
+                          :identity-index identity-index :text-index text-index
                           :ave (reduce query/index-change (:ave before) changes)})
      :tempids (assoc tempids :db/current-tx (inc (:revision after-h)))
      :tx-data (mapv (fn [{:keys [e a v added]}]
@@ -591,6 +636,8 @@
         (tx/apply-tx schema (:entities before) (:high-id database) forms (:identity-index before) (:ave before))]
     (snapshot (.-conn database) {:schema schema :opts (:opts database) :revision -1 :high-id high-id}
               {:entities entities :identity-index identity-index
+               :text-index (update-ranked-index nil schema (:opts database) (:entities before)
+                                                entities (remove :report-only tx-data) (:text-index before))
                :ave (reduce query/index-change (:ave before) tx-data)})))
 
 (defn- with-snapshot-txn [^Database database f]
@@ -662,6 +709,68 @@
                       [eid a (when document-value? doc)])))
             (query/facts (snapshot-data database) nil attr nil)))))
 
+(def ^:private vector-cache (atom nil))
+
+(def ^:private usearch-backend
+  (delay
+    (when (seq (System/getenv "DATALEVIN_USEARCH_LIBRARY"))
+      (require 'datalevin.jolt.usearch)
+      [(resolve 'datalevin.jolt.usearch/build)
+       (resolve 'datalevin.jolt.usearch/neighbors)])))
+
+(defn- rank-vectors [database attr facts vector options]
+  (if-let [[build neighbors] @usearch-backend]
+    (let [graph (locking vector-cache
+                  (let [{:keys [owner attribute graph]} @vector-cache]
+                    (if (and owner (identical? database (.get owner)) (= attr attribute))
+                      graph
+                      (let [dimension (count vector)
+                            graph (build dimension (map (fn [[e a v]] [e a (ranked/vector-components v dimension)])
+                                                        (facts)))]
+                        (reset! vector-cache
+                                (when (or (nil? graph) (<= (alength (:bytes graph)) 16777216))
+                                  {:owner (java.lang.ref.WeakReference. database)
+                                   :attribute attr :graph graph}))
+                        graph))))]
+      (neighbors graph vector (:top options)))
+    (ranked/rank-vector (facts) vector options)))
+
+(defn- ranked-tuples [txn database op attr spec opts value? ordered?]
+  (let [vector? (= op 'vec-neighbors)
+        schema (get (:schema database) attr)
+        {:keys [score? filter] :as options} (ranked/request-options op opts)
+        facts #(query/facts (snapshot-data database) nil attr nil)
+        value-at (if txn #(first (get (lookup-entity txn %) attr))
+                       #(first (get-in (snapshot-data database) [:entities % attr])))
+        rows (if vector?
+               (do
+                 (when-not (= :db.type/vec (:db/valueType schema))
+                   (throw (ex-info "vec-neighbors requires a vector attribute" {:attribute attr})))
+                 (let [vector (ranked/vector-components spec (get-in (:opts database) [:vector-opts :dimensions] 128))]
+                   (rank-vectors database attr facts vector options)))
+               (do
+                 (when-not (and (:db.fulltext/autoDomain schema) (string? spec))
+                   (throw (ex-info "fulltext requires an indexed attribute and a text query"
+                                   {:attribute attr :query spec})))
+                 (let [rows (if txn (text-index/rank-text txn attr spec options)
+                                (ranked/rank-materialized-text (facts) (get-in (snapshot-data database) [:text-index attr])
+                                                               spec options))]
+                   (if (and ordered? (nil? filter)) (sort-by (comp - first) rows) rows))))]
+    (let [frontiers (when (and ordered? (not vector?))
+                      (reverse (reductions max (map first (reverse rows)))))]
+      (letfn [(convert [remaining bounds]
+                (lazy-seq
+                  (when-let [[score eid] (first remaining)]
+                    (let [value (when (or value? filter) (value-at eid))
+                          ref [eid attr value]
+                          rest-results (convert (rest remaining) (rest bounds))]
+                      (if (or (nil? filter) (filter ref))
+                        (let [tuple (if score? (conj ref score) ref)]
+                          (cons (if ordered? [tuple (if vector? score (first bounds))] tuple)
+                                rest-results))
+                        rest-results)))))]
+        (convert rows frontiers)))))
+
 (defn entid [^Database database id]
   (cond
     (and (integer? id) (<= 0 id Long/MAX_VALUE)) id
@@ -720,6 +829,76 @@
     a 3
     :else 4))
 
+(defn- access-eligible? [txn h database {:keys [method attribute direction value inputs]}]
+  (case method
+    :ave (let [type (get-in database [:schema attribute :db/valueType])
+               prefix (ave/attribute-prefix attribute)
+               encoded (when (some? value) (ave/value-key type value))]
+           (and txn (not (get-in database [:schema attribute :db/noindex]))
+                (if direction
+                  (contains? #{:db.type/long :db.type/double} type)
+                  (some? encoded))
+                (native-ave-range? txn h attribute (str prefix encoded))))
+    :idoc (let [[attr form options] inputs]
+            (and txn (= :db.type/idoc (get-in database [:schema attr :db/valueType]))
+                 (or (nil? options) (= {} options))
+                 (idoc-index/posting-bounds txn attr (idoc/compile-match form))))
+    :fulltext (let [[attr spec opts] inputs]
+                (and (string? spec) (get-in database [:schema attr :db.fulltext/autoDomain])
+                     (:score? (ranked/request-options 'fulltext opts))))
+    :vector (let [[attr _ opts] inputs]
+              (and (= :db.type/vec (get-in database [:schema attr :db/valueType]))
+                   (:score? (ranked/request-options 'vec-neighbors opts))))
+    false))
+
+(defn- native-access [txn h database
+                      {:keys [method attribute direction value inputs terms op] :as plan} consume]
+  (when (access-eligible? txn h database plan)
+    (case method
+      :ave
+      (let [type (get-in database [:schema attribute :db/valueType])
+            prefix (ave/attribute-prefix attribute)
+            encoded (when (some? value) (ave/value-key type value))
+            lower (if direction prefix (str prefix encoded))
+            upper (ave/upper-bound (if encoded (str prefix encoded) prefix))
+            reverse? (= :desc direction)
+            utf8 #(.getBytes ^String % "UTF-8")]
+        (lmdb/reduce-bytes txn (not reverse?)
+                           (utf8 (if reverse? upper lower)) (not reverse?)
+                           (utf8 (if reverse? lower upper)) reverse?
+                           (fn [_ _ raw]
+                             (when-not (consume (edn/read-string (String. raw "UTF-8")))
+                               (reduced nil)))
+                           nil)
+        true)
+
+      :idoc
+      (let [[attr form] inputs
+            value? (not= :any (first (nth terms 2)))]
+        (idoc-index/visit-postings
+          txn attr (idoc/compile-match form)
+          (fn [eid] (consume [eid attr (when value? (first (get (lookup-entity txn eid) attr)))]))))
+
+      (let [[attr spec opts] inputs
+            value? (not= :any (first (nth terms 2)))]
+        (reduce (fn [_ [tuple frontier]] (when-not (consume tuple frontier) (reduced nil)))
+                nil (ranked-tuples txn database op attr spec opts value? true))
+        true))))
+
+(defn explain [options query-form database & args]
+  (when-not (= {} options)
+    (throw (ex-info "Unsupported explain options" {:options options})))
+  (when-not (instance? Database database)
+    (throw (ex-info "Explain requires a transactional database snapshot" {})))
+  (let [plan (query/access-plan query-form args)
+        eligible (when plan
+                   (or (with-snapshot-txn database #(access-eligible? %1 %2 database plan))
+                       (access-eligible? nil nil database plan)))
+        report (when eligible (select-keys plan [:method :mode :direction :primary-index :limit]))]
+    {:access-path-selected? (boolean report)
+     :selected-plan-alternative report
+     :preferred-access-plan report}))
+
 (defn- embedded-q [query-form database args]
   (when-not (instance? Database database)
     (throw (ex-info "Expected a database from datalevin.core/db" {})))
@@ -727,7 +906,9 @@
                     database
                     (fn [txn h]
                       ;; Wrap the result to distinguish a nil scalar from a stale view.
-                      (binding [query/*document-query* (partial document-tuples txn database)]
+                      (binding [query/*document-query* (partial document-tuples txn database)
+                                query/*ranked-query* (partial ranked-tuples txn database)
+                                query/*access-source* (partial native-access txn h database)]
                         [(query/execute-with
                            query-form args
                            (partial native-probe txn h database (volatile! {}))
@@ -735,7 +916,9 @@
                              (partial query/candidate-count data)
                              native-probe-cost))])))]
     (first result)
-    (binding [query/*document-query* (partial document-tuples nil database)]
+    (binding [query/*document-query* (partial document-tuples nil database)
+              query/*ranked-query* (partial ranked-tuples nil database)
+              query/*access-source* (partial native-access nil nil database)]
       (query/execute query-form (snapshot-data database) args))))
 
 (defn q [query-form database & args]

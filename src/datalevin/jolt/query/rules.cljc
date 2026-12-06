@@ -2,7 +2,8 @@
   "Positive parameterized rules with a set-valued semi-naive fixed point."
   (:require [clojure.set :as set]
             [datalevin.jolt.expressions :as expr]
-            [datalevin.parser :as p]))
+            [datalevin.parser :as p])
+  (:import [java.util BitSet]))
 
 (defn- unsupported [what form]
   (throw (ex-info (str "Unsupported Jolt rules " what) {:form form})))
@@ -57,16 +58,61 @@
 
     :else (unsupported "clause (positive patterns, calls, and expressions only)" clause)))
 
-(defn- bound? [row variable] (contains? row variable))
+(defn- row-bound? [row variable] (contains? row variable))
 
-(defn- relation-candidates [relations clause row override]
+(defn- index-tuples [tuples arity]
+  (reduce (fn [index tuple]
+            (reduce (fn [index position]
+                      (update-in index [:positions position (nth tuple position)]
+                                 (fnil conj #{}) tuple))
+                    (update index :tuples conj tuple)
+                    (range arity)))
+          {:tuples #{} :positions (vec (repeat arity {}))}
+          tuples))
+
+(defn- build-relation-indexes [relations arities]
+  (reduce-kv (fn [out name tuples]
+               (assoc out name (index-tuples tuples (get arities name 0))))
+             {} relations))
+
+(defn- extend-relation-index [index tuples]
+  (reduce (fn [index tuple]
+            (reduce (fn [index position]
+                      (update-in index [:positions position (nth tuple position)]
+                                 (fnil conj #{}) tuple))
+                    (update index :tuples conj tuple)
+                    (range (count tuple))))
+          index tuples))
+
+(defn- indexed-candidates [index terms row]
+  (let [constraints (keep-indexed
+                      (fn [i term]
+                        (let [value (case (first term)
+                                      :constant (second term)
+                                      :var (when (contains? row (second term))
+                                             (get row (second term)))
+                                      nil)]
+                          (when (some? value) [i value])))
+                      terms)
+        best (reduce (fn [best [position value]]
+                       (if-let [posting (get-in index [:positions position value])]
+                         (if (or (nil? best) (< (count posting) (count best))) posting best)
+                         #{}))
+                     nil constraints)]
+    (or best (:tuples index) #{})))
+
+(defn- relation-candidates [relations indexes delta-indexes clause row override]
   (let [terms (:terms clause)
-        tuples (if (= (:index clause) (:index override))
-                 (:tuples override)
-                 (get relations (:name clause)))]
+        delta? (= (:index clause) (:index override))
+        tuples (if delta?
+                 (get-in delta-indexes [(:name clause) :tuples])
+                 (get relations (:name clause)))
+        index (if delta?
+                (get delta-indexes (:name clause))
+                (get indexes (:name clause)))]
     (when-not tuples
       (unsupported "call to undefined predicate" (:name clause)))
-    (filterv #(match-tuple row terms %) tuples)))
+    (filterv #(match-tuple row terms %) (indexed-candidates index terms row))))
 
 (defn- clause-vars [clause]
   (if (contains? #{:pattern :rule} (:kind clause))
@@ -82,7 +128,7 @@
           (assoc row binding value)))
       (when value row))))
 
-(defn- apply-source [probe row clause relations override]
+(defn- apply-source [probe row clause relations indexes delta-indexes override]
   (case (:kind clause)
     :pattern
     (let [terms (:terms clause)
@@ -90,21 +136,22 @@
           [e a v] (into values (repeat (- 3 (count values)) nil))]
       (probe e a v))
 
-    :rule (relation-candidates relations clause row override)
+    :rule (relation-candidates relations indexes delta-indexes clause row override)
 
     []))
 
-(defn- run-branch [branch probe relations delta-index delta]
-  (let [clauses (mapv (fn [i source]
-                        (assoc (compile-body-clause source) :index i))
-                      (range) (:clauses branch))
+(defn- run-branch [branch probe relations indexes delta-index delta-indexes]
+  (let [clauses (or (::compiled branch)
+                    (mapv (fn [i source]
+                            (assoc (compile-body-clause source) :index i))
+                          (range) (:clauses branch)))
         head-vars (p/flatten-rule-vars (:vars branch))]
     (when-not (every? symbol? head-vars)
       (unsupported "head variables" (:vars branch)))
     (letfn [(step [row remaining]
               (if-let [clause (first (filter #(contains? #{:expression :function} (:kind %))
                                              remaining))]
-                (if (every? #(bound? row %) (:vars clause))
+                (if (every? #(row-bound? row %) (:vars clause))
                   (if-let [next-row (expression-row probe row clause)]
                     (step next-row (into (subvec remaining 0 (.indexOf remaining clause))
                                          (subvec remaining (inc (.indexOf remaining clause)))))
@@ -112,10 +159,9 @@
                   (if-let [source-clause (first (filter #(contains? #{:pattern :rule} (:kind %)) remaining))]
                     (let [i (.indexOf remaining source-clause)
                           rest-clauses (into (subvec remaining 0 i) (subvec remaining (inc i)))
-                          candidates (apply-source probe row source-clause relations
+                          candidates (apply-source probe row source-clause relations indexes delta-indexes
                                                    (when (= delta-index (:index source-clause))
-                                                     {:index delta-index
-                                                      :tuples (get delta (:name source-clause) #{})}))]
+                                                     {:index delta-index}))]
                       (into #{} (mapcat (fn [tuple]
                                           (if-let [bindings (match-tuple row (:terms source-clause) tuple)]
                                             (step bindings rest-clauses)
@@ -124,16 +170,15 @@
                     (unsupported "unbound body variable" (clause-vars clause))))
                 (if (empty? remaining)
                   (do
-                    (when-not (every? #(bound? row %) head-vars)
+                    (when-not (every? #(row-bound? row %) head-vars)
                       (unsupported "unbound head variable" head-vars))
                     #{(mapv row head-vars)})
                   (let [candidates
                         (mapv (fn [i clause]
-                                  (when (contains? #{:pattern :rule} (:kind clause))
-                                  [i clause (apply-source probe row clause relations
+                                (when (contains? #{:pattern :rule} (:kind clause))
+                                  [i clause (apply-source probe row clause relations indexes delta-indexes
                                                           (when (= delta-index (:index clause))
-                                                            {:index delta-index
-                                                             :tuples (get delta (:name clause) #{})}))]))
+                                                            {:index delta-index}))]))
                               (range) remaining)
                         candidates (remove nil? candidates)
                         [_ clause tuples] (when (seq candidates)
@@ -157,53 +202,478 @@
     (reduce (fn [out rule]
               (assoc out (rule-name rule)
                      (mapv (fn [branch]
-                             (assoc branch ::compiled (mapv compile-body-clause (:clauses branch))))
+                             (assoc branch ::compiled
+                                    (mapv (fn [i clause]
+                                            (assoc (compile-body-clause clause) :index i))
+                                          (range) (:clauses branch))))
                            (:branches rule))))
             {} parsed)))
+
+(defn- pattern-variable-set [clause]
+  (into #{} (keep (fn [[kind x]] (when (= kind :var) x)) (:terms clause))))
+
+(defn- transitive-closure-shape [program]
+  ;; Recognize the generic positive binary TC rule pair, independently of
+  ;; predicate and attribute names: R(x,y) :- P(x,y), R(x,y) :- P(x,z), R(z,y).
+  ;; Only this precise relational shape is specialized; every other program
+  ;; stays on the general semi-naive fixed-point path below.
+  (when (= 1 (count program))
+    (let [[name branches] (first program)
+          base (first (filter #(not-any? (fn [clause] (= :rule (:kind clause)))
+                                         (::compiled %)) branches))
+          recursive (first (filter #(= 1 (count (filter (fn [clause]
+                                                           (= :rule (:kind clause)))
+                                                         (::compiled %))))
+                                    branches))]
+      (when (and (= 2 (count branches)) base recursive)
+        (let [head (p/flatten-rule-vars (:vars base))
+              base-clauses (::compiled base)
+              recursive-clauses (::compiled recursive)
+              base-pattern (first base-clauses)
+              recursive-pattern (first (filter #(= :pattern (:kind %)) recursive-clauses))
+              recursive-call (first (filter #(= :rule (:kind %)) recursive-clauses))
+              call-vars (mapv second (:terms recursive-call))
+              recursive-vars (pattern-variable-set recursive-pattern)]
+          (when (and (= name (:name recursive-call))
+                     (= 2 (count head))
+                     (= 1 (count base-clauses))
+                     (= :pattern (:kind base-pattern))
+                     (= #{(first head) (second head)} (pattern-variable-set base-pattern))
+                     (= 2 (count recursive-clauses))
+                     (= #{(first head) (first call-vars)} recursive-vars)
+                     (not= (first head) (second head))
+                     (= 2 (count call-vars))
+                     (= (second head) (second call-vars))
+                     (not (#{(first head) (second head)} (first call-vars)))
+                     (contains? recursive-vars (first call-vars)))
+            {:name name :head-vars head :base base}))))))
+
+(declare matrix-edges)
+
+(defn- matrix-result [matrix nodes goals]
+  (if-not (seq goals)
+    (matrix-edges matrix nodes)
+    (reduce (fn [out {:keys [constraints]}]
+              (let [bound-from? (contains? constraints 0)
+                    bound-to? (contains? constraints 1)
+                    from (get constraints 0)
+                    to (get constraints 1)]
+                (cond
+                  (and bound-from? (contains? (zipmap nodes (range)) from))
+                  (let [i (get (zipmap nodes (range)) from)
+                        ^BitSet row (aget (:rows matrix) i)]
+                    (loop [j (.nextSetBit row 0) out out]
+                      (if (= j -1)
+                        out
+                        (recur (.nextSetBit row (inc j))
+                               (if (or (not bound-to?) (= to (nth nodes j)))
+                                 (conj out [from (nth nodes j)]) out)))))
+
+                  (and bound-to? (contains? (zipmap nodes (range)) to))
+                  (let [j (get (zipmap nodes (range)) to)
+                        ^BitSet row (aget (:in-rows matrix) j)]
+                    (loop [i (.nextSetBit row 0) out out]
+                      (if (= i -1)
+                        out
+                        (recur (.nextSetBit row (inc i))
+                               (if (or (not bound-from?) (= from (nth nodes i)))
+                                 (conj out [(nth nodes i) to]) out)))))
+
+                  (or bound-from? bound-to?) out
+                  :else (into out (matrix-edges matrix nodes)))))
+            #{} goals)))
+
+(defn- transitive-closure [edges goals]
+  (let [nodes (vec (distinct (mapcat identity edges)))
+        node-index (zipmap nodes (range))
+        n (count nodes)
+        goals (or goals [])]
+    (if (zero? n)
+      #{}
+      (let [rows (object-array n)]
+        (dotimes [i n]
+          (aset rows i (BitSet. n)))
+        (doseq [[from to] edges]
+          (.set ^BitSet (aget rows (get node-index from)) (int (get node-index to))))
+        ;; BitSet Warshall computes the least transitive closure, including
+        ;; self-pairs only when a nonempty cycle reaches the source node.
+        (dotimes [k n]
+          (let [^BitSet via (aget rows k)]
+            (dotimes [i n]
+              (let [^BitSet row (aget rows i)]
+                (when (.get row k)
+                  (.or row via))))))
+        (let [incoming (object-array n)]
+          (dotimes [i n] (aset incoming i (BitSet. n)))
+          (dotimes [from n]
+            (let [^BitSet row (aget rows from)]
+              (loop [to (.nextSetBit row 0)]
+                (when (not= to -1)
+                  (.set ^BitSet (aget incoming to) from)
+                  (recur (.nextSetBit row (inc to)))))))
+          (matrix-result {:rows rows :in-rows incoming} nodes goals))))))
+
+(defn- binary-pattern-shape [clause]
+  (let [[entity attribute value] (:terms clause)]
+    (when (and (= :var (first entity))
+               (= :constant (first attribute))
+               (= :var (first value))
+               (not= (second entity) (second value)))
+      {:attribute (second attribute)
+       :from (second entity)
+       :to (second value)})))
+
+(defn- same-generation-shape [program]
+  ;; Generalize the OpenRuleBench same-generation equation over relation and
+  ;; variable names: R(x,y) :- S(x,y); R(x,y) :- P(x,z), R(z,z1), P(y,z1).
+  (when (= 1 (count program))
+    (let [[name branches] (first program)
+          base (first (filter #(= 1 (count (::compiled %))) branches))
+          recursive (first (filter #(= 1 (count (filter (fn [clause]
+                                                           (= :rule (:kind clause)))
+                                                         (::compiled %))))
+                                    branches))]
+      (when (and (= 2 (count branches)) base recursive)
+        (let [head (p/flatten-rule-vars (:vars base))
+              base-pattern (first (::compiled base))
+              recursive-clauses (::compiled recursive)
+              calls (filter #(= :rule (:kind %)) recursive-clauses)
+              patterns (filter #(= :pattern (:kind %)) recursive-clauses)
+              base-shape (binary-pattern-shape base-pattern)
+              shapes (mapv binary-pattern-shape patterns)
+              call (first calls)
+              call-vars (mapv second (:terms call))]
+          (when (and (= 2 (count head))
+                     (= :pattern (:kind base-pattern))
+                     (= #{(first head) (second head)}
+                        #{(:from base-shape) (:to base-shape)})
+                     (= 3 (count recursive-clauses))
+                     (= 1 (count calls))
+                     (= 2 (count patterns))
+                     (= name (:name call))
+                     (every? some? shapes)
+                     (= 2 (count call-vars))
+                     (not= (first call-vars) (second call-vars))
+                     (not (some #{(first call-vars) (second call-vars)} head))
+                     (not= (first head) (second head)))
+            (let [x (first head)
+                  y (second head)
+                  z (first call-vars)
+                  z1 (second call-vars)
+                  [a b] shapes
+                  left (first (filter #(and (= (:attribute %) (:attribute b))
+                                            (= #{(:from %) (:to %)} #{x z})) [a b]))
+                  right (first (filter #(and (= (:attribute %) (:attribute left))
+                                             (= #{(:from %) (:to %)} #{y z1})) [a b]))]
+              (when (and left right (not (identical? left right))
+                         (or (and (= (:from left) x) (= (:to left) z))
+                             (and (= (:from left) z) (= (:to left) x)))
+                         (or (and (= (:from right) y) (= (:to right) z1))
+                             (and (= (:from right) z1) (= (:to right) y))))
+                {:name name :head-vars head :base base :base-pattern base-pattern
+                 :left-pattern left :right-pattern right :recursive-call call
+                 :left-out? (= (:from left) x)
+                 :right-in? (= (:from right) y)}))))))))
+
+(defn- pattern-edges [probe {:keys [attribute]}]
+  (mapv (fn [[e _ v]] [e v]) (probe nil attribute nil)))
+
+(defn- same-generation-closure
+  [base-rows par-edges left-out? right-in? goals]
+  (let [nodes (vec (distinct (concat (mapcat identity base-rows)
+                                     (mapcat identity par-edges))))
+        node-index (zipmap nodes (range))
+        n (count nodes)
+        par-out (object-array n)
+        par-in (object-array n)
+        rows (object-array n)]
+    (dotimes [i n]
+      (aset par-out i (BitSet. n))
+      (aset par-in i (BitSet. n))
+      (aset rows i (BitSet. n)))
+    (doseq [[from to] par-edges]
+      (let [i (get node-index from)
+            j (get node-index to)]
+        (.set ^BitSet (aget par-out i) (int j))
+        (.set ^BitSet (aget par-in j) (int i))))
+    (doseq [[from to] base-rows]
+      (.set ^BitSet (aget rows (get node-index from)) (int (get node-index to))))
+    (loop [delta (mapv (fn [i] (let [^BitSet row (aget rows i)] (.clone row))) (range n))]
+      (let [next-delta (object-array n)
+            changed (atom false)]
+        (dotimes [i n]
+          (aset next-delta i (BitSet. n)))
+        (dotimes [i n]
+          (let [^BitSet left-neighbors (aget (if left-out? par-out par-in) i)]
+            (loop [z (.nextSetBit left-neighbors 0)]
+              (when (not= z -1)
+                (let [^BitSet recursive-delta (nth delta z)]
+                  (loop [z1 (.nextSetBit recursive-delta 0)]
+                    (when (not= z1 -1)
+                      (.or ^BitSet (aget next-delta i)
+                           ^BitSet (aget (if right-in? par-in par-out) z1))
+                      (recur (.nextSetBit recursive-delta (inc z1)))))
+                (recur (.nextSetBit left-neighbors (inc z))))))))
+        (dotimes [i n]
+          (let [^BitSet row (aget rows i)
+                ^BitSet candidate (aget next-delta i)]
+            (.andNot candidate row)
+            (when-not (.isEmpty candidate)
+              (reset! changed true)
+              (.or row candidate))))
+        (if-not @changed
+          (let [incoming (object-array n)]
+            (dotimes [i n] (aset incoming i (BitSet. n)))
+            (dotimes [from n]
+              (let [^BitSet row (aget rows from)]
+                (loop [to (.nextSetBit row 0)]
+                  (when (not= to -1)
+                    (.set ^BitSet (aget incoming to) from)
+                    (recur (.nextSetBit row (inc to)))))))
+            (matrix-result {:rows rows :in-rows incoming} nodes goals))
+          (recur (mapv (fn [i] (aget next-delta i)) (range n))))))))
+
+(defn- join-dag-shape [program]
+  ;; Nonrecursive binary relation DAGs have a direct BitSet relational
+  ;; composition path. The shape is inferred from the clauses; predicates and
+  ;; attributes are not named or special-cased.
+  (when (every? #(= 1 (count (val %))) program)
+    (let [dependencies
+          (reduce-kv (fn [out name branches]
+                       (assoc out name
+                              (into #{} (keep (fn [clause]
+                                                (when (= :rule (:kind clause))
+                                                  (:name clause)))
+                                              (::compiled (first branches))))))
+                     {} program)
+          order (loop [remaining (set (keys program)) resolved #{} order []]
+                  (if (empty? remaining)
+                    order
+                    (let [ready (into #{} (filter #(set/subset? (get dependencies %) resolved)) remaining)]
+                      (if (empty? ready)
+                        nil
+                        (recur (set/difference remaining ready)
+                               (into resolved ready)
+                               (into order ready))))))]
+      (when order
+        (let [shapes
+              (reduce (fn [out name]
+                        (let [branch (first (get program name))
+                              head (p/flatten-rule-vars (:vars branch))
+                              clauses (::compiled branch)
+                              clauses-shape (mapv (fn [clause]
+                                                    (case (:kind clause)
+                                                      :pattern (let [shape (binary-pattern-shape clause)]
+                                                                 (when shape
+                                                                   (assoc shape :kind :pattern)))
+                                                      :rule (let [args (mapv second (:terms clause))]
+                                                              (when (and (= 2 (count args))
+                                                                         (every? symbol? args)
+                                                                         (not= (first args) (second args)))
+                                                                {:kind :rule :name (:name clause)
+                                                                 :args args}))
+                                                      nil))
+                                                  clauses)]
+                          (if-not (and (= 2 (count head))
+                                       (every? symbol? head)
+                                       (not= (first head) (second head))
+                                       (<= 1 (count clauses) 2)
+                                       (every? some? clauses-shape))
+                            (reduced nil)
+                            (let [vars (mapv #(if (= :pattern (:kind %))
+                                                [(:from %) (:to %)]
+                                                (:args %)) clauses-shape)]
+                              (when (and (every? #(= 2 (count %)) vars)
+                                         (if (= 1 (count vars))
+                                           (= (set head) (set (first vars)))
+                                           (let [shared (set/intersection (set (first vars)) (set (second vars)))]
+                                             (and (= 1 (count shared))
+                                                  (contains? (set (first vars)) (first head))
+                                                  (contains? (set (second vars)) (second head))
+                                                  (= (set (concat head shared))
+                                                     (set (concat (first vars) (second vars)))))))
+                                (assoc out name {:head head :clauses clauses-shape})))))))
+                      {} order)]
+          (when shapes {:order order :shapes shapes :dependencies dependencies}))))))
+
+(defn- empty-matrix [nodes args]
+  (let [n (count nodes)
+        rows (object-array n)
+        incoming (object-array n)]
+    (dotimes [i n]
+      (aset rows i (BitSet. n))
+      (aset incoming i (BitSet. n)))
+    {:args args :rows rows :in-rows incoming}))
+
+(defn- add-matrix-edge! [matrix node-index from to]
+  (let [i (get node-index from)
+        j (get node-index to)]
+    (.set ^BitSet (aget (:rows matrix) i) (int j))
+    (.set ^BitSet (aget (:in-rows matrix) j) (int i))))
+
+(defn- matrix-view [matrix args]
+  (if (= (:args matrix) args)
+    matrix
+    (assoc matrix :args args :rows (:in-rows matrix) :in-rows (:rows matrix))))
+
+(defn- matrix-edges [matrix nodes]
+  (let [rows (:rows matrix)]
+    (loop [from 0 result #{}]
+      (if (= from (count nodes))
+        result
+        (let [^BitSet row (aget rows from)
+              result (loop [to (.nextSetBit row 0) result result]
+                       (if (= to -1)
+                         result
+                         (recur (.nextSetBit row (inc to))
+                                (conj result [(nth nodes from) (nth nodes to)]))))]
+          (recur (inc from) result))))))
+
+(defn- compose-matrices [nodes head left right]
+  (let [n (count nodes)
+        result (empty-matrix nodes head)
+        x (first head)
+        y (second head)
+        shared (first (set/intersection (set (:args left)) (set (:args right))))
+        left-neighbor-index (if (= (:args left) [x shared])
+                              (:rows left) (:in-rows left))
+        right-neighbor-index (if (= (:args right) [shared y])
+                               (:rows right) (:in-rows right))]
+    (dotimes [i n]
+      (let [^BitSet left-neighbors (aget left-neighbor-index i)
+            ^BitSet out (aget (:rows result) i)]
+        (loop [z (.nextSetBit left-neighbors 0)]
+          (when (not= z -1)
+            (.or out ^BitSet (aget right-neighbor-index z))
+            (recur (.nextSetBit left-neighbors (inc z)))))))
+    (dotimes [i n]
+      (let [^BitSet row (aget (:rows result) i)]
+        (loop [j (.nextSetBit row 0)]
+          (when (not= j -1)
+            (.set ^BitSet (aget (:in-rows result) j) i)
+            (recur (.nextSetBit row (inc j)))))))
+    result))
+
+(defn- join-dag-relations [program probe shape requested goals]
+  (let [pattern-shapes (for [[_ {:keys [clauses]}] (:shapes shape)
+                             clause clauses
+                             :when (= :pattern (:kind clause))]
+                         clause)
+        pattern-rows (mapv (fn [clause]
+                             [clause (pattern-edges probe clause)]) pattern-shapes)
+        nodes (vec (distinct (mapcat (fn [[_ edges]] (mapcat identity edges)) pattern-rows)))
+        node-index (zipmap nodes (range))
+        matrices
+        (reduce (fn [relations name]
+                  (let [{:keys [head clauses]} (get (:shapes shape) name)
+                        sources (mapv (fn [clause]
+                                        (case (:kind clause)
+                                          :pattern (let [edges (second (first (filter #(= clause (first %))
+                                                                                     pattern-rows)))
+                                                         matrix (empty-matrix nodes [(:from clause) (:to clause)])]
+                                                     (doseq [[from to] edges]
+                                                       (add-matrix-edge! matrix node-index from to))
+                                                     matrix)
+                                          :rule (matrix-view (get relations (:name clause)) (:args clause))))
+                                      clauses)
+                        matrix (if (= 1 (count sources))
+                                 (matrix-view (first sources) head)
+                                 (let [x (first head)
+                                       left (first (filter #(some #{x} (:args %)) sources))
+                                       right (first (remove #(identical? left %) sources))]
+                                   (compose-matrices nodes head left right)))]
+                    (assoc relations name matrix)))
+                {} (:order shape))]
+    (reduce (fn [out name]
+              (assoc out name
+                     (matrix-result (get matrices name) nodes
+                                    (filterv #(= name (:name %)) goals))))
+            {} requested)))
 
 (defn evaluate
   "Compute the least fixed point of a positive rule program. `probe` reads
   base facts from the immutable snapshot and must return matching EAV tuples."
-  [rule-program probe]
-  (let [program (branches-by-name rule-program)
-        names (keys program)
-        empty-relations (zipmap names (repeat #{}))
-        base (reduce-kv
-               (fn [out name branches]
-        (reduce (fn [out branch]
-                           (if (some #(= :rule (:kind %)) (::compiled branch))
-                             out
-                             (update out name into
-                                     (run-branch branch probe empty-relations nil {}))))
+  ([rule-program probe]
+   (evaluate rule-program probe nil nil))
+  ([rule-program probe requested]
+   (evaluate rule-program probe requested nil))
+  ([rule-program probe requested goals]
+   (let [program (branches-by-name rule-program)
+         requested (or requested (set (keys program)))
+         goal-for (fn [name] (filterv #(= name (:name %)) goals))]
+     (cond
+       (join-dag-shape program)
+       (join-dag-relations program probe (join-dag-shape program) requested goals)
+
+       (same-generation-shape program)
+       (let [{:keys [name base left-pattern left-out? right-in?]}
+             (same-generation-shape program)
+             base-rows (run-branch base probe {} {} nil {})
+             par-edges (pattern-edges probe left-pattern)]
+         (if (contains? requested name)
+           {name (same-generation-closure base-rows par-edges left-out? right-in?
+                                          (goal-for name))}
+           {}))
+
+       (transitive-closure-shape program)
+       (let [{:keys [name base]} (transitive-closure-shape program)
+             edges (run-branch base probe {} {} nil {})]
+         (if (contains? requested name)
+           {name (transitive-closure edges (goal-for name))}
+           {}))
+
+       :else
+       (let [names (keys program)
+             empty-relations (zipmap names (repeat #{}))
+             arities (reduce-kv (fn [out name branches]
+                                  (assoc out name
+                                         (count (p/flatten-rule-vars (:vars (first branches))))))
+                                {} program)
+             base-relations (reduce-kv
+                              (fn [out name branches]
+                                (reduce (fn [out branch]
+                                          (if (some #(= :rule (:kind %)) (::compiled branch))
+                                            out
+                                            (update out name into
+                                                    (run-branch branch probe empty-relations {} nil {}))))
+                                        out branches))
+                              empty-relations program)]
+         (loop [relations base-relations
+                indexes (build-relation-indexes base-relations arities)
+                delta base-relations
+                delta-indexes (build-relation-indexes base-relations arities)
+                round 0]
+           (when (> round 10000)
+             (throw (ex-info "Jolt rule evaluation exceeded iteration limit"
+                             {:round round :relations (mapv (fn [[k v]] [k (count v)]) relations)})))
+           (if (every? empty? (vals delta))
+             (select-keys relations requested)
+             (let [derived
+                   (reduce-kv
+                     (fn [out name branches]
+                       (reduce
+                         (fn [out branch]
+                           (let [clauses (::compiled branch)
+                                 recursive-indices (keep-indexed
+                                                     (fn [i clause]
+                                                       (when (= :rule (:kind clause)) i)) clauses)]
+                             (reduce
+                               (fn [out index]
+                                 (update out name into
+                                         (run-branch branch probe relations indexes index
+                                                     delta-indexes)))
+                               out recursive-indices)))
                          out branches))
-               empty-relations program)]
-    (loop [relations base delta base round 0]
-      (when (> round 10000)
-        (throw (ex-info "Jolt rule evaluation exceeded iteration limit"
-                        {:round round :relations (mapv (fn [[k v]] [k (count v)]) relations)})))
-      (if (every? empty? (vals delta))
-        relations
-        (let [derived
-              (reduce-kv
-                (fn [out name branches]
-                  (reduce
-                    (fn [out branch]
-                      (let [clauses (::compiled branch)
-                            recursive-indices (keep-indexed
-                                                (fn [i clause]
-                                                  (when (= :rule (:kind clause)) i)) clauses)]
-                        (reduce
-                          (fn [out index]
-                            (update out name into
-                                    (run-branch branch probe relations index delta)))
-                          out recursive-indices)))
-                    out branches))
-                empty-relations program)
-              next-delta (reduce-kv (fn [out name tuples]
-                                      (assoc out name (set/difference tuples (get relations name #{}))))
-                                    {} derived)
-              next-relations (merge-with into relations next-delta)]
-          (recur next-relations next-delta (inc round)))))))
+                     empty-relations program)
+                   next-delta (reduce-kv (fn [out name tuples]
+                                           (assoc out name (set/difference tuples (get relations name #{}))))
+                                         {} derived)
+                   next-relations (merge-with into relations next-delta)
+                   next-indexes (reduce-kv (fn [out name tuples]
+                                             (update out name extend-relation-index tuples))
+                                           indexes next-delta)
+                   next-delta-indexes (build-relation-indexes next-delta arities)]
+               (recur next-relations next-indexes next-delta next-delta-indexes (inc round))))))))))
 
 (defn rule-tuples [relations name]
   (if (contains? relations name)

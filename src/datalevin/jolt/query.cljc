@@ -65,9 +65,11 @@
   (into (mapv term (:pattern clause)) (repeat (- 3 (count (:pattern clause))) [:any nil])))
 
 (def ^:dynamic *document-query* nil)
+(def ^:dynamic *ranked-query* nil)
 
-(defn- compile-document-call [clause]
-  (let [[source attr spec options] (:args clause)
+(defn- compile-source-call [clause]
+  (let [op (:symbol (:fn clause))
+        [source attr spec options] (:args clause)
         binding (:binding clause)
         tuple (:binding binding)
         bindings (:bindings tuple)]
@@ -75,18 +77,20 @@
                    (instance? datalevin.parser.SrcVar source) (= '$ (:symbol source))
                    (instance? datalevin.parser.BindColl binding)
                    (instance? datalevin.parser.BindTuple tuple)
-                   (= 3 (count bindings)))
-      (unsupported "idoc-match source or binding" clause))
+                   (if (= 'idoc-match op)
+                     (= 3 (count bindings))
+                     (#{3 4} (count bindings))))
+      (unsupported "relational source or binding" clause))
     (let [inputs (mapv term (cond-> [attr spec] options (conj options)))
           outputs (mapv (fn [target]
                           (cond
                             (instance? datalevin.parser.BindIgnore target) [:any nil]
                             (instance? datalevin.parser.BindScalar target) (term (:variable target))
-                            :else (unsupported "idoc-match binding" target)))
+                            :else (unsupported "relational source binding" target)))
                         bindings)]
       {:kind :expression
        :vars (into #{} (keep (fn [[kind value]] (when (= kind :var) value))) inputs)
-       :relation {:inputs inputs :outputs outputs}
+       :relation {:op op :inputs inputs :outputs outputs}
        :bindings (into #{} (keep (fn [[kind value]] (when (= kind :var) value))) outputs)})))
 
 (defn- compile-clause [clause]
@@ -105,8 +109,8 @@
     (assoc (expr/compile-call (:fn clause) (:args clause)) :kind :expression)
 
     (instance? datalevin.parser.Function clause)
-    (if (= 'idoc-match (:symbol (:fn clause)))
-      (compile-document-call clause)
+    (if (#{'idoc-match 'fulltext 'vec-neighbors} (:symbol (:fn clause)))
+      (compile-source-call clause)
       (let [binding (:binding clause)]
         (when-not (and (instance? datalevin.parser.BindScalar binding)
                        (instance? datalevin.parser.Variable (:variable binding)))
@@ -207,11 +211,17 @@
       (when value row))))
 
 (defn- expression-rows [probe row clause]
-  (if-let [{:keys [inputs outputs]} (:relation clause)]
-    (let [[attr spec options] (mapv #(value-of row %) inputs)]
-      (when-not *document-query* (unsupported "idoc-match source" attr))
-      (keep #(match-row row outputs %)
-            (*document-query* attr spec options (not= :any (first (nth outputs 2))))))
+  (if-let [{:keys [op inputs outputs]} (:relation clause)]
+    (let [[attr spec options] (mapv #(value-of row %) inputs)
+          document-value? (not= :any (first (nth outputs 2)))
+          tuples (if (= 'idoc-match op)
+                   (if *document-query*
+                     (*document-query* attr spec options document-value?)
+                     (unsupported "idoc-match source" attr))
+                   (if *ranked-query*
+                     (*ranked-query* op attr spec options document-value? false)
+                     (unsupported "ranked source" attr)))]
+      (keep #(match-row row outputs %) tuples))
     (when-let [bound (expression-row probe row clause)] [bound])))
 
 (defn- join-results [probe estimate accumulate result row patterns expressions]
@@ -300,6 +310,106 @@
     (let [parsed (p/parse-query qm)]
       (->PreparedQuery parsed (mapv compile-clause (:qwhere parsed))))))
 
+(def ^:dynamic *access-methods* #{:ave :idoc :fulltext :vector})
+(def ^:dynamic *access-source* nil)
+(def ^:dynamic *access-observer* nil)
+
+(defn- rank-bound [parsed row rank]
+  (some (fn [clause]
+          (when (and (instance? datalevin.parser.Predicate clause)
+                     (= '<= (get-in clause [:fn :symbol]))
+                     (= 2 (count (:args clause))))
+            (let [[left right] (:args clause)]
+              (when (and (instance? datalevin.parser.Variable left)
+                         (= rank (:symbol left)))
+                (cond
+                  (instance? datalevin.parser.Constant right) (:value right)
+                  (instance? datalevin.parser.Variable right) (get row (:symbol right)))))))
+        (:qwhere parsed)))
+
+(defn- choose-access [{:keys [parsed clauses]} rows]
+  (let [{:keys [qfind qlimit qoffset qorder qwith]} parsed
+        order-key (first qorder)
+        direction (second qorder)
+        row (first rows)]
+    (when (and (= 1 (count rows)) (instance? datalevin.parser.FindRel qfind)
+               (empty? qwith) (not-any? p/aggregate? (p/find-elements qfind))
+               (pos-int? qlimit) (or (nil? qoffset) (= 0 qoffset))
+               (not-any? #(= :rule (:kind %)) clauses)
+               (<= (count (filter :relation clauses)) 1))
+      (let [alternatives
+            (keep-indexed
+              (fn [index {:keys [kind terms relation vars]}]
+                (let [[entity attribute value] terms
+                      [e a] (mapv #(value-of row %) [entity attribute])
+                      op (:op relation)
+                      outputs (:outputs relation)
+                      primary (nth outputs 3 nil)
+                      method (case op idoc-match :idoc fulltext :fulltext
+                                   vec-neighbors :vector nil)
+                      base {:clause-index index :limit qlimit}]
+                  (cond
+                    (and method (contains? *access-methods* method)
+                         (every? #(contains? row %) vars)
+                         (if (= method :idoc)
+                           (nil? order-key)
+                           (and (= [:var order-key] primary)
+                                (= direction (if (= method :vector) :asc :desc)))))
+                    (assoc base :method method :mode (if order-key :adaptive-top-k :adaptive-limit)
+                           :op op :inputs (mapv #(value-of row %) (:inputs relation))
+                           :terms outputs :primary-index (when order-key 3)
+                           :order-key order-key :direction direction)
+
+                    (and (contains? *access-methods* :ave) (= kind :pattern)
+                         (nil? e) (keyword? a)
+                         (or (and (nil? order-key) (= :constant (first value))
+                                  (not-any? :relation clauses))
+                             (and (= [:var order-key] value) #{:asc :desc} direction
+                                  (not (contains? row order-key)))))
+                    (assoc base :method :ave :mode (if order-key :adaptive-top-k :adaptive-limit)
+                           :attribute a :terms terms
+                           :primary-index (when order-key 2) :direction direction :order-key order-key
+                           :value (if order-key (rank-bound parsed row order-key) (second value))))))
+              clauses)]
+        (or (some #(when (not= :ave (:method %)) %) alternatives)
+            (first alternatives))))))
+
+(defn access-plan [query args]
+  (let [compiled (if (instance? PreparedQuery query) query (prepare query))]
+    (choose-access compiled (:rows (inputs/prepare (get-in compiled [:parsed :qin]) args)))))
+
+(defn- adaptive-results [plan row clauses probe estimate columns]
+  (let [{:keys [clause-index terms primary-index limit order-key direction]} plan
+        remaining (into (subvec clauses 0 clause-index) (subvec clauses (inc clause-index)))
+        patterns (filterv #(= :pattern (:kind %)) remaining)
+        expressions (filterv #(= :expression (:kind %)) remaining)
+        add (fn [out bindings] (conj out (mapv bindings columns)))
+        result (volatile! #{})
+        visited (volatile! 0)
+        column (when order-key (.indexOf columns order-key))
+        better? (if (= direction :asc) < >)
+        cutoff (fn []
+                 (when (and column (<= limit (count @result)))
+                   (nth (sort (if (= direction :asc) compare #(compare %2 %1))
+                              (map #(nth % column) @result))
+                        (dec limit))))
+        consume (fn consume
+                  ([tuple] (consume tuple (when primary-index (nth tuple primary-index))))
+                  ([tuple frontier]
+                   (let [boundary (when (some? frontier) (cutoff))]
+                     (if (and (some? boundary) (better? boundary frontier))
+                       false
+                       (do
+                         (vswap! visited inc)
+                         (when-let [bound (match-row row terms tuple)]
+                           (vswap! result
+                                   #(join-results probe estimate add % bound patterns expressions)))
+                         (or primary-index (< (count @result) limit)))))))]
+    (when (*access-source* plan consume)
+      (when *access-observer*
+        (*access-observer* (assoc plan :visited @visited)))
+      @result)))
+
 (defn execute-with [query args probe estimate]
   (let [restricted *unindexed-attrs*
         estimate (if (empty? restricted) estimate
@@ -309,14 +419,27 @@
                 (fn [e a v]
                   (when (nil? e) (check-value-search a))
                   (probe e a v)))
-        {:keys [parsed clauses]} (if (instance? PreparedQuery query) query (prepare query))]
+        {:keys [parsed clauses] :as compiled} (if (instance? PreparedQuery query) query (prepare query))]
     (let [{:keys [qfind qin]} parsed
           compiled-rule-calls (filterv #(= :rule (:kind %)) clauses)
           {:keys [rows scalars variables rules]} (inputs/prepare qin args)
+          rule-goals (vec (for [{:keys [name terms]} compiled-rule-calls
+                                row rows]
+                            {:name name
+                             :constraints (reduce-kv (fn [constraints i [kind x]]
+                                                       (case kind
+                                                         :constant (assoc constraints i x)
+                                                         :var (if (contains? row x)
+                                                                (assoc constraints i (get row x))
+                                                                constraints)
+                                                         constraints))
+                                                     {} terms)}))
           rule-relations (when (seq compiled-rule-calls)
                            (when-not rules
                              (unsupported "rules input (expected % and a rule program)" query))
-                           (rule-engine/evaluate rules probe))
+                           (rule-engine/evaluate rules probe
+                                                 (into #{} (map :name) compiled-rule-calls)
+                                                 rule-goals))
           patterns (mapv (fn [clause]
                            (if (= :rule (:kind clause))
                              (assoc clause :tuples
@@ -335,12 +458,26 @@
                               (join-results probe estimate accumulate out row patterns expressions))
                             initial rows))
           [kind columns] (projection qfind (mapv :symbol (:qwith parsed)))
+          direct-rule-results? (and (= kind :variables)
+                                    (instance? datalevin.parser.FindRel qfind)
+                                    (= [{}] rows)
+                                    (empty? expressions)
+                                    (= 1 (count patterns))
+                                    (= :rule (:kind (first patterns)))
+                                    (= columns (mapv second (:terms (first patterns))))
+                                    (empty? (:qwith parsed))
+                                    (not-any? #(contains? parsed %) [:order-by :limit :offset]))
           result (case kind
                    :grouped ((:finish columns) (collect (:collect columns) #{}))
                    :minimum (if-let [minima (collect (partial accumulate-minima columns) nil)]
                      (list minima)
                      ())
-                   (collect (fn [out row] (conj out (mapv row columns))) #{}))]
+                   (if direct-rule-results?
+                     (:tuples (first patterns))
+                     (or (when *access-source*
+                           (when-let [plan (choose-access compiled rows)]
+                             (adaptive-results plan (first rows) clauses probe estimate columns)))
+                         (collect (fn [out row] (conj out (mapv row columns))) #{}))))]
       (cond
         (instance? datalevin.parser.FindRel qfind) (if select-window (select-window result) result)
         (instance? datalevin.parser.FindTuple qfind) (first result)

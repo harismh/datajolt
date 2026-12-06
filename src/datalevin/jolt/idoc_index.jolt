@@ -93,3 +93,28 @@
                           (vswap! recheck conj e))))
         (add-postings txn overflow (ave/upper-bound overflow) (fn [e _] (vswap! recheck conj e)))
         {:matched @matched :recheck @recheck}))))
+
+(defn posting-bounds [txn attr {:keys [literal? literal matches-posting?]}]
+  (let [path (attribute-key attr)
+        overflow (str path "x!")
+        low (when literal? (str path (value-key literal)))]
+    (when (and low matches-posting? (attribute-indexable? path (nth txn 2))
+               (<= (count low) (nth txn 2))
+               (not (lmdb/reduce-entries txn overflow (ave/upper-bound overflow)
+                                          (fn [_ _ _] (reduced true)) false)))
+      [low (ave/upper-bound low)])))
+
+(defn visit-postings
+  "Visit proven exact-literal matches until consume returns false. Returns
+   nil if an unindexed or overflow posting would require a document scan."
+  [txn attr {:keys [matches-posting?] :as plan} consume]
+  (when-let [[low high] (posting-bounds txn attr plan)]
+    (lmdb/reduce-entries
+      txn low high
+      (fn [_ _ raw]
+        (let [[e leaves] (edn/read-string raw)]
+          (when (and (some (fn [[p v]] (matches-posting? p v)) leaves)
+                     (not (consume e)))
+            (reduced nil))))
+      nil)
+    true))

@@ -54,19 +54,24 @@
     (when-not (and (attribute? attr) (map? spec)
                    (every? (if (= :db.type/idoc (:db/valueType spec))
                              #{:db/valueType :db/cardinality :db/domain :db/idocFormat}
-                             #{:db/valueType :db/cardinality :db/unique :db/noindex :db/tupleAttrs :db/tupleTypes})
+                             #{:db/valueType :db/cardinality :db/unique :db/noindex :db/tupleAttrs :db/tupleTypes :db/fulltext :db.fulltext/autoDomain})
                            (keys spec))
                    (or (not= :db.type/idoc (:db/valueType spec))
                        (and (= :db.cardinality/one (:db/cardinality spec :db.cardinality/one))
                             (= :edn (:db/idocFormat spec :edn))
                             (or (nil? (:db/domain spec)) (string? (:db/domain spec)))))
+                   (or (empty? (select-keys spec [:db/fulltext :db.fulltext/autoDomain]))
+                       (and (= :db.type/string (:db/valueType spec))
+                            (not= :db.cardinality/many (:db/cardinality spec))
+                            (true? (:db/fulltext spec))
+                            (boolean? (:db.fulltext/autoDomain spec false))))
                    (valid-tuple-spec? schema attr spec)
                    (or (nil? (:db/noindex spec))
                        (and (boolean? (:db/noindex spec))
                             (or (false? (:db/noindex spec))
                                 (not (or (:db/unique spec) (= :db.type/ref (:db/valueType spec)))))))
                    (#{:db.type/string :db.type/boolean :db.type/keyword
-                      :db.type/long :db.type/double :db.type/ref :db.type/instant :db.type/tuple :db.type/edn :db.type/idoc}
+                      :db.type/long :db.type/double :db.type/ref :db.type/instant :db.type/tuple :db.type/edn :db.type/idoc :db.type/vec}
                     (:db/valueType spec :db.type/edn))
                    (#{:db.cardinality/one :db.cardinality/many}
                      (:db/cardinality spec :db.cardinality/one))
@@ -130,6 +135,8 @@
     :db.type/tuple (vector? v)
     :db.type/edn (edn-value? v)
     :db.type/idoc (or (map? v) (vector? v))
+    :db.type/vec (and (vector? v) (seq v)
+                      (every? #(and (number? %) (Double/isFinite (double %))) v))
     false))
 
 (defn- resolve-id [tempids lookup-refs id]
@@ -256,6 +263,8 @@
               (resolve-id tempids identity-lookup raw-v))
             (case type
               :db.type/idoc (idoc/normalize raw-v)
+              :db.type/vec (try (mapv #(double (float %)) raw-v)
+                                (catch Exception _ (invalid "Invalid vector" form)))
               :db.type/tuple (if-let [types (get-in schema [a :db/tupleTypes])]
                                (explicit-tuple types raw-v tempids form) raw-v)
               :db.type/double (if (number? raw-v)
