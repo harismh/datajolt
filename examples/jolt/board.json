@@ -922,7 +922,7 @@
     {
       "id": "JOLT-37",
       "role": "coordinator",
-      "state": "active",
+      "state": "done",
       "title": "Measure all 146 published STATS counts on Jolt and upstream JVM",
       "requires": [
         "JOLT-36"
@@ -930,7 +930,26 @@
       "paths": [
         "examples/jolt/parity/stats/full/**"
       ],
-      "accept": "Parent owns the full published data, original JVM runs and cross-host timing/memory controls. Verify every published answer, identify Jolt and JVM by full commit SHA, preserve warmup/retained per-binding timing and memory protocol."
+      "accept": "Parent owns the full published data, original JVM runs and cross-host timing/memory controls. Verify every published answer, identify Jolt and JVM by full commit SHA, preserve warmup/retained per-binding timing and memory protocol.",
+      "evidence": {
+        "paths": [
+          "examples/jolt/parity/stats/full/README.md",
+          "examples/jolt/parity/stats/full/results/per-binding.csv",
+          "examples/jolt/parity/stats/full/results/per-binding.md",
+          "examples/jolt/parity/stats/full/results/summary.json",
+          "examples/jolt/parity/stats/full/results/provenance.json",
+          "examples/jolt/parity/stats/full/results/inputs.json",
+          "examples/jolt/parity/stats/full/results/jvm-stored-facts.log",
+          "examples/jolt/parity/stats/full/results/jolt-26048467677f-catalog.tsv",
+          "examples/jolt/parity/stats/full/results/runs/jolt-26048467677f-query/counts.csv",
+          "examples/jolt/parity/stats/full/results/runs/jvm-fc56446e29e0-query/counts.csv",
+          "examples/jolt/parity/stats/full/run.py",
+          "examples/jolt/parity/stats/full/compare.py"
+        ],
+        "check": "Run new immutable Jolt 26048467677f1a92821d3dff8c06b78f57db9d57 and original JVM fc56446e29e0384e4ce5e373c29b6c524c263255 from clean checkouts in serial uncapped ARM64 macOS processes. Reopen both full imports and compare every ordered count three times against the original SQL. Capture process peaks plus RSS before and after each timed query. Verify each of the 43 stored attribute counts independently.",
+        "result": "All 146 bindings × 3 passes × 2 engines (876 counts) matched. Mean retained Jolt 26048467677f: 2.579933 s, peak RSS 396722176 bytes; JVM fc56446e29e0: 5.604902 s, peak RSS 2627584000 bytes. Jolt was faster on 120 of 146. Fresh load wall times were 2.767 s and 9.921 s. Both stores contain all 4,945,922 input datoms on 1,029,842 rows."
+      },
+      "verification": "All 876 source-SHA-labelled raw results match the pinned SQL and the two stores match all 43 source column counts. All 1,752 per-binding RSS readings are positive and the cumulative peaks agree with process-level counters. Independent replay of the comparator regenerated the 146-binding CSV, Markdown and summary byte-for-byte. Both runs inherited unlimited process memory resource limits."
     },
     {
       "id": "JOLT-38",

@@ -1,0 +1,19 @@
+{
+  "exit_status": 0,
+  "wall_seconds": 25.492584584,
+  "peak_rss_bytes": 2627584000,
+  "peak_footprint_bytes": 2313882648,
+  "sampled_tree_peak_rss_bytes": 2627584000,
+  "engine": "jvm",
+  "sha": "fc56446e29e0384e4ce5e373c29b6c524c263255",
+  "phase": "query",
+  "address_space_rlimit": [
+    9223372036854775807,
+    9223372036854775807
+  ],
+  "rss_rlimit": [
+    9223372036854775807,
+    9223372036854775807
+  ],
+  "store_bytes": 329302150
+}

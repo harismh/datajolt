@@ -86,6 +86,8 @@ The transactional fixture has 74 entities and 165 facts. Twenty-six queries retu
 
 The full IMDb run imports 277,878,454 canonical facts into a read-only column snapshot. Jolt parses the original queries and lowers them to native filtering, semijoin and aggregate operators through the same public `datalevin.core/q`. The C++ library executes those operators directly over the snapshot. Each result is compared with a separate JVM execution after the native query timer stops. See the [full-data replay, measurements and execution limits](full/README.md).
 
+For STATS-CEB, Jolt `26048467677f` bulk-loads the original eight prepared tables into an immutable column store. `datalevin.core/count-query` counts the joined row assignments without materializing their tuples. The full benchmark checks all 146 published cardinalities against JVM Datalevin `fc56446e29e0` and records elapsed time and resident memory. Benchmark tables identify each runtime by its Datalevin source commit, with the full SHAs in the captures. [Full STATS-CEB comparison](parity/stats/full/README.md)
+
 **Previous MIN checkpoint, December 6, 2026.** Commit `0f134068` matched 15 original queries on empty and reopened 84-fact fixtures. The other 98 first rejected unsupported predicates.
 
 **Previous checkpoint, December 6, 2026.** At commit `303930b6`, both hosts parsed all 113 originals and Jolt executed zero unchanged forms on the original 12-fact fixture. Fifteen reached unsupported aggregate projection and 98 first rejected a predicate. The seven original WHERE clauses in 2a returned Alpha and Zulu under a variable projection. That result predates native MIN support.
