@@ -79,7 +79,8 @@
       (let [[conn reopen] (measure! reads #(d/get-conn path))]
         (try
           (let [[old captured] (measure! reads #(d/db conn))]
-            (verify! {:metadata-points 1 :dbi-opens 1} reopen)
+            ;; Open reads the WAL configuration key and the Datalog schema header.
+            (verify! {:metadata-points 2 :dbi-opens 1} reopen)
             (verify! {:metadata-points 1 :readers-opened 1} captured)
             (let [[same warm] (measure! reads #(d/db conn))]
               (verify! true (identical? old same))

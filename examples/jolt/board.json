@@ -972,7 +972,7 @@
     {
       "id": "JOLT-39",
       "role": "sol",
-      "state": "active",
+      "state": "done",
       "title": "Close access-path workload parity gaps",
       "requires": [
         "JOLT-33"
@@ -985,7 +985,30 @@
       "sources": [
         "benchmarks/access-path-bench"
       ],
-      "claim": "27ec0f0aa31c4e5b89dc7cc19468f73d"
+      "evidence": {
+        "paths": [
+          "src/datalevin/core.jolt",
+          "src/datalevin/jolt/query.cljc",
+          "src/datalevin/jolt/idoc_index.jolt",
+          "src/datalevin/jolt/transaction.cljc",
+          "src/datalevin/jolt/ranked_sources.cljc",
+          "src/datalevin/jolt/ranked_text.cljc",
+          "src/datalevin/jolt/text_index.jolt",
+          "src/datalevin/jolt/usearch.jolt",
+          "examples/jolt/test/ranked-text.clj",
+          "examples/jolt/parity/access/full-rows.ednl",
+          "examples/jolt/parity/access/full-verified.edn",
+          "examples/jolt/parity/access/unlimited-windows.edn",
+          "examples/jolt/parity/access/README.md",
+          "examples/jolt/parity/access/export.clj",
+          "examples/jolt/parity/access/replay.clj",
+          "examples/jolt/parity/access/test-access.clj",
+          "examples/jolt/parity/access/verify-windows.clj"
+        ],
+        "check": "Clean archive 3b50bc8b68902cf4df9062960c00491901e5046d; real Jolt v0.8.33 replay.clj and snapshot/ranker regression REPLs; pinned JVM fc56446e export.clj then verify-windows.clj; existing regression runner with pre-existing cursor_join metadata assertion isolated",
+        "result": "All five original conventional/adaptive windows passed on 20000 entities with native DLMDB/USearch. Six ordered 10-row windows match within numeric tolerances; 80 unordered membership checks across two complete 128000-row JVM relations passed. Adaptive suffix counts 1/10/4/7/1 (AVE/IDoc/fulltext/vector/control); callbacks 10000→5 and 10000→8. Immutable snapshot, rollback, ties and reopen tests passed. Existing suite remainder passed; baseline ca24e337 independently reproduces cursor_join expected 1 metadata point vs actual 2."
+      },
+      "verification": "Full 20,000-record original five plans passed 3b50bc8b68902cf4df9062960c00491901e5046d / JVM fc56446e29e0384e4ce5e373c29b6c524c263255. Verified ranked values and ordering, 80 unordered IDs against both 128k JVM sets, root callback/candidate counters. Evidence at 4d65af50."
     },
     {
       "id": "JOLT-40",
@@ -1226,7 +1249,7 @@
     {
       "id": "JOLT-52",
       "role": "coordinator",
-      "state": "active",
+      "state": "done",
       "title": "Build public native KV operations and verify durability and recovery for write, YCSB and search",
       "requires": [
         "JOLT-51"
@@ -1236,7 +1259,8 @@
         "src/datalevin/jolt/lmdb.jolt",
         "src/datalevin/core.jolt"
       ],
-      "accept": "Coordinator (/root) owns a real named-DBI KV reader/writer, atomic batches, range/ordered scans, prepared operations, cross-process reopen and rollback; run original write/YCSB/search API shapes on the JVM and Jolt. Keep strict/relaxed WAL modes open until crash/recovery is observed, then capture seed, modes, final rows and both source SHAs."
+      "accept": "Coordinator (/root) owns a real named-DBI KV reader/writer, atomic batches, range/ordered scans, prepared operations, cross-process reopen and rollback; run original write/YCSB/search API shapes on the JVM and Jolt. Keep strict/relaxed WAL modes open until crash/recovery is observed, then capture seed, modes, final rows and both source SHAs.",
+      "verification": "Jolt 0d752431caac, 8948e7e7f4fb and 4539b8fd checked against original JVM fc56446e29e0. Independent native Datalog recovery at 3a41f0d1c863 verifies physical redo, three durability profiles, explicit writes, abort and bulk. Lexical named stores 3/600 docs, reopened ranked pages and prepared point reads match (SHA256 55f3a190201406822f8aba012a8ed27bb8af6dbffe7901e9f80adab98b730cca). See parity/kv/README.md and parity/datalog-wal/."
     },
     {
       "id": "JOLT-53",
@@ -1383,6 +1407,27 @@
         "examples/jolt/parity/search/**"
       ],
       "accept": "Persist/reopen standalone public full-text documents and ranked postings, match native/JVM/Lucene search controls on the same frozen corpus and distinguish the full Wikipedia/TREC gate on JOLT-43. Coordinator owns standalone search; Sol owns JOLT-39 Datalog access planning."
+    },
+    {
+      "id": "JOLT-59",
+      "role": "sol",
+      "state": "active",
+      "title": "Implement a bounded native transactional bulk path and recover the full IMDb JOB at scale",
+      "requires": [
+        "JOLT-39",
+        "JOLT-53"
+      ],
+      "paths": [
+        "src/datalevin/jolt/transactional*",
+        "src/datalevin/jolt/lmdb.jolt",
+        "src/datalevin/core.jolt",
+        "examples/jolt/parity/transactional-job/**",
+        "examples/jolt/full/columns.hpp",
+        "examples/jolt/full/query.cpp",
+        "src/datalevin/jolt/columns.jolt"
+      ],
+      "accept": "Use the real public Datalog transaction store with its actual write and read transactions; full original 277878454 facts, close, new process, all 113 unchanged public d/q rows vs JVM fc56446e. Account for partial failure/retry, revision, later writes, old views, native ownership, disk and RSS. Reuse mapped native planning when warranted without substituting immutable snapshots. Record true progress if full storage still pending. Coordinates JOLT-47 and JOLT-48.",
+      "claim": "39ed89cdb7ac4252835e0f67c1362059"
     }
   ]
 }

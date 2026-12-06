@@ -120,8 +120,11 @@
   retaining at most 500 characters. IDs are customer, customer district,
   customer warehouse, payment district, and payment warehouse, in that order."
   [c-id c-d-id c-w-id d-id w-id amount old-data]
-  (let [prefix (String/format Locale/ROOT "%d %d %d %d %d %.2f | "
-                              (to-array [c-id c-d-id c-w-id d-id w-id (double amount)]))
+  (let [prefix #?(:jolt (str c-id " " c-d-id " " c-w-id " " d-id " " w-id " "
+                            (.toPlainString (.setScale (java.math.BigDecimal/valueOf (double amount))
+                                                       2 java.math.RoundingMode/HALF_UP)) " | ")
+                  :clj (String/format Locale/ROOT "%d %d %d %d %d %.2f | "
+                                      (to-array [c-id c-d-id c-w-id d-id w-id (double amount)])))
         data   (str prefix old-data)]
     (subs data 0 (min 500 (count data)))))
 
