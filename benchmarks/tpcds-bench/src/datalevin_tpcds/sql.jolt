@@ -189,7 +189,7 @@
   (if (and (seq? form) (= 'or (first form)))
     (let [branches (mapv #(vec (terms 'and %)) (terms 'or form))
           refs (mapv column-refs branches)
-          shared (filter (apply set/intersection refs) (first branches))
+          shared (filter (apply set/intersection (map set branches)) (first branches))
           rest-branches (mapv #(remove (set shared) %) branches)]
       (when-not (apply = refs)
         (throw (ex-info "Unsupported OR arms with different SQL column refs" {:form form})))
@@ -212,7 +212,7 @@
 
 (def ^:private sql-ops
   {"=" '= "<>" 'not= "!=" 'not= ">" '> ">=" '>= "<" '< "<=" '<='
-   "AND" 'and "OR" 'or "LIKE" 'like "in" 'in})
+   "AND" 'and "OR" 'or "LIKE" 'like "in" 'in "/" 'datalevin-tpcds.query/divide})
 (def ^:private arithmetic {'+ + '- - '* *})
 
 (defn- numeric-literal [columns column value]
@@ -243,12 +243,15 @@
             args (mapv lower [value start length])]
         (when-not (and (= 3 (count args)) (pos-int? (second args)) (pos-int? (last args)))
           (throw (ex-info "Unsupported SQL SUBSTRING" {:expr expr})))
-        (apply list 'datalevin-tpcds.sql/substring args))
+        (apply list 'datalevin-tpcds.query/substring args))
       (seq? expr)
       (let [[op a b] expr
             left (lower a)
             right (lower b)
-            op (if (keyword? op) (get sql-ops (str/upper-case (name op))) op)]
+            op (cond
+                 (keyword? op) (get sql-ops (str/upper-case (name op)))
+                 (= '/ op) 'datalevin-tpcds.query/divide
+                 :else op)]
         (when-not op (throw (ex-info "Unsupported SQL operator" {:expr expr})))
         (if (and (arithmetic op) (number? left) (number? right))
           ((arithmetic op) left right)

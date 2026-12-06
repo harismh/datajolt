@@ -6,6 +6,16 @@
 
 (def query-ids [13 18 19 25 27 40 50 72 84 85 91 99 100 101 102])
 
+(defn substring
+  "One-based SQL substring over the fixed positive-index DSB query subset."
+  [^String value start length]
+  (let [n (.length value)
+        i (min n (dec (long start)))]
+    (.substring value i (min n (+ i (long length))))))
+
+(defn divide [x y]
+  (/ (double x) (double y)))
+
 (defn workload-queries
   "Compile the original generated SQL files in upstream stream/query order."
   [{:keys [dir manifest tables]}]
