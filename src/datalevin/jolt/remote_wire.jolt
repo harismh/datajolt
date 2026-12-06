@@ -1,0 +1,84 @@
+(ns datalevin.jolt.remote-wire
+  "Framed loopback protocol shared by the native client and server."
+  (:require [clojure.edn :as edn]
+            [clojure.walk :as walk])
+  (:import [java.io DataInputStream DataOutputStream]
+           [java.net Socket]))
+
+(def version 1)
+(def max-frame-bytes (* 16 1024 1024))
+(def ^:private magic 0x4a4c5431)
+(def ^:private max-depth 128)
+
+(defn streams [^Socket socket]
+  (.setTcpNoDelay socket true)
+  {:in (DataInputStream. (.getInputStream socket))
+   :out (DataOutputStream. (.getOutputStream socket))})
+
+(defn- check-depth [^String text]
+  (loop [position 0 depth 0 quoted? false escape? false]
+    (when (< position (.length text))
+      (let [c (.charAt text position)
+            [depth quoted? escape?]
+            (cond
+              escape? [depth quoted? false]
+              (= c \\) [depth quoted? true]
+              (= c \") [depth (not quoted?) false]
+              quoted? [depth true false]
+              (= c \;) (throw (ex-info "Remote EDN comments are unsupported" {:error :remote/frame}))
+              (and (= c \#) (< (inc position) (.length text))
+                   (= \_ (.charAt text (inc position))))
+              (throw (ex-info "Remote EDN discard forms are unsupported" {:error :remote/frame}))
+              (#{\( \[ \{} c) [(inc depth) false false]
+              (#{\) \] \}} c) [(dec depth) false false]
+              :else [depth false false])]
+        (when (> depth max-depth)
+          (throw (ex-info "Remote value nesting limit exceeded" {:error :remote/frame})))
+        (recur (inc position) depth quoted? escape?)))))
+
+(defn- encode [value]
+  (walk/postwalk
+    (fn [item]
+      (cond
+        (bytes? item) (tagged-literal 'jolt/bytes (vec item))
+        (or (nil? item) (boolean? item) (string? item) (char? item)
+            (number? item) (keyword? item) (symbol? item)
+            (uuid? item) (inst? item) (map? item) (set? item)
+            (vector? item) (seq? item)) item
+        :else (throw (ex-info "Unsupported remote value" {:error :remote/value}))))
+    value))
+
+(defn write! [{:keys [^DataOutputStream out]} value]
+  (let [frame (.getBytes ^String (pr-str (encode value)) "UTF-8")
+        size (alength frame)]
+    (when-not (<= 1 size max-frame-bytes)
+      (throw (ex-info "Remote frame exceeds the size limit" {:error :remote/frame})))
+    (.writeInt out magic)
+    (.writeInt out size)
+    (.write out frame)
+    (.flush out)))
+
+(defn read!
+  ([streams] (read! streams max-frame-bytes))
+  ([{:keys [^DataInputStream in]} maximum]
+  (when-not (= magic (.readInt in))
+    (throw (ex-info "Expected Jolt remote protocol JLT1" {:error :remote/protocol})))
+  (let [size (.readInt in)]
+    (when-not (<= 1 size maximum)
+      (throw (ex-info "Invalid remote frame length" {:error :remote/frame})))
+    (let [frame (byte-array size)]
+      (.readFully in frame)
+      (let [text (String. ^bytes frame "UTF-8")]
+        (check-depth text)
+        (edn/read-string {:readers {'jolt/bytes byte-array}} text))))))
+
+(defn failure [e]
+  {:failed true
+   :message (or (ex-message e) "Remote operation failed")
+   :data (let [data (or (ex-data e) {})]
+           (try (encode data) data (catch Exception _ {})))})
+
+(defn result [response]
+  (if (:failed response)
+    (throw (ex-info (:message response) (merge {:error :remote/server} (:data response))))
+    (:value response)))

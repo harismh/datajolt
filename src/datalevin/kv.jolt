@@ -1,4 +1,4 @@
 (ns datalevin.kv
-  (:require [datalevin.jolt.kv :as kv]))
+  (:require [datalevin.core :as d]))
 
-(def txlog-watermarks kv/txlog-watermarks)
+(def txlog-watermarks d/txlog-watermarks)

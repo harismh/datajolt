@@ -22,6 +22,7 @@
             [datalevin.jolt.sparse :as sparse]
             [datalevin.jolt.stats-count :as stats-count]
             [datalevin.jolt.ranked-sources :as ranked]
+            [datalevin.jolt.remote-client :as remote]
             [datalevin.jolt.text-index :as text-index]
             [datalevin.jolt.transaction :as tx]
             [datalevin.jolt.wal :as wal]))
@@ -29,25 +30,53 @@
 (def read-csv csv/read-csv)
 (def write-csv csv/write-csv)
 
-(def open-kv kv/open-kv)
-(def close-kv kv/close-kv)
-(def closed-kv? kv/closed-kv?)
-(def open-dbi kv/open-dbi)
-(def list-dbis kv/list-dbis)
-(def clear-dbi kv/clear-dbi)
-(def drop-dbi kv/drop-dbi)
-(def stat kv/stat)
-(def entries kv/entries)
-(def get-env-flags kv/get-env-flags)
-(def txlog-watermarks kv/txlog-watermarks)
-(def sync kv/sync)
-(def transact-kv kv/transact-kv)
-(def transact-kv-async kv/transact-kv-async)
-(def update-kv kv/update-kv)
-(def get-value kv/get-value)
-(def prepare-get-value kv/prepare-get-value)
-(def get-range kv/get-range)
-(def get-first-n kv/get-first-n)
+(defn open-kv
+  ([dir] (open-kv dir nil))
+  ([dir opts] (if (remote/uri? dir) (remote/open! dir :kv nil opts) (kv/open-kv dir opts))))
+
+(defn close-kv [handle]
+  (if (remote/handle? handle) (remote/close! handle) (kv/close-kv handle)))
+
+(defn closed-kv? [handle]
+  (if (remote/handle? handle) (remote/closed? handle) (kv/closed-kv? handle)))
+
+(defmacro ^:private kv-operation [name]
+  (let [remote-op (keyword name)
+        native (symbol "datalevin.jolt.kv" (str name))]
+    `(defn ~name [handle# & args#]
+       (if (remote/handle? handle#)
+         (apply remote/call! handle# ~remote-op args#)
+         (apply ~native handle# args#)))))
+
+(kv-operation open-dbi)
+(kv-operation list-dbis)
+(kv-operation clear-dbi)
+(kv-operation drop-dbi)
+(kv-operation stat)
+(kv-operation entries)
+(kv-operation get-env-flags)
+(kv-operation txlog-watermarks)
+(kv-operation sync)
+(kv-operation transact-kv)
+(kv-operation get-value)
+(kv-operation get-range)
+(kv-operation get-first-n)
+
+(defn transact-kv-async [handle & args]
+  (when (remote/handle? handle)
+    (throw (ex-info "Remote KV async writes are unsupported" {:error :remote/unsupported})))
+  (apply kv/transact-kv-async handle args))
+
+(defn prepare-get-value [handle dbi & types]
+  (apply (if (remote/handle? handle) remote/prepare-kv kv/prepare-get-value) handle dbi types))
+
+(defn update-kv
+  ([handle dbi key f] (update-kv handle dbi key f :data :data))
+  ([handle dbi key f kt] (update-kv handle dbi key f kt :data))
+  ([handle dbi key f kt vt & args]
+   (apply (if (remote/handle? handle) remote/update-kv kv/update-kv)
+          handle dbi key f kt vt args)))
+
 (def search-index-writer lexical/search-index-writer)
 (def write lexical/write)
 (def commit lexical/commit)
@@ -59,7 +88,7 @@
 (def ^:private header-key "datalevin/jolt/header")
 (def ^:private connections (atom {}))
 
-(declare db close snapshot-data with-snapshot-txn lookup-entity sparse-update! sparse-forms?)
+(declare db close entid snapshot-data with-snapshot-txn lookup-entity sparse-update! sparse-forms?)
 (deftype Connection [path env cached scopes members closed writes]
   clojure.lang.IDeref
   (deref [this] (db this))
@@ -375,14 +404,17 @@
   ([] (create-conn nil nil nil))
   ([dir] (create-conn dir nil nil))
   ([dir schema] (create-conn dir schema nil))
-  ([dir schema options] (connect dir schema options false)))
+  ([dir schema options]
+   (if (remote/uri? dir) (remote/open! dir :datalog schema options) (connect dir schema options false))))
 
 (defn get-conn
   ([dir] (get-conn dir nil nil))
   ([dir schema] (get-conn dir schema nil))
-  ([dir schema options] (connect dir schema options true)))
+  ([dir schema options]
+   (if (remote/uri? dir) (remote/open! dir :datalog schema options) (connect dir schema options true))))
 
-(defn closed? [^Connection conn] @(.-closed conn))
+(defn closed? [conn]
+  (if (remote/handle? conn) (remote/closed? conn) @(.-closed ^Connection conn)))
 
 (defn- snapshot-data [^Database database]
   (let [state (.-materialized database)
@@ -455,7 +487,7 @@
                   (try (wal/close! handle) (finally (lmdb/close-env handle)))))))))))
   nil)
 
-(defn close [^Connection conn]
+(defn- local-close [^Connection conn]
   (when (or (instance? WriteConnection conn)
             (and *active-writer* (identical? (.-env ^Connection conn) (.-env ^Connection (.-parent ^WriteConnection *active-writer*)))))
     (throw (ex-info "Cannot close a connection from its active write transaction" {})))
@@ -476,9 +508,15 @@
   (or (when-not (closed? conn) @(.-env conn))
       (throw (ex-info "Connection is closed" {:path (.-path conn)}))))
 
-(defn datalog-kv [conn]
+(defn close [conn]
+  (if (remote/handle? conn) (remote/close! conn) (local-close conn)))
+
+(defn- local-datalog-kv [conn]
   (let [conn (if (instance? WriteConnection conn) (.-parent ^WriteConnection (check-writer! conn)) conn)]
     (kv/environment-view (fn [use-handle] (locking (.-env ^Connection conn) (use-handle (open-env! conn)))))))
+
+(defn datalog-kv [conn]
+  (if (remote/datalog? conn) conn (local-datalog-kv conn)))
 
 (defn- connection-db [^Connection conn]
   (locking (.-env ^Connection conn)
@@ -501,11 +539,12 @@
           (when-not @adopted? (lmdb/release-read txn)))))))
 
 (defn db [conn]
-  (if (instance? WriteConnection conn)
-    (do (check-writer! conn) @(.-current ^WriteConnection conn))
-    (connection-db conn)))
+  (cond
+    (remote/datalog? conn) (remote/db conn)
+    (instance? WriteConnection conn) (do (check-writer! conn) @(.-current ^WriteConnection conn))
+    :else (connection-db conn)))
 
-(defn with-db
+(defn- local-with-db
   "Call f with a database view backed by one read transaction, then release it.
   The view is valid only during f; using it after return throws."
   [^Connection conn f]
@@ -536,6 +575,9 @@
 
 (defn- history-prefix [eid]
   (str "column-history/" (ave/entity-key eid) "/"))
+
+(defn with-db [conn f]
+  (if (remote/handle? conn) (remote/with-db conn f) (local-with-db conn f)))
 
 (defn- store-entity! [txn h revision eid attrs]
   (let [base? (:transactional-base h)
@@ -667,12 +709,17 @@
 (defn transact!
   ([conn tx-data] (transact! conn tx-data nil))
   ([conn tx-data tx-meta]
-   (assoc (transact-now! conn tx-data) :tx-meta tx-meta)))
+   (if (remote/datalog? conn)
+     (update (remote/report conn tx-data tx-meta)
+             :tx-data #(mapv (fn [[e a v t added]] (Datom. e a v t added)) %))
+     (assoc (transact-now! conn tx-data) :tx-meta tx-meta))))
 
 (defn transact-async
   ([conn tx-data] (transact-async conn tx-data nil nil))
   ([conn tx-data tx-meta] (transact-async conn tx-data tx-meta nil))
   ([^Connection conn tx-data tx-meta callback]
+   (when (remote/datalog? conn)
+     (throw (ex-info "Remote Datalog async writes are unsupported" {:error :remote/unsupported})))
    (when (or (instance? WriteConnection conn)
              (and *active-writer* (identical? (.-env conn) (.-env ^Connection (.-parent ^WriteConnection *active-writer*)))))
      (throw (ex-info "Async writes require a connection outside its explicit write transaction" {})))
@@ -681,22 +728,24 @@
 (defn transact
   ([conn tx-data] (transact conn tx-data nil))
   ([conn tx-data tx-meta]
-   (let [result (transact-async conn tx-data tx-meta)]
-     @result
-     result)))
+   (if (remote/datalog? conn)
+     (deliver (promise) (transact! conn tx-data tx-meta))
+     (let [result (transact-async conn tx-data tx-meta)]
+       @result
+       result))))
 
 (defn transact-ack!
   ([conn tx-data] (transact-ack! conn tx-data nil))
   ([conn tx-data tx-meta]
-   (transact! conn tx-data tx-meta)
-   :transacted))
+   (if (remote/datalog? conn)
+     (remote/call! conn :ack tx-data tx-meta)
+     (do (transact! conn tx-data tx-meta) :transacted))))
 
-(defn abort-transact [^WriteConnection tx]
-  (check-writer! tx)
-  (reset! (.-aborted tx) true)
-  nil)
+(defn abort-transact [tx]
+  (if (remote/tx? tx) (remote/call! tx :abort-tx)
+      (do (check-writer! tx) (reset! (.-aborted ^WriteConnection tx) true) nil)))
 
-(defn call-with-transaction [conn options f]
+(defn- local-call-with-transaction [conn options f]
   (when (seq (dissoc options :timeout-ms)) (throw (ex-info "Unsupported transaction options" options)))
   (when (some? (:timeout-ms options)) (throw (ex-info "Timed explicit transactions are unsupported" options)))
   (if (instance? WriteConnection conn)
@@ -737,11 +786,16 @@
             (catch Exception e
               (if (contains? (ex-data e) ::abort) (::abort (ex-data e)) (throw e)))))))))
 
+(defn call-with-transaction [conn options f]
+  (if (remote/datalog? conn) (remote/with-transaction conn options f)
+      (local-call-with-transaction conn options f)))
+
 (defmacro with-transaction [[name conn options] & body]
   `(call-with-transaction ~conn ~options (fn [~name] ~@body)))
 
-(defn db? [x] (instance? Database x))
-(defn conn? [x] (and (instance? Connection x) (not (closed? x))))
+(defn db? [x] (or (instance? Database x) (remote/view? x)))
+(defn conn? [x] (and (or (instance? Connection x) (remote/datalog? x))
+       (not (remote/tx? x)) (not (closed? x))))
 
 (defn schema [conn] (:schema (db conn)))
 (defn opts [conn] (:opts (db conn)))
@@ -753,12 +807,15 @@
   ([dir schema] (empty-db dir schema nil))
   ([dir schema options] (db (create-conn dir schema options))))
 
-(defn close-db [^Database database]
+(defn- local-close-db [^Database database]
   (close (.-conn database)))
 
 (defn- bulk-form [value]
   (when-not (datom? value) (throw (ex-info "Expected a datom in bulk load" {:value value})))
   (datom-op value))
+
+(defn close-db [database]
+  (if (remote/view? database) (remote/close-db database) (local-close-db database)))
 
 (defn- shared-tempid? [schema [_ e a v]]
   (or (neg? e)
@@ -1145,7 +1202,7 @@
                         rest-results)))))]
         (convert rows frontiers)))))
 
-(defn entid [^Database database id]
+(defn- local-entid [^Database database id]
   (cond
     (and (integer? id) (<= 0 id Long/MAX_VALUE)) id
     (keyword? id) (when (get-in database [:schema :db/ident :db/unique])
@@ -1164,7 +1221,10 @@
           (get (:identity-index (snapshot-data database)) [a v]))))
     :else (throw (ex-info "Invalid entity identifier" {:entity id}))))
 
-(defn entity [^Database database eid]
+(defn entid [database id]
+  (if (remote/view? database) (remote/call! database :entid id) (local-entid database id)))
+
+(defn- local-entity [^Database database eid]
   (when-not (ave/entity-key eid)
     (throw (ex-info "Expected a numeric entity ID" {:entity eid})))
   (let [found (with-snapshot-txn database (fn [txn h] [(lookup-entity txn eid h)]))
@@ -1174,7 +1234,10 @@
                    (assoc entity a (if (tx/many? (:schema database) a) values (first values))))
                  {:db/id eid} attrs))))
 
-(defn pull [^Database database pattern id]
+(defn entity [database id]
+  (if (remote/view? database) (remote/call! database :entity id) (local-entity database id)))
+
+(defn- local-pull [^Database database pattern id]
   (let [e (entid database id)
         reverse-ids (fn [a target]
                       (or (with-snapshot-txn database
@@ -1182,6 +1245,9 @@
                               (when-some [rows (ava-scan txn h a target)] (mapv first rows))))
                           (get-in (snapshot-data database) [:ave a target])))]
     (pull-engine/project (:schema database) (partial entity database) reverse-ids pattern e)))
+
+(defn pull [database pattern id]
+  (if (remote/view? database) (remote/call! database :pull pattern id) (local-pull database pattern id)))
 
 (defn- column-facts [txn h schema cached attr value]
   (let [groups (get-in h [:transactional-base :groups])
@@ -1376,15 +1442,20 @@
       (query/execute query-form (snapshot-data database) args))))
 
 (defn q [query-form database & args]
-  (if (satisfies? source/ReadOnlyQuerySource database)
-    (source/run-query database query-form args)
-    (binding [query/*unindexed-attrs* (unindexed-attrs (:schema database))
+  (cond
+    (remote/view? database)
+    (let [trace idoc/*trace*
+          {:keys [rows events]} (remote/call! database :q query-form args (boolean trace))]
+      (when trace (run! trace events))
+      rows)
+    (satisfies? source/ReadOnlyQuerySource database) (source/run-query database query-form args)
+    :else (binding [query/*unindexed-attrs* (unindexed-attrs (:schema database))
               projected/*pull* (partial pull database)]
       (embedded-q query-form database args))))
 
 (def execute-prepared prepared/execute)
 
-(defn prepare-q [^Database database form]
+(defn- local-prepare-q [^Database database form]
   (when-not (db? database)
     (throw (ex-info "Expected a transactional database for prepare-q" {})))
   (let [compiled (assoc (query/prepare form) :original-form form)
@@ -1401,6 +1472,9 @@
           (if (or (.-scope database) (neg? (.-revision database)))
             (execute database)
             (with-db (.-conn database) execute)))))))
+
+(defn prepare-q [database form]
+  (if (remote/view? database) (remote/prepare-q database form) (local-prepare-q database form)))
 
 (defn count-query
   "Count a relation on a bulk or transactional snapshot. Numeric joins that
@@ -1420,8 +1494,8 @@
 
     :else (throw (ex-info "count-query requires a database snapshot" {}))))
 
-(defn analyze
-  ([database] (analyze database nil))
+(defn- local-analyze
+  ([database] (local-analyze database nil))
   ([database _attr]
    ;; For typed columns the occupancy is already the native planner statistic.
    (or (with-snapshot-txn database
@@ -1433,7 +1507,13 @@
                (do ((transactional-column :summary) txn (:groups base)) :done)))))
        (do (snapshot-data database) :done))))
 
-(defn count-datoms [^Database database e a v]
+(defn analyze
+  ([database] (analyze database nil))
+  ([database attr]
+   (if (remote/view? database) (remote/call! database :analyze attr)
+       (local-analyze database attr))))
+
+(defn- local-count-datoms [^Database database e a v]
   (when (nil? e) (check-indexed! database a))
   (let [known @(.-materialized database)]
     (if known
@@ -1468,6 +1548,10 @@
 (defn- native-ave [database attr lower upper]
   (with-snapshot-txn database #(scan-ave %1 %2 attr lower upper)))
 
+(defn count-datoms [database e a v]
+  (if (remote/view? database) (remote/call! database :count-datoms e a v)
+      (local-count-datoms database e a v)))
+
 (defn- native-datoms [database a v e]
   (cond
     (keyword? a)
@@ -1494,7 +1578,7 @@
       (fn [txn h]
         (into [] xform (native-probe txn h database (volatile! {}) e a v))))))
 
-(defn datoms [database index & components]
+(defn- local-datoms [database index & components]
   (when-not (and (#{:eav :ave} index) (<= (count components) 3))
     (throw (ex-info "Expected :eav or :ave and up to three components" {:index index})))
   (let [[x y z] components
@@ -1516,7 +1600,7 @@
                      (or (sparse-index-results database z x y (filter indexed?))
                          (filter indexed? (query/facts (snapshot-data database) z x y)))))))))
 
-(defn index-range
+(defn- local-index-range
   "Return datoms for attr inside the inclusive AVE bounds. A nil bound is open."
   [database attr start end]
   (check-indexed! database attr)
@@ -1540,6 +1624,20 @@
             (sort-by (partial ave-order (:schema database))
                      (or (sparse-index-results database nil attr nil (filter in-range?))
                          (filter in-range? (query/facts (snapshot-data database) nil attr nil)))))))))
+
+(defn- remote-datoms [database operation args]
+  (mapv (fn [[e a v t added]] (Datom. e a v t added))
+        (apply remote/call! database operation args)))
+
+(defn datoms [database index & components]
+  (if (remote/view? database)
+    (remote-datoms database :datoms (cons index components))
+    (apply local-datoms database index components)))
+
+(defn index-range [database attr start end]
+  (if (remote/view? database)
+    (remote-datoms database :index-range [attr start end])
+    (local-index-range database attr start end)))
 
 (defn- seek-prefix [database index components]
   (let [[x y z] components
@@ -1583,5 +1681,9 @@
                    (drop-while #(pos? (compare (key-of %) bound)) (rseq sorted)))]
         (vec (if limit (take limit rows) rows))))))
 
-(defn seek-datoms [database index & components] (seek database index true components))
-(defn rseek-datoms [database index & components] (seek database index false components))
+(defn seek-datoms [database index & components]
+  (if (remote/view? database) (remote-datoms database :seek-datoms (cons index components))
+      (seek database index true components)))
+(defn rseek-datoms [database index & components]
+  (if (remote/view? database) (remote-datoms database :rseek-datoms (cons index components))
+      (seek database index false components)))
