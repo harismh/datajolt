@@ -9,6 +9,10 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <numeric>
+#include <stdexcept>
+#include <string>
+#include <vector>
 #include <set>
 #include <sstream>
 #include <unordered_map>
@@ -843,6 +847,8 @@ struct Plan {
     return row + "])";
   }
 };
+#include "stats_count.hpp"
+
 thread_local std::string result;
 } // namespace
 extern "C" void *dtlv_bulk_open(const char *path) {
@@ -858,8 +864,14 @@ extern "C" void dtlv_bulk_close(void *ptr) { delete static_cast<Store *>(ptr); }
 extern "C" const char *dtlv_bulk_query(void *ptr, const char *wire) {
   try {
     require(ptr != nullptr, "Closed bulk snapshot");
-    Plan plan(*static_cast<Store *>(ptr), wire);
-    result = plan.execute();
+    auto &store = *static_cast<Store *>(ptr);
+    constexpr std::string_view count_prefix = "COUNT\n";
+    if (std::string_view(wire).substr(0, count_prefix.size()) == count_prefix) {
+      result = std::to_string(stats_count(store, wire + count_prefix.size()));
+    } else {
+      Plan plan(store, wire);
+      result = plan.execute();
+    }
   } catch (const std::exception &e) {
     result = "!" + std::string(e.what());
   }

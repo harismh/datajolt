@@ -4,6 +4,7 @@
             [clojure.edn :as edn]
             [clojure.string :as str]
             [datalevin.jolt.query-source :as source]
+            [datalevin.jolt.stats-count :as stats-count]
             [datalevin.parser :as p]))
 
 (ffi/load-library (let [path (System/getenv "DATALEVIN_JOLT_COLUMNS_LIBRARY")]
@@ -67,16 +68,21 @@
                     (fail el))
                   (str "A " f " " (expr (:symbol arg)))))))))
 
+(defn- run-plan [db handle physical form]
+  (locking db
+    (when-not @handle (throw (ex-info "Bulk database is closed" {})))
+    (let [result (execute @handle physical)]
+      (if (.startsWith result "!")
+        (throw (ex-info (subs result 1) {:query form}))
+        (edn/read-string result)))))
+
 (deftype BulkDatabase [handle]
   source/ReadOnlyQuerySource
   (run-query [this form args]
-    (let [physical (plan form args)]
-      (locking this
-        (when-not @handle (throw (ex-info "Bulk database is closed" {})))
-        (let [result (execute @handle physical)]
-          (if (.startsWith result "!")
-            (throw (ex-info (subs result 1) {:query form}))
-            (edn/read-string result))))))
+    (run-plan this handle (plan form args) form))
+  source/CountQuerySource
+  (count-query-rows [this form]
+    (run-plan this handle (str "COUNT\n" (stats-count/plan form)) form))
   java.io.Closeable
   (close [this] (locking this (when-let [h @handle] (close-handle h) (reset! handle nil)))))
 

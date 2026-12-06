@@ -334,6 +334,14 @@
     (source/run-query database query-form args)
     (embedded-q query-form database args)))
 
+(defn count-query
+  "Count a relation directly on an immutable bulk snapshot. The supported
+   queries project all joined entity variables over cardinality-one columns."
+  [query-form database]
+  (when-not (satisfies? source/CountQuerySource database)
+    (throw (ex-info "count-query requires an immutable bulk snapshot" {})))
+  (source/count-query-rows database query-form))
+
 (defn count-datoms [database e a v]
   (count (query/facts (snapshot-data database) e a v)))
 
