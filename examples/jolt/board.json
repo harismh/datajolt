@@ -1225,7 +1225,8 @@
         "JOLT-79",
         "JOLT-82",
         "JOLT-87",
-        "JOLT-88"
+        "JOLT-88",
+        "JOLT-89"
       ],
       "remote-kv-e": "Native remote KV/E at Jolt 336d40d18ac4eee09e81651c29fad28fb0bfd2c2 reached the one-terminal seed-17 deadline (600,000ms). Four preceding KV A–D one-terminal configurations passed JVM. JOLT-70 tracks diagnosis and full original retry.",
       "strict-mixed": "Original 1M-person strict mixed workload (1M requests): Jolt bd49ca67be48f02ead76cfd67bdf131074da5148 measured 5115.24s; original JVM fc56446e29e0384e4ce5e373c29b6c524c263255 measured 300.82s. Full native and JVM original cardinality checks and 48 original public reopen samples agreed. See parity/write/mixed-million-bd49ca67.tar.gz.",
@@ -2334,6 +2335,21 @@
         "examples/jolt/parity/write/**"
       ],
       "accept": "Replay mixed-dl-sync-default-b1000-t1 against the pinned JVM fc56446e29e0384e4ce5e373c29b6c524c263255 and product Jolt bd49ca67be48f02ead76cfd67bdf131074da5148 on independent verified closed pure parent images. Use the original one million writes/requests, per-operation acknowledgements, read and reopen sample verifier, original policy and queue limits. Original matrix.py shared scratch directory accepts successful paired markers. Retain stage times, RSS and checks on the branch."
+    },
+    {
+      "id": "JOLT-89",
+      "parent": "JOLT-46",
+      "role": "coordinator",
+      "owner": "/root",
+      "state": "active",
+      "requires": [
+        "JOLT-52"
+      ],
+      "title": "Verify original million-record single-put KV environment policy comparison",
+      "paths": [
+        "examples/jolt/parity/write/**"
+      ],
+      "accept": "Root coordinates distinct full original Write cells pure-kv-sync-nosync-b1-t1, pure-kv-sync-writemap-mapasync-b1-t1, and pure-kv-sync-nometasync-b1-t1. Each uses one million single-put requests, original options, full native/JVM public verification, independently closed/reopened values and paired matched markers with resource receipts. Pin Jolt bd49ca67be48f02ead76cfd67bdf131074da5148 and JVM fc56446e29e0384e4ce5e373c29b6c524c263255. Do not duplicate these cells in native mixed lanes."
     }
   ]
 }

@@ -56,3 +56,7 @@ The Jolt exchange log lists login, open, transact, db, q and close once each. Th
 ### Replay notes
 
 Use a fresh loopback store and strict-WAL grant for `remote-write-trace.jolt`, with `TRACE_URI` aimed through `frame_meter.py`. For JVM, run `remote-jvm-inproc-trace.clj` on the pinned JVM classpath with fresh `TRACE_ROOT`, `TRACE_PORT` and `TRACE_RESULT`; it starts and stops its own server. The original Write and TPC-C commands and their full process reports remain in their linked parity receipts. These observations justify checking operation coalescing, serialization volume, per-call query planning and WAL flush batching with targeted profilers; they do not alone identify or validate any optimization.
+
+## CPU sample on the full default async Datalog mixed run
+
+During the million-pair run at the same native Write revision, a one-second macOS stack sample at 10-ms intervals observed 82 snapshots per thread. The main thread was in a condition-variable wait in 50 snapshots. The native writing thread was inside DLMDB commit → environment sync → kernel `fsync` in 12 snapshots and was observed in indexed deletion and insertion in 11 and 10 snapshots, respectively. This sample identified the exact process by its open private store. It covers one interval with the original **default** durability policy. Stack observations indicate where threads spent sampled time. They do not count system calls or estimate kernel flush time for the strict schedule. [Complete captured stacks and runtime metadata](default-async-sample.txt.gz)
