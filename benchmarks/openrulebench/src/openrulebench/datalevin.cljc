@@ -7,7 +7,7 @@
    [openrulebench.data :as data]
    [openrulebench.dblp :as dblp]
    [openrulebench.lubm :as lubm]
-   [datalevin.constants :as c]
+   #?(:jolt [datalevin.jolt.benchmark-info :as c] :clj [datalevin.constants :as c])
    [datalevin.core :as d]))
 
 ;; =============================================================================

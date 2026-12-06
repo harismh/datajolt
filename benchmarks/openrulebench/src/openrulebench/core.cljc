@@ -5,11 +5,11 @@
    [clojure.java.io :as io]
    [clojure.pprint :as pprint]
    [clojure.string :as str]
-   [openrulebench.data :as data])
+   [openrulebench.data :as data]
+   #?@(:jolt [[datalevin.jolt.digest :as hash]] :clj []))
   (:import
-   [java.nio ByteBuffer]
-   [java.nio.charset StandardCharsets]
-   [java.security MessageDigest]
+   #?@(:jolt [[java.io ByteArrayOutputStream DataOutputStream]]
+       :clj [[java.nio ByteBuffer] [java.nio.charset StandardCharsets] [java.security MessageDigest]])
    [java.time Instant]
    [java.util ArrayDeque ArrayList BitSet]))
 
@@ -302,19 +302,30 @@
                     :join1 (mapv (fn [relation]
                                    [relation (get task-data relation)])
                                  [:d1 :d2 :c2 :c3 :c4]))
-        digest (MessageDigest/getInstance "SHA-256")
-        buffer (ByteBuffer/allocate 16)
-        bytes  (.array buffer)]
-    (doseq [[relation pairs] relations]
-      (.update digest (.getBytes (name relation) StandardCharsets/UTF_8))
-      (.update digest (byte 0))
-      (doseq [[a b] pairs]
-        (.clear buffer)
-        (.putLong buffer (long a))
-        (.putLong buffer (long b))
-        (.update digest bytes)))
-    (apply str (map #(format "%02x" (bit-and (int %) 0xff))
-                    (.digest digest)))))
+        bytes #?(:jolt
+                 (let [buffer (ByteArrayOutputStream.)
+                       out (DataOutputStream. buffer)]
+                   (doseq [[relation pairs] relations]
+                     (.write out (.getBytes (name relation) "UTF-8"))
+                     (.writeByte out 0)
+                     (doseq [[a b] pairs]
+                       (.writeLong out (long a))
+                       (.writeLong out (long b))))
+                   (hash/sha256 (.toByteArray buffer)))
+                 :clj
+                 (let [digest (MessageDigest/getInstance "SHA-256")
+                       buffer (ByteBuffer/allocate 16)
+                       bytes (.array buffer)]
+                   (doseq [[relation pairs] relations]
+                     (.update digest (.getBytes (name relation) StandardCharsets/UTF_8))
+                     (.update digest (byte 0))
+                     (doseq [[a b] pairs]
+                       (.clear buffer)
+                       (.putLong buffer (long a))
+                       (.putLong buffer (long b))
+                       (.update digest bytes)))
+                   (.digest digest)))]
+    (apply str (map #(format "%02x" (bit-and (int %) 0xff)) bytes))))
 
 (defn- pairs->bit-rows
   [n pairs]
@@ -696,7 +707,7 @@
    :os-version (System/getProperty "os.version")
    :arch       (System/getProperty "os.arch")
    :processors (.availableProcessors (Runtime/getRuntime))
-   :max-heap-bytes (.maxMemory (Runtime/getRuntime))
+   :max-heap-bytes #?(:jolt nil :clj (.maxMemory (Runtime/getRuntime)))
    :direct-linking (System/getProperty "clojure.compiler.direct-linking")})
 
 (defn write-edn!

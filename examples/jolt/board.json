@@ -1075,7 +1075,8 @@
         "benchmarks/math-bench"
       ],
       "claim": "2c43e3cae1ad4c7caec7e05c2e88386a",
-      "math-complete": "Original raw JSON driver on Jolt bfe2754fb41d19b672b2268b5c7106fc2e10d6ff vs original JVM fc56446e29e0384e4ce5e373c29b6c524c263255: 1,837,904 source Datoms per original disk connection. All seven full relations agree by complete name sets, including fresh-process direct queries from original test source. Evidence parity/rules/math-original. OpenRuleBench remains independently open."
+      "math-complete": "Original raw JSON driver on Jolt bfe2754fb41d19b672b2268b5c7106fc2e10d6ff vs original JVM fc56446e29e0384e4ce5e373c29b6c524c263255: 1,837,904 source Datoms per original disk connection. All seven full relations agree by complete name sets, including fresh-process direct queries from original test source. Evidence parity/rules/math-original. OpenRuleBench remains independently open.",
+      "native-original-driver": "The original in-memory Datalevin workload, actual upstream random generator, public create-conn/transact!/analyze/q, and independent expected-result-count matched both runtime results and every generated base-fact byte digest on tiny TC, SG and Join1 controls. Full original driver matrix remains pending."
     },
     {
       "id": "JOLT-43",
@@ -1112,7 +1113,8 @@
         "benchmarks/tpcc-bench"
       ],
       "checkpoint": "Native Jolt a79cd3e2 / JVM fc56446e both completed 100000 measured original TPC-C transactions after 4000 warmups, one warehouse and four terminals, strict embedded WAL: 45173 NewOrders, 44714 commits, 459 expected rollbacks. All original order/district/payment invariants passed. Full row receipts: examples/jolt/parity/tpcc/{a79cd3e2,fc56446e}-4-terminal.edn. One-terminal and client/server modes remain. Single-terminal native Jolt a79cd3e2 and JVM fc56446e also passed all 100000 measured and 1000 warmup, all 5 complete transaction counts and accounting. 45150 NewOrders, 44701 commits, 449 rollbacks; only remote remains for the two terminal configurations.",
-      "additional-controls": "Coordinator /root owns the original scalar/reference controls, W1/T1 and cross-warehouse W2/T4 for 10,000 transactions in embedded and remote modes; those differ from the already accepted embedded W1 100,000-transaction configurations."
+      "additional-controls": "Coordinator /root owns the original scalar/reference controls, W1/T1 and cross-warehouse W2/T4 for 10,000 transactions in embedded and remote modes; those differ from the already accepted embedded W1 100,000-transaction configurations.",
+      "seed-fingerprint": "Original nine-table datalevin-tpcc.verify seed-fingerprint requires JVM MessageDigest at Jolt a79cd3e29c71d4b71ada46227cd338b921e46e21. Root owns portable fingerprint/reference frontend and the two W1/T1 and W2/T4 10,000-transaction controls."
     },
     {
       "id": "JOLT-45",
