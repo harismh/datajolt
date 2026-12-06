@@ -17,7 +17,9 @@
       label (str "東京" (char 0) "🍣")]
   (try
     (check true (identical? conn (d/get-conn dir schema)))
-    (check true (fails? #(d/create-conn dir schema)))
+    (with-open [second (d/create-conn dir schema)]
+      (check false (identical? conn second))
+      (check true (d/conn? second)))
     (let [report (d/transact! conn [{:db/id -1 :ref -2 :tag [:x :y] :flag false}
                                     {:db/id -2 :name label}])
           a (get (:tempids report) -1) b (get (:tempids report) -2)
