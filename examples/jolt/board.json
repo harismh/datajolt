@@ -954,8 +954,8 @@
     },
     {
       "id": "JOLT-38",
-      "role": "luna",
-      "state": "ready",
+      "role": "astra",
+      "state": "active",
       "title": "Close LDBC-SNB workload parity gaps",
       "requires": [
         "JOLT-33"
@@ -968,7 +968,8 @@
       "sources": [
         "benchmarks/LDBC-SNB-bench"
       ],
-      "checkpoint": "Native Jolt cf0bb9f4 supports scoped disjunction, negation, destructured function output and get-some. Six nonempty query controls match JVM fc56446e. The unmodified typed LDBC schema loaded. Current whole-fixture replay, source table ingestion and SF1 queries are separate gates. All 18 unmodified constructors emitted 55085334 Datoms at Jolt 95f3aef1 and JVM fc56446e, SHA256 3521510a1e6e1fcf246117fbabfcb79be0b66195bf5498f6dfab7e5b90c9be8c. Seven short reads on the typed fixture matched with the grounded rule fix in review."
+      "checkpoint": "JOLT-60 admitted all 55085334 constructor Datoms, 55076359 unique EAV after reopen. Running the complete original native 21-case harness and actual optional SF1 147-entry parameter schedule on JOLT-61; exact JVM per-case comparisons retained separately.",
+      "owner": "astra_jolt"
     },
     {
       "id": "JOLT-39",
@@ -1076,7 +1077,8 @@
       ],
       "claim": "2c43e3cae1ad4c7caec7e05c2e88386a",
       "math-complete": "Original raw JSON driver on Jolt bfe2754fb41d19b672b2268b5c7106fc2e10d6ff vs original JVM fc56446e29e0384e4ce5e373c29b6c524c263255: 1,837,904 source Datoms per original disk connection. All seven full relations agree by complete name sets, including fresh-process direct queries from original test source. Evidence parity/rules/math-original. OpenRuleBench remains independently open.",
-      "native-original-driver": "The original in-memory Datalevin workload, actual upstream random generator, public create-conn/transact!/analyze/q, and independent expected-result-count matched both runtime results and every generated base-fact byte digest on tiny TC, SG and Join1 controls. Full original driver matrix remains pending."
+      "native-original-driver": "The original in-memory Datalevin workload, actual upstream random generator, public create-conn/transact!/analyze/q, and independent expected-result-count matched both runtime results and every generated base-fact byte digest on tiny TC, SG and Join1 controls. Full original driver matrix remains pending.",
+      "original-driver": "Jolt 33720e6b15b3a8ecc62dd97752d54851c781752d vs original JVM fc56446e29e0384e4ce5e373c29b6c524c263255: all four full default TC/SG task counts, generated digests and verification flags matched plus all 21 tiny TC/SG/Join1 cases. examples/jolt/parity/rules/original/README.md. The larger 42-task matrix including Join1 stays active."
     },
     {
       "id": "JOLT-43",
@@ -1593,7 +1595,8 @@
         "src/datalevin/core.jolt",
         "src/datalevin/server.jolt",
         "src/datalevin/client.jolt",
-        "examples/jolt/parity/remote/**"
+        "examples/jolt/parity/remote/**",
+        "src/datalevin/kv.jolt"
       ],
       "accept": "Start a genuine separate native server process owning its database and separate native client process operating via dtlv://. Verify authentication/session isolation, named store lifecycle, reconnect/reopen, Datalog queries/transactions and prepared reads, named-DBI puts/gets/ranges and commit/error propagation. Exercise with original remote benchmark entry points. Check original JVM wire compatibility with a real pair where supported; specify protocol/version/limitations. JOLT-62 retains actual full IDoc/TPC-C/YCSB remote matrices versus pinned JVM.",
       "claim": "bd8c2ead19444ee7b287207b47163ebc"
