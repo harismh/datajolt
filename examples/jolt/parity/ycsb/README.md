@@ -4,6 +4,16 @@ The Jolt and JVM drivers use the original workload generator and Datalevin KV an
 
 The published configuration uses seed 17, 10,000 initial records, 20,000 warmup operations, 100,000 measured operations, one and eight workers, batch size one, and strict durability. The second capture uses seed 42. Each seed and connection mode has 24 cases from six workloads, two worker counts and two APIs. [Upstream YCSB benchmark](../../../../benchmarks/ycsb-bench/README.md)
 
+JVM `fc56446e29e0384e4ce5e373c29b6c524c263255` completed all 24 cases for each of three configurations. Each of the 144 phases passed the original validation and strict WAL checks. At seed 17, independently running the server on loopback reproduced the embedded field digests and operation counts in all 28 deterministic phases. The archive contains all 72 original receipts, their hashes and the process timing reports. [JVM captures](jvm-fc56446e.tar.gz)
+
+| JVM configuration | Cases | Whole-run seconds | Peak resident bytes reported by `time -l` |
+| --- | ---: | ---: | ---: |
+| Embedded, seed 17 | 24 | 216.38 | 1,273,839,616 |
+| Embedded, seed 42 | 24 | 130.05 | 1,406,189,568 |
+| Separate server process, seed 17 | 24 | 756.34 | 3,282,452,480 |
+
+Other suites ran concurrently. The remote peak covers the driver invocation.
+
 ## Generate and compare
 
 Use a Jolt v0.8.33 project with the Jolt checkout's `src` and `benchmarks/ycsb-bench/src` on its classpath and set `DATALEVIN_DLMDB_LIBRARY`. For the JVM use the pinned upstream checkout and its benchmark classpath, including `benchmarks/host-control/src` and compiled Datalevin classes. Set `parity` to the absolute path of this directory. Use full 40-character engine commit SHAs and fresh output directories.
