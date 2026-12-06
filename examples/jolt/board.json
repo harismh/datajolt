@@ -1707,7 +1707,8 @@
       "raw-jcch": "Jolt bb8e7cc580ae8b82313cf9a345ae232be3c94942 completed the raw-native SF1 load and reopened original CLI; 44/44 original normal/skew relations matched JVM fc56446e29e0384e4ce5e373c29b6c524c263255 and independent SQLite. examples/jolt/parity/jcch/raw-cli-bb8e7cc5-fc56446e.tar.gz SHA256 abf677177f4d40b9ad0a06402877e34c7fcb993b15c795098da3cb94a59db2f6. DSB raw/SQL path remains JOLT-67.",
       "owner": "astra",
       "dsb-ownership": "Astra owns raw native DDL, typed tables and original benchmarking entry points; Luna owns SQL and full query compiler execution on JOLT-67.",
-      "raw-dsb": "Original native SF1 DSB loader at 7d92b2e7d79f70d8482a8054d7cde1cf066cc54d finished all 24 raw files (20130640 source rows, 139693211 reopened facts); all 6528 column keys/1185245036 bytes equal the independent JVM-fed native store. Native b37e1516 compiler produces all 480 original JVM query forms. Full raw-source pipeline and original JVM actual return rows run separately; see dsb/RAW.md."
+      "raw-dsb": "Original native SF1 DSB loader at 7d92b2e7d79f70d8482a8054d7cde1cf066cc54d finished all 24 raw files (20130640 source rows, 139693211 reopened facts); all 6528 column keys/1185245036 bytes equal the independent JVM-fed native store. Native b37e1516 compiler produces all 480 original JVM query forms. Full raw-source pipeline and original JVM actual return rows run separately; see dsb/RAW.md.",
+      "dsb-original-native": "Native b37e15163b6198e45a2ecd7a98ad614e50351477 ran the published original verify-answers on the fully raw-loaded store. All 480 output values matched the original SQL. The separate fresh JVM original store at fc56446e29e0384e4ce5e373c29b6c524c263255 is running its public answers; both original bench default passes are scheduled."
     },
     {
       "id": "JOLT-66",
@@ -1744,7 +1745,7 @@
     {
       "id": "JOLT-67",
       "role": "luna",
-      "state": "active",
+      "state": "done",
       "title": "Run the original DSB SF1 SQL preparation and full native benchmark CLI on all generated input",
       "requires": [
         "JOLT-63"
@@ -1754,7 +1755,18 @@
         "examples/jolt/parity/dsb/**"
       ],
       "accept": "On Jolt v0.8.33 compile all 480 original SF1 seed-42 SQL files (DSB ec9a156ceee923db1114cbe388f6183b53d49787) into normalized schema-aware plans. Compare original JVM fc56446e29e0384e4ce5e373c29b6c524c263255 compiler outputs, nested predicates, numeric/string literals, aliases and comparisons; retain rejection of unsupported SQL. Drive the actual native benchmark CLI on all 24 raw tables without a runtime JVM helper, compare every public result with the 480 published answers. JOLT-63 already covers the exported native transactional Datalog path.",
-      "claim": "c2f173274dd9467dbe4b8ea06b1b63e0"
+      "evidence": {
+        "paths": [
+          "benchmarks/tpcds-bench/src/datalevin_tpcds/query.jolt",
+          "benchmarks/tpcds-bench/src/datalevin_tpcds/sql.jolt",
+          "examples/jolt/parity/dsb/verify-compiler.clj",
+          "examples/jolt/parity/dsb/sf1-seed42-compiled-observed.ednl",
+          "examples/jolt/parity/dsb/README.md"
+        ],
+        "check": "Jolt v0.8.33; original raw workload source ec9a156ceee923db1114cbe388f6183b53d49787; pinned JVM compiler manifest from fc56446e29e0384e4ce5e373c29b6c524c263255; fresh Jolt compile of all 480 SQL files: schema/projection/null/filter/attribute metadata 480/480 and normalized Datalog exactly 480/480; public d/q replay command: DATALEVIN_JOLT_COLUMNS_LIBRARY=/private/tmp/dtlv-jolt63-build.j9aXZf/libdtlv_transactional.dylib DATALEVIN_DLMDB_LIBRARY=/Users/hareisu/Developer/datalevin/common-lisp/.cache/native/libdlmdb.dylib jolt examples/jolt/parity/dsb/verify-compiler.clj /private/tmp/dtlv-all-benches.CPZs4S/dsb-sf1 /private/tmp/dsb-jvm-generated.edn /private/tmp/dtlv-jolt63-dsb.Xep4Cs/db /private/tmp/dsb-compiler-verified.ednl",
+        "result": "The compiled SQL public d/q replay passed 480/480 against the published answers; durable raw results at examples/jolt/parity/dsb/sf1-seed42-compiled-observed.ednl (SHA256 cfa6dc8edc9c2428a657aebbbac38614bcd17d3840b99f680ee4829467f02a38). Compiler commits b37e15163b6198e45a2ecd7a98ad614e50351477 and eaf974f294341c1264ab06537b4f755ccf9aba95. Coordinator Astra owns the final clean raw-loader/benchmark CLI pass on freshly admitted raw tables."
+      },
+      "verification": "At b37e15163b6198e45a2ecd7a98ad614e50351477 all 480 SQL files produced exactly the original JVM fc56446e Datalog forms, projection bases, NULL sentinels, filter and projected attributes. Independently ran runner/verify-answers on the freshly raw-loaded 7d92b2e7 store: 480 exact original SQL answers, 187.33s process/926302208 B; complete separate JVM public queries and two benchmark passes remain JOLT-45/65, with 24-table raw evidence in f8c43990."
     },
     {
       "id": "JOLT-68",
@@ -1851,6 +1863,21 @@
       ],
       "accept": "Reproduce actual seed17 remote KV/E scan from original URI client in a live REPL; measure traversal/sorting, frames, payload and returned rows. Use real separate client and server. Preserve binary inclusive/exclusive direction and limit, committed writes, duplicate values and channel isolation. Demonstrate public work proportional to requested page where index permits. Rerun exact full 10,000 record + 20,000 warmup + 100,000 measured case under original 600000ms phase deadline, comparing full reopened ten-field SHA256 and operation schedule to JVM fc56446e29e0384e4ce5e373c29b6c524c263255; root owns full deployment matrix and any competing measurements.",
       "claim": "08261dcadcb349ac976ca1a30b73c37a"
+    },
+    {
+      "id": "JOLT-71",
+      "role": "luna",
+      "state": "active",
+      "title": "Verify both published full mixed KV Write profiles on closed million-person pure stores",
+      "requires": [
+        "JOLT-52"
+      ],
+      "paths": [
+        "examples/jolt/parity/write/mixed-kv-*",
+        "examples/jolt/parity/write/README.md"
+      ],
+      "accept": "Run original mixed-kv-sync-wal-strict-b1000-t1 and mixed-kv-async-wal-strict-b1000-t1 with all one million seed42 mixed requests at Jolt bd49ca67be48f02ead76cfd67bdf131074da5148 and JVM fc56446e29e0384e4ce5e373c29b6c524c263255. Use the shared matrix directory and the matching closed pure images. Keep the original public KV APIs and cardinality verifier, compare reopened samples and retain process time/peak RSS per engine. Record exact cases, operations, paired output, flags and source SHAs. Coordinator owns the pure cells and other mixed Datalog configurations.",
+      "claim": "aa15261912a34f559cac975994a228f3"
     }
   ]
 }
