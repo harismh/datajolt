@@ -10,8 +10,20 @@
                   (if (< (count ids) 2048) (conj ids e) (reduced nil)))
                 #{} (sparse/visit-ave txn lower))))))
 
+(defn- group-posting [txn ids attr]
+  ;; Cap expanded [value entity] entries separately for cardinality-many attributes.
+  (let [entries (volatile! 0)]
+    (reduce (fn [groups entity]
+              (let [values (get (sparse/read-entity txn entity Long/MAX_VALUE) attr)]
+                (if (> (vswap! entries + (count values)) 8192)
+                  (reduced nil)
+                  (reduce (fn [out v] (update out v (fnil conj []) entity)) groups values))))
+            {} ids)))
+
 (defn reader [txn schema]
   (let [cache (volatile! {})
+        last-key (volatile! nil)
+        grouped (volatile! nil)
         posting (fn [a v]
                   (let [k [a v]]
                     (if (contains? @cache k)
@@ -22,9 +34,17 @@
                         ids))))]
     (fn [a v b w]
       (when-let [left (posting a v)]
-        (if (empty? left)
-          left
-          (when-let [right (posting b w)]
-            (if (< (count left) (count right))
-              (filter right left)
-              (filter left right))))))))
+        (let [key [a v b]
+              repeated? (= key @last-key)]
+          (when-not repeated?
+            (vreset! last-key key)
+            (vreset! grouped nil))
+          (when (and repeated? (nil? @grouped) (sparse/exact-index-value? schema b w))
+            (vreset! grouped (or (group-posting txn left b) :too-many)))
+          (cond
+            (empty? left) left
+            (and (map? @grouped) (sparse/exact-index-value? schema b w)) (get @grouped w [])
+            :else (when-let [right (posting b w)]
+                    (if (< (count left) (count right))
+                      (filter right left)
+                      (filter left right)))))))))

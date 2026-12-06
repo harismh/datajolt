@@ -1204,17 +1204,24 @@
                      attrs)]
     (concat base (query/facts overlay nil attr value))))
 
+(defn- memo-entity [txn h cache eid]
+  (let [recent @cache]
+    (if-let [entry (or (find recent eid) (find (::older-entities recent) eid))]
+      (val entry)
+      (let [attrs (lookup-entity txn eid h)]
+        (if (and (or (:sparse-base h) (:transactional-base h)) (>= (count recent) 2048))
+          (vreset! cache
+                   (assoc (select-keys recent [::column-overlay])
+                          ::older-entities (dissoc recent ::older-entities ::column-overlay)
+                          eid attrs))
+          (vswap! cache assoc eid attrs))
+        attrs))))
+
 (defn- native-probe [txn h database cached-entities e a v]
   (or (cond
         (some? e)
         (when (ave/entity-key e)
-          (let [attrs (if (contains? @cached-entities e)
-                        (get @cached-entities e)
-                        (let [attrs (lookup-entity txn e h)]
-                          (when (or (not (or (:sparse-base h) (:transactional-base h)))
-                                    (< (count @cached-entities) 4096))
-                            (vswap! cached-entities assoc e attrs))
-                          attrs))]
+          (let [attrs (memo-entity txn h cached-entities e)]
             (query/facts {:entities {e attrs}} e a v)))
 
         (:transactional-base h) (column-facts txn h (:schema database) cached-entities a v)

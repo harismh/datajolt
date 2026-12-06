@@ -30,6 +30,9 @@
                        (assert (= (expected #(and (even? %) (= 1 (mod % 3)))) (d/q query db 1 "1")))
                        (assert (= (expected #(= 2 (mod % 3))) (d/q query db 0 "2")))
                        (assert (= (expected #(and (even? %) (= 0 (mod % 7)))) (d/q unindexed db 1 0)))
+                       (assert (= (into #{} (map (fn [e] [e (str (mod e 3))])) (filter even? (range 1 2201)))
+                                  (d/q '[:find ?e ?r :in $ ?l [?r ...] :where [?e :left ?l] [?e :right ?r]]
+                                       db 1 ["0" "1" "2" "absent"])))
                        (assert (empty? (d/q query db 70 "1")))))
         (assert (= #{:fallback :indexed} @observed)))
       (d/transact! c [[:db/retract 4 :left 1]])
