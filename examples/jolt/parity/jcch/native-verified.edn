@@ -1,0 +1,12 @@
+{:jolt-commit "2dbb910732f6d87d008ade1d6712fdd680c8745a"
+ :jvm-commit "fc56446e29e0384e4ce5e373c29b6c524c263255"
+ :normal 22 :skew 22 :facts 101870055
+ :jvm-matches 44 :sqlite-matches 44 :limit-boundaries 6
+ :sqlite-ties-crossing-limit 0
+ :same-native-output-bytes 1626365
+ :native-rows-gzip-sha256 "b0a064bb0e6ee00023c35c7c1f56367926a75008eba53c5d068c5b4edc83d601"
+ :comparison-sha256 "194a5ba92ec8362fd14e58c7beacd5e32236723316541d8421c712cc7442457c"
+ :manifest-sha256 "cc6351193bde5728d2016d77879a99a38edf3eb5e353e36cf7fc57725bf8e816"
+ :archive-replay {:wall-seconds 43.88
+                  :maximum-rss-bytes 5639585792
+                  :peak-memory-footprint-bytes 4408595496}}
