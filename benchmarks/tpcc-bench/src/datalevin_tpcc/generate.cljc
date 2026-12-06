@@ -233,7 +233,14 @@
             did (range 1 (inc c/districts-per-warehouse))]
       (let [custs (ArrayList. ^java.util.Collection
                    (vec (range 1 (inc c/customers-per-district))))]
-        (Collections/shuffle custs r)
+        #?(:jolt (loop [count (.size custs)]
+                   (when (> count 1)
+                     (let [i (dec count)
+                           j (.nextInt r count)
+                           previous (.set custs i (.get custs j))]
+                       (.set custs j previous)
+                       (recur i))))
+           :clj (Collections/shuffle custs r))
         (doseq [oid (range 1 (inc c/initial-orders-per-district))]
           (let [cid     (nth custs (dec oid))
                 ol-cnt  (rint r 5 15)

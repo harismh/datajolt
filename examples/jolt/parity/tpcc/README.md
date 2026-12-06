@@ -1,0 +1,22 @@
+# TPC-C-derived embedded Datalevin replay
+
+The canonical one-warehouse, seed-42 input has 599,411 rows and 5,702,172 facts. Native Jolt `3a41f0d1c863957f0c24bbf00204d6913cc13822` and original JVM `fc56446e29e0384e4ce5e373c29b6c524c263255` both persisted all nine tables under strict fsync WAL and reopened with identical counts. Both original `load-table!` definitions consumed the same frozen source rows. The native run used 164.25 seconds and 3,790,422,016 bytes maximum RSS. The JVM used 19.63 seconds and 3,163,095,040 bytes maximum RSS. These are single correctness runs with a 16,384 MiB initial map; time includes loading, counts, close and reopen. [Warehouse receipt](warehouse-receipt.json)
+
+Both runtimes separately generated all nine complete input files byte-for-byte. Jolt uses the JDK Fisher–Yates swaps directly where the JVM calls its two-argument `Collections.shuffle`. A bounded fixture also compares five original transaction handlers, including a staged invalid item that is rolled back, exact response payloads and a post-reopen order lookup. The fixture freezes the clock used to write timestamp strings. [Handler receipt](handler-rows.edn)
+
+Native Jolt `4427ad7b` adds independently closeable local terminal connections over one synchronized DLMDB environment. The upstream workload card JOLT-44 separately tracks the full measured schedules, terminal configurations and client/server transport.
+
+## Replay
+
+Use the compiled JVM source checkout at `fc56446e29e0384e4ce5e373c29b6c524c263255`, its classpath, Jolt v0.8.33 and the DLMDB library. Use a fresh output directory. Each phase starts actual REPL processes. The driver phase clones each engine's closed warehouse so the seed can be reused.
+
+```sh
+export DATALEVIN_DLMDB_LIBRARY=/absolute/path/to/libdlmdb
+for phase in input handlers warehouse driver; do
+  python3 examples/jolt/parity/tpcc/replay.py --phase "$phase" \
+    --jolt /absolute/path/to/jolt --jvm-root /absolute/path/to/upstream \
+    --jvm-cp /absolute/path/to/jvm.cp --output /absolute/path/to/capture
+done
+```
+
+The driver defaults to the documented four-terminal, 1,000 warmup transactions per terminal and 100,000 measured transactions. It runs the original transaction selection, terminal workers and order/Payment accounting checks. Both engines bypass the optional macOS media-daemon controls in this functional replay. The upstream runner also supports one terminal and client/server mode. [Original driver and instructions](https://github.com/datalevin/datalevin/tree/fc56446e29e0384e4ce5e373c29b6c524c263255/benchmarks/tpcc-bench)

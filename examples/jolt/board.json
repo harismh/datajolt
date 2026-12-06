@@ -1031,7 +1031,7 @@
         "benchmarks/idoc-bench"
       ],
       "prior-claim": "e0cbe6db242b43ebbf1ce7d52651015b",
-      "verification-pending": "Full document values and reference matches handled by JOLT-54; strict/relaxed WAL gate awaits JOLT-52 and fresh durability/recovery checks."
+      "verification-pending": "Full strict/relaxed A/C/F traces replayed through 3a41f0d1 core and fc56446e on 10,000 documents. Record trace/reopen digests and verify original concurrency, diagnostic callbacks and remote configurations."
     },
     {
       "id": "JOLT-42",
@@ -1291,7 +1291,7 @@
     {
       "id": "JOLT-55",
       "role": "astra",
-      "state": "active",
+      "state": "done",
       "title": "Implement transactional tuple keys, scoped multiwrite transactions and local entity reads for TPC-C",
       "requires": [
         "JOLT-53"
@@ -1303,7 +1303,8 @@
         "examples/jolt/test/derived_tuple.clj",
         "examples/jolt/parity/tpcc/**"
       ],
-      "accept": "Pass stored and derived composite keys, lookups, index ranges, nested entity projections and multiple synchronous writes with visible stages, commit, failure or explicit rollback and stale handle rejection. Compare all paths with original JVM and replay original TPC-C records and handlers. Full scale/durability/concurrent verification remains on JOLT-44."
+      "accept": "Pass stored and derived composite keys, lookups, index ranges, nested entity projections and multiple synchronous writes with visible stages, commit, failure or explicit rollback and stale handle rejection. Compare all paths with original JVM and replay original TPC-C records and handlers. Full scale/durability/concurrent verification remains on JOLT-44.",
+      "verification": "Five original handlers and nested atomic rollback matched JVM fc56446e29e0; Jolt 3a41f0d1c863 strict WAL reopens 5,702,172 facts across 599,411 rows in nine full tables. 4427ad7b also passed independent local handle close, concurrent writers and retained snapshots. Full upstream modes remain under JOLT-44."
     },
     {
       "id": "JOLT-56",
@@ -1368,6 +1369,20 @@
         "result": "2dbb910732f6d87d008ade1d6712fdd680c8745a: all 44 public immutable Jolt relations matched pinned JVM and unlimited SQLite, zero crossing ties at six limits. Frozen repetition reproduced 1626365 bytes exactly. Canonical transactional pathway is outside this receipt."
       },
       "verification": "Archive Jolt 2dbb910732f6d87d008ade1d6712fdd680c8745a returned 1,626,365 byte-identical result bytes on repeat; JVM fc56446e29e0384e4ce5e373c29b6c524c263255 and unlimited SQLite matched all 44 full SF1 relations including six LIMIT boundaries."
+    },
+    {
+      "id": "JOLT-58",
+      "role": "coordinator",
+      "state": "active",
+      "title": "Implement standalone lexical search storage and compare original full public search workload",
+      "requires": [
+        "JOLT-52"
+      ],
+      "paths": [
+        "src/datalevin/jolt/search.jolt",
+        "examples/jolt/parity/search/**"
+      ],
+      "accept": "Persist/reopen standalone public full-text documents and ranked postings, match native/JVM/Lucene search controls on the same frozen corpus and distinguish the full Wikipedia/TREC gate on JOLT-43. Coordinator owns standalone search; Sol owns JOLT-39 Datalog access planning."
     }
   ]
 }

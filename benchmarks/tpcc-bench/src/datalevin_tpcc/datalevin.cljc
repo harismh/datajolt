@@ -4,7 +4,7 @@
    [clojure.java.io :as io]
    [datalevin-tpcc.runner :as runner]
    [datalevin.core :as d]
-   [datalevin.util :as u]
+   #?(:jolt [datalevin.jolt.files :as u] :clj [datalevin.util :as u])
    [datalevin-tpcc.check :as check]
    [datalevin-tpcc.common :as c]
    [datalevin-tpcc.generate :as g]
