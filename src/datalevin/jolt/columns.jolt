@@ -38,6 +38,7 @@
     (keyword? x) (str "k" (token x))
     (string? x) (str "s" (hex x))
     (integer? x) (str "i" x)
+    (number? x) (str "d" (cond (= x ##Inf) "inf" (= x ##-Inf) "-inf" :else x))
     (seq? x) (str "c" (token (first x)) " " (count (rest x)) " " (str/join " " (map expr (rest x))))
     (vector? x) (str "l " (count x) " " (str/join " " (map expr x)))
     :else (fail x)))
@@ -47,8 +48,8 @@
     (condp instance? clause
       datalevin.parser.Pattern
       (let [[e a v] form]
-        (when-not (and (= 3 (count form)) (symbol? e) (keyword? a)) (fail form))
-        (str "P " (expr e) " " (token a) " " (expr v)))
+        (when-not (and (<= 2 (count form) 3) (symbol? e) (keyword? a)) (fail form))
+        (str "P " (expr e) " " (token a) " " (expr (if (= 2 (count form)) '_ v))))
       datalevin.parser.Predicate (str "E " (expr (first form)))
       datalevin.parser.Function (str "F " (expr (second form)) " " (expr (first form)))
       (fail form))))

@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <stdexcept>
 #include <vector>
@@ -15,13 +16,33 @@ class Bits {
   static constexpr unsigned page_shift = 16;
   using Page = std::array<uint64_t, 1u << (page_shift - 6)>;
   std::vector<std::unique_ptr<Page>> pages;
-  bool set_bit(uint32_t x) {
-    size_t page = x >> page_shift;
+  std::map<uint64_t, std::unique_ptr<Page>> wide_pages;
+  std::vector<uint64_t> wide_keys;
+  bool wide = false;
+  Page *page_for(uint64_t x) {
+    const auto page = x >> page_shift;
+    if (x > UINT32_MAX) {
+      auto &data = wide_pages[page];
+      if (!data)
+        data = std::make_unique<Page>();
+      return data.get();
+    }
     if (page >= pages.size())
       pages.resize(page + 1);
     if (!pages[page])
       pages[page] = std::make_unique<Page>();
-    auto &word = (*pages[page])[(x & 65535) >> 6];
+    return pages[page].get();
+  }
+  const Page *find_page(uint64_t x) const {
+    const auto page = x >> page_shift;
+    if (x > UINT32_MAX) {
+      auto found = wide_pages.find(page);
+      return found == wide_pages.end() ? nullptr : found->second.get();
+    }
+    return page < pages.size() ? pages[page].get() : nullptr;
+  }
+  bool set_bit(uint64_t x) {
+    auto &word = (*page_for(x))[(x & 65535) >> 6];
     auto mask = uint64_t(1) << (x & 63);
     if (word & mask)
       return false;
@@ -33,61 +54,90 @@ public:
   static constexpr size_t sparse_limit = 4096;
   size_t count = 0;
   std::vector<uint32_t> keys;
+  bool narrow() const { return !wide; }
   bool has(uint64_t x) const {
-    if (x > UINT32_MAX)
-      return false;
-    if (count <= inline_limit)
-      return std::find(keys.begin(), keys.end(), x) != keys.end();
-    auto page = x >> page_shift;
-    return page < pages.size() && pages[page] &&
-           ((*pages[page])[(x & 65535) >> 6] & (uint64_t(1) << (x & 63)));
+    if (count <= inline_limit) {
+      if (wide)
+        return std::find(wide_keys.begin(), wide_keys.end(), x) != wide_keys.end();
+      return x <= UINT32_MAX &&
+             std::find(keys.begin(), keys.end(), x) != keys.end();
+    }
+    const auto *page = find_page(x);
+    return page && ((*page)[(x & 65535) >> 6] & (uint64_t(1) << (x & 63)));
   }
   void add(uint64_t x) {
-    if (x > UINT32_MAX)
-      throw std::runtime_error("Bulk join domain exceeds 32-bit entity range");
+    if (x > UINT32_MAX && !wide) {
+      wide = true;
+      wide_keys.assign(keys.begin(), keys.end());
+      keys.clear();
+    }
     if (count <= inline_limit) {
-      if (std::find(keys.begin(), keys.end(), x) != keys.end())
+      if (has(x))
         return;
       if (count < inline_limit) {
-        keys.push_back(x);
+        if (wide)
+          wide_keys.push_back(x);
+        else
+          keys.push_back(static_cast<uint32_t>(x));
         ++count;
         return;
       }
-      for (auto key : keys)
-        set_bit(key);
+      if (wide) {
+        for (auto key : wide_keys)
+          set_bit(key);
+      } else {
+        for (auto key : keys)
+          set_bit(key);
+      }
     }
-    if (!set_bit(static_cast<uint32_t>(x)))
+    if (!set_bit(x))
       return;
     ++count;
-    if (count <= sparse_limit)
-      keys.push_back(x);
-    else if (count == sparse_limit + 1)
+    if (count <= sparse_limit) {
+      if (wide)
+        wide_keys.push_back(x);
+      else
+        keys.push_back(static_cast<uint32_t>(x));
+    } else if (count == sparse_limit + 1) {
       keys.clear();
+      wide_keys.clear();
+    }
   }
   template <class F> void visit(uint64_t lo, uint64_t hi, F emit) const {
-    if (hi < lo || lo > UINT32_MAX)
+    if (hi < lo)
       return;
-    if (!keys.empty()) {
-      for (auto key : keys)
-        if (lo <= key && key <= hi)
-          emit(key);
+    if (!keys.empty() || !wide_keys.empty()) {
+      if (wide) {
+        for (auto key : wide_keys)
+          if (lo <= key && key <= hi)
+            emit(key);
+      } else {
+        for (auto key : keys)
+          if (lo <= key && key <= hi)
+            emit(key);
+      }
       return;
     }
-    auto last = std::min<uint64_t>(pages.size(), (hi >> page_shift) + 1);
-    for (size_t p = lo >> page_shift; p < last; ++p) {
-      if (!pages[p])
-        continue;
-      for (size_t w = 0; w < pages[p]->size(); ++w) {
-        auto bits = (*pages[p])[w];
+    auto visit_page = [&](uint64_t number, const Page &page) {
+      for (size_t w = 0; w < page.size(); ++w) {
+        auto bits = page[w];
         while (bits) {
-          uint64_t id =
-              (uint64_t(p) << page_shift) + w * 64 + __builtin_ctzll(bits);
+          const auto id =
+              (number << page_shift) + w * 64 + __builtin_ctzll(bits);
           if (lo <= id && id <= hi)
             emit(id);
           bits &= bits - 1;
         }
       }
-    }
+    };
+    const auto first = lo >> page_shift;
+    const auto last = hi >> page_shift;
+    for (size_t p = first; p < pages.size() && p <= last; ++p)
+      if (pages[p])
+        visit_page(p, *pages[p]);
+    for (auto it = wide_pages.lower_bound(first);
+         it != wide_pages.end() && it->first <= last; ++it)
+      visit_page(it->first, *it->second);
   }
 };
 } // namespace bulk

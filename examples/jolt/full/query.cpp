@@ -5,11 +5,14 @@
 #include "join_domain.hpp"
 #include "ref_access.hpp"
 #include <algorithm>
+#include <cmath>
 #include <cstring>
+#include <iomanip>
 #include <functional>
 #include <limits>
 #include <memory>
 #include <numeric>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -51,7 +54,7 @@ struct Store {
                   (n ? lo > 0 && n <= hi - lo + 1 : lo == 0 && hi == 0),
               "Invalid attribute range");
       require(!columns.count(name) &&
-                  std::string("slr").find(type) != std::string::npos,
+                  std::string(mixed ? "slrd" : "slr").find(type) != std::string::npos,
               "Invalid attribute");
       require(n <= facts - total, "Incomplete bulk catalog");
       columns[name] =
@@ -67,12 +70,14 @@ struct Store {
     return it->second.get();
   }
 };
-enum Kind { Nil, Int, String, Key, Bool };
+enum Kind { Nil, Int, String, Key, Bool, Double };
 struct Val {
   Kind k = Nil;
   int64_t i = 0;
   std::string_view s{};
+  double d = 0;
 };
+Val real(double value) { return {Double, 0, {}, value}; }
 Val num(int64_t i) { return {Int, i, {}}; }
 Val boolean(bool x) { return {Bool, x, {}}; }
 bool truth(Val v) { return v.k != Nil && (v.k != Bool || v.i); }
@@ -80,6 +85,11 @@ Val cell(const Store &store, const Column *c, uint64_t e) {
   if (!c || !c->has(e))
     return {};
   uint64_t raw = c->raw(e);
+  if (c->type == 'd') {
+    double value;
+    std::memcpy(&value, &raw, sizeof(value));
+    return real(value);
+  }
   if (c->type != 's')
     return num(static_cast<int64_t>(raw));
   if (raw > store.strings.size || store.strings.size - raw < 4)
@@ -90,7 +100,13 @@ Val cell(const Store &store, const Column *c, uint64_t e) {
     throw std::runtime_error("Invalid string length");
   return {String, 0, {p + 4, n}};
 }
+double floating(Val v) { return v.k == Int ? static_cast<double>(v.i) : v.d; }
+bool numeric(Val v) { return v.k == Int || v.k == Double; }
 int order(Val a, Val b) {
+  if (numeric(a) && numeric(b) && (a.k == Double || b.k == Double)) {
+    auto x = floating(a), y = floating(b);
+    return (x > y) - (x < y);
+  }
   if (a.k != b.k) {
     // Datalevin compares heterogeneous scalars by JVM class name; numbers
     // share its :number tag. Keyword precedes Boolean and String.
@@ -99,6 +115,7 @@ int order(Val a, Val b) {
       case Nil:
         return 0;
       case Int:
+      case Double:
         return 1;
       case Key:
         return 2;
@@ -236,6 +253,7 @@ struct Expr {
   char type = 'n';
   std::string text;
   int64_t number = 0;
+  double decimal = 0;
   std::vector<Expr> args;
   std::set<std::string> vars() const {
     std::set<std::string> out;
@@ -261,6 +279,10 @@ Expr expression(std::istringstream &in) {
   case 'i':
     e.number = std::stoll(e.text);
     break;
+  case 'd':
+    e.decimal = std::stod(e.text);
+    require(!std::isnan(e.decimal), "NaN is unsupported in bulk expressions");
+    break;
   case 'c':
   case 'l': {
     size_t n = 0;
@@ -283,6 +305,7 @@ struct Field {
   const Column *col = nullptr;
   bool optional = false;
   Val fallback{};
+  int64_t shift = 0;
 };
 struct Test {
   std::function<Val(uint64_t)> f;
@@ -304,7 +327,11 @@ Val field(const Store &db, Field f, uint64_t e) {
   if (!f.col)
     return num(e);
   auto x = cell(db, f.col, e);
-  return x.k == Nil && f.optional ? f.fallback : x;
+  if (x.k == Nil && f.optional)
+    return f.fallback;
+  if (x.k == Int && x.i != INT64_MAX && f.shift)
+    return num(x.i - f.shift);
+  return x;
 }
 Val constant(const Expr &x) {
   switch (x.type) {
@@ -314,15 +341,16 @@ Val constant(const Expr &x) {
     return {Key, 0, x.text};
   case 'i':
     return num(x.number);
+  case 'd':
+    return real(x.decimal);
   default:
     throw std::runtime_error("Expected scalar constant");
   }
 }
-Test compile(const Store &db, const Group &g, const Expr &e) {
-  if (e.type == 'v') {
-    auto f = g.vars.at(e.text);
-    return {[&db, f](auto id) { return field(db, f, id); }};
-  }
+using ResolveField = std::function<Test(const std::string &)>;
+Test compile(const Store &db, const ResolveField &resolve, const Expr &e) {
+  if (e.type == 'v')
+    return resolve(e.text);
   if (e.type != 'c') {
     auto v = constant(e);
     return {[v](auto) { return v; }};
@@ -332,14 +360,14 @@ Test compile(const Store &db, const Group &g, const Expr &e) {
     require(e.args.size() == 3 && e.args[0].type == '$' &&
                 e.args[2].type == 'k',
             "Invalid missing?");
-    auto who = compile(db, g, e.args[1]);
+    auto who = compile(db, resolve, e.args[1]);
     auto col = db.col(e.args[2].text);
     return {[who, col](auto id) { return boolean(!col->has(who.f(id).i)); }};
   }
   if (op == "in" || op == "not-in") {
     require(e.args.size() == 2 && e.args[1].type == 'l',
             "Unsupported bulk membership");
-    auto x = compile(db, g, e.args[0]);
+    auto x = compile(db, resolve, e.args[0]);
     std::vector<Val> values;
     for (auto &a : e.args[1].args)
       values.push_back(constant(a));
@@ -354,7 +382,7 @@ Test compile(const Store &db, const Group &g, const Expr &e) {
   if (op == "like" || op == "not-like") {
     require(e.args.size() == 2 && e.args[1].type == 's',
             "Bulk LIKE requires a literal pattern");
-    auto x = compile(db, g, e.args[0]);
+    auto x = compile(db, resolve, e.args[0]);
     auto matches = compile_like(e.args[1].text);
     bool neg = op == "not-like";
     return {[x, matches = std::move(matches), neg](auto id) {
@@ -366,7 +394,7 @@ Test compile(const Store &db, const Group &g, const Expr &e) {
   }
   std::vector<Test> args;
   for (auto &a : e.args)
-    args.push_back(compile(db, g, a));
+    args.push_back(compile(db, resolve, a));
   if (op == "and" || op == "or") {
     bool both = op == "and";
     return {[args, both](auto id) {
@@ -377,6 +405,48 @@ Test compile(const Store &db, const Group &g, const Expr &e) {
           value = next;
       }
       return value;
+    }};
+  }
+  if (op == "datalevin-tpcds.query/substring") {
+    require(args.size() == 3, "Substring requires three arguments");
+    return {[args](auto id) {
+      auto s = args[0].f(id), start = args[1].f(id), length = args[2].f(id);
+      require(s.k == String && start.k == Int && length.k == Int &&
+                  start.i > 0 && length.i >= 0,
+              "Invalid substring arguments");
+      size_t i = 0;
+      for (int64_t n = 1; n < start.i && i < s.s.size(); ++n)
+        i = nextchar(s.s, i);
+      size_t end = i;
+      for (int64_t n = 0; n < length.i && end < s.s.size(); ++n)
+        end = nextchar(s.s, end);
+      return Val{String, 0, s.s.substr(i, end - i)};
+    }};
+  }
+  if (op == "datalevin-tpcds.data/sql-key") {
+    require(args.size() == 2, "SQL key requires a reference and base");
+    return {[args](auto id) {
+      auto value = args[0].f(id), base = args[1].f(id);
+      require(value.k == Int && base.k == Int, "Invalid SQL key arguments");
+      return value.i == INT64_MAX ? value : num(value.i - base.i);
+    }};
+  }
+  if (op == "+" || op == "-" || op == "*" || op == "/" ||
+      op == "datalevin-tpcds.query/divide") {
+    require(args.size() == 2, "Bulk arithmetic requires two arguments");
+    return {[op, args](auto id) {
+      auto a = args[0].f(id), b = args[1].f(id);
+      require(numeric(a) && numeric(b), "Bulk arithmetic requires numbers");
+      if (a.k == Int && b.k == Int && (op == "+" || op == "-" || op == "*")) {
+        int64_t result;
+        bool overflow = op == "+" ? __builtin_add_overflow(a.i, b.i, &result)
+                      : op == "-" ? __builtin_sub_overflow(a.i, b.i, &result)
+                                  : __builtin_mul_overflow(a.i, b.i, &result);
+        require(!overflow, "Integer overflow in bulk arithmetic");
+        return num(result);
+      }
+      auto x = floating(a), y = floating(b);
+      return real(op == "+" ? x + y : op == "-" ? x - y : op == "*" ? x * y : x / y);
     }};
   }
   require(op == "=" || op == "not=" || op == "<" || op == "<=" || op == ">" ||
@@ -403,8 +473,20 @@ Test compile(const Store &db, const Group &g, const Expr &e) {
   }};
 }
 
+Test compile(const Store &db, const Group &group, const Expr &expr) {
+  auto resolver = [&](const std::string &name) -> Test {
+    auto f = group.vars.at(name);
+    return {[&db, f](auto id) { return field(db, f, id); }};
+  };
+  return compile(db, resolver, expr);
+}
+
 struct Minimum {
   std::string op, var;
+};
+struct GlobalTest {
+  std::vector<size_t> dependencies;
+  Test test;
 };
 struct Plan {
   Store &db;
@@ -414,6 +496,9 @@ struct Plan {
   std::vector<std::pair<std::string, Expr>> functions;
   std::vector<Minimum> minima;
   std::map<std::string, std::vector<size_t>> occurrences;
+  std::vector<GlobalTest> global_filters;
+  std::vector<uint64_t> current_rows;
+  mutable std::unordered_map<std::string_view, uint64_t> string_keys;
   explicit Plan(Store &db, const std::string &text) : db(db) {
     std::istringstream lines(text);
     std::string line;
@@ -463,17 +548,38 @@ struct Plan {
     }
     require(!minima.empty() && !groups.empty(), "Expected patterns and minima");
     for (auto &[target, fn] : functions) {
-      require(fn.type == 'c' && fn.text == "get-else" && fn.args.size() == 4 &&
-                  fn.args[0].type == '$' && fn.args[1].type == 'v' &&
-                  fn.args[2].type == 'k',
-              "Unsupported bulk function");
-      auto &gr = groups.at(index.at(fn.args[1].text));
-      require(gr.vars
-                  .emplace(target, Field{db.col(fn.args[2].text), true,
-                                         constant(fn.args[3])})
-                  .second,
-              "Bulk scalar function requires a fresh binding");
+      require(fn.type == 'c', "Expected a bulk function call");
+      if (fn.text == "get-else") {
+        require(fn.args.size() == 4 && fn.args[0].type == '$' &&
+                    fn.args[1].type == 'v' && fn.args[2].type == 'k',
+                "Invalid bulk get-else arguments");
+        auto &gr = groups.at(index.at(fn.args[1].text));
+        require(gr.vars.emplace(target, Field{db.col(fn.args[2].text), true,
+                                              constant(fn.args[3])})
+                    .second,
+                "Bulk scalar function requires a fresh binding");
+      } else if (fn.text == "datalevin-tpcds.data/sql-key") {
+        require(fn.args.size() == 2 && fn.args[0].type == 'v' &&
+                    fn.args[1].type == 'i',
+                "Invalid bulk SQL key arguments");
+        bool found = false;
+        for (auto &g : groups) {
+          auto source = g.vars.find(fn.args[0].text);
+          if (source != g.vars.end()) {
+            auto field = source->second;
+            require(field.col && field.col->type == 'r' && !field.optional,
+                    "SQL key requires a mandatory reference");
+            field.shift = fn.args[1].number;
+            require(g.vars.emplace(target, field).second,
+                    "Bulk scalar function requires a fresh binding");
+            found = true;
+          }
+        }
+        require(found, "Unbound SQL key argument");
+      } else
+        throw std::runtime_error("Unsupported bulk function " + fn.text);
     }
+    std::vector<const Expr *> cross_predicates;
     for (const auto &pred : predicates) {
       auto variables = pred.vars();
       auto group =
@@ -481,15 +587,19 @@ struct Plan {
             return std::all_of(variables.begin(), variables.end(),
                                [&](const auto &v) { return g.vars.count(v); });
           });
-      require(
-          group != groups.end(),
-          "Bulk predicates currently require operands from a common entity");
-      group->filters.push_back(pred);
+      if (group == groups.end())
+        cross_predicates.push_back(&pred);
+      else
+        group->filters.push_back(pred);
     }
     for (size_t i = 0; i < groups.size(); i++) {
       auto &g = groups[i];
+      auto resolver = [&](const std::string &name) -> Test {
+        auto f = g.vars.at(name);
+        return {[this, f](auto id) { return field(this->db, f, id); }};
+      };
       for (auto &pred : g.filters)
-        g.compiled.push_back(compile(db, g, pred));
+        g.compiled.push_back(compile(db, resolver, pred));
       for (auto &[v, f] : g.vars)
         occurrences[v].push_back(i);
       for (auto c : g.required) {
@@ -503,17 +613,37 @@ struct Plan {
       }
       g.candidates.set_extent(g.lo, g.hi, db.candidate_bytes);
     }
-    for (auto &g : groups)
-      for (auto &[v, f] : g.vars)
-        if (occurrences.at(v).size() > 1) {
-          require(!f.col || f.col->type == 'r',
-                  "Bulk shared variable must bind entity IDs or refs");
-          require(!f.optional || (f.fallback.k == Int && f.fallback.i > 0 &&
-                                  f.fallback.i <= UINT32_MAX),
-                  "Shared bulk optional references require a positive entity "
-                  "default");
-          g.joins[v] = f;
-        }
+    current_rows.resize(groups.size());
+    for (const auto *pred : cross_predicates) {
+      GlobalTest filter;
+      auto resolver = [&](const std::string &name) -> Test {
+        auto gi = occurrences.at(name).front();
+        filter.dependencies.push_back(gi);
+        auto f = groups[gi].vars.at(name);
+        return {[this, gi, f](auto) { return field(this->db, f, current_rows[gi]); }};
+      };
+      filter.test = compile(db, resolver, *pred);
+      global_filters.push_back(std::move(filter));
+    }
+    for (auto &[v, gs] : occurrences) {
+      if (gs.size() <= 1)
+        continue;
+      std::optional<bool> strings;
+      for (auto gi : gs) {
+        auto &g = groups[gi];
+        auto f = g.vars.at(v);
+        require(!f.col || f.col->type == 'r' || f.col->type == 'l' ||
+                    f.col->type == 's',
+                "Bulk shared variable requires integer, string or reference values");
+        const bool is_string = f.col && f.col->type == 's';
+        require(!strings || *strings == is_string,
+                "Incompatible types for a shared bulk variable");
+        strings = is_string;
+        require(!f.optional || (f.fallback.k == Int && f.fallback.i > 0),
+                "Shared bulk optional references require a positive entity default");
+        g.joins[v] = f;
+      }
+    }
     // Delay a broad unbound projection or leading-wildcard disjunction when
     // its sole join key can be supplied by a neighbor. Prefix filters and
     // literals remain available as selective starting points.
@@ -534,12 +664,16 @@ struct Plan {
                         std::all_of(g.filters.begin(), g.filters.end(),
                                     substring_disjunction);
   }
-  static uint64_t joinval(Field f, uint64_t e) {
+  uint64_t joinval(Field f, uint64_t e) const {
     if (!f.col)
       return e;
     if (f.optional && !f.col->has(e))
       return f.fallback.i;
-    return f.col->raw(e);
+    if (f.col->type == 's') {
+      auto text = cell(db, f.col, e).s;
+      return string_keys.try_emplace(text, string_keys.size() + 1).first->second;
+    }
+    return f.shift ? field(db, f, e).i : f.col->raw(e);
   }
   using Domains = std::map<std::string, Bits>;
   bool filter(Group &g, Domains &domains, bool first) {
@@ -589,7 +723,8 @@ struct Plan {
         if (!field.col &&
             (bits->count <= Bits::sparse_limit || bits->count <= width / 8))
           entity = bits;
-        else if (!ref && field.col && !field.optional &&
+        else if (!ref && field.col && field.col->type == 'r' &&
+                 !field.optional && !field.shift && bits->narrow() && bits->count &&
                  bits->count <= Bits::sparse_limit) {
           domain = bits;
           ref = field.col;
@@ -597,7 +732,8 @@ struct Plan {
       }
       if (entity) {
         entity->visit(g.lo, g.hi, visit);
-      } else if (ref && g.hi >= g.lo && g.hi - g.lo >= 32 * zone_size) {
+      } else if (ref && g.hi <= UINT32_MAX && ref->value_bytes == 4 &&
+                 g.hi >= g.lo && g.hi - g.lo >= 32 * zone_size) {
         db.references.visit(*ref, g.lo, g.hi, domain->keys, visit);
       } else {
         for (auto id = g.lo; id <= g.hi; ++id)
@@ -700,6 +836,14 @@ struct Plan {
     }
     return true;
   }
+  bool passes_global(const std::vector<bool> &entered) const {
+    for (const auto &f : global_filters)
+      if (std::all_of(f.dependencies.begin(), f.dependencies.end(),
+                      [&](size_t g) { return entered[g]; }) &&
+          !truth(f.test.f(0)))
+        return false;
+    return true;
+  }
   bool witness(std::vector<bool> &visited, const Bindings &b,
                Lookups &indices) {
     size_t pick = groups.size();
@@ -738,7 +882,9 @@ struct Plan {
     visited[pick] = true;
     auto consistent = [&](uint64_t row) {
       auto next = b;
-      return extend(pick, row, next) && witness(visited, next, indices);
+      current_rows[pick] = row;
+      return extend(pick, row, next) && passes_global(visited) &&
+             witness(visited, next, indices);
     };
     bool found = choices
                      ? std::any_of(choices->begin(), choices->end(), consistent)
@@ -751,6 +897,18 @@ struct Plan {
       return "nil";
     if (v.k == Int)
       return std::to_string(v.i);
+    if (v.k == Double) {
+      if (std::isinf(v.d))
+        return v.d < 0 ? "##-Inf" : "##Inf";
+      if (std::isnan(v.d))
+        return "##NaN";
+      std::ostringstream os;
+      os << std::setprecision(std::numeric_limits<double>::max_digits10) << v.d;
+      auto text = os.str();
+      if (text.find_first_of(".eE") == std::string::npos)
+        text += ".0";
+      return text;
+    }
     if (v.k == Key)
       return std::string(v.s);
     require(v.k == String, "Unexpected aggregate output type");
@@ -773,7 +931,7 @@ struct Plan {
   std::string execute() {
     if (!reduce())
       return "()";
-    bool cycle = cyclic();
+    bool cycle = cyclic() || !global_filters.empty();
     Lookups lookups;
     std::string row = "([";
     for (auto &m : minima) {
@@ -806,7 +964,8 @@ struct Plan {
             return;
           Bindings bindings;
           extend(gi, id, bindings);
-          if (witness(visited, bindings, lookups)) {
+          current_rows[gi] = id;
+          if (passes_global(visited) && witness(visited, bindings, lookups)) {
             exists = true;
             if (!skip(x)) {
               best = x;
@@ -829,7 +988,8 @@ struct Plan {
         for (auto id : sorted) {
           Bindings b;
           extend(gi, id, b);
-          if (witness(visited, b, lookups)) {
+          current_rows[gi] = id;
+          if (passes_global(visited) && witness(visited, b, lookups)) {
             auto x = val(id);
             exists = true;
             if (!skip(x))

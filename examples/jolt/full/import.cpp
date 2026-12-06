@@ -111,7 +111,7 @@ int main(int argc, char **argv) {
       require(bool(manifest >> type), "Incomplete attribute schema");
       require(names.emplace(name, true).second,
               "Duplicate attribute in schema");
-      require(type == 's' || type == 'l' || type == 'r',
+      require(type == 's' || type == 'l' || type == 'r' || type == 'd',
               "Unknown type for " + name);
       cols.emplace_back(name, type);
     }
