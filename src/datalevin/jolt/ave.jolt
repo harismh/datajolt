@@ -30,16 +30,19 @@
     :db.type/keyword (when (keyword? value) (keyword-key value))
     :db.type/long (when (and (integer? value) (<= Long/MIN_VALUE value Long/MAX_VALUE))
                     (integer-key value))
-    :db.type/ref (when (and (integer? value) (<= 1 value Long/MAX_VALUE))
+    :db.type/instant (when (instance? java.util.Date value)
+                       (integer-key (.getTime ^java.util.Date value)))
+    :db.type/ref (when (and (integer? value) (<= 0 value Long/MAX_VALUE))
                    (integer-key value))
     nil))
 
 (defn entity-key [eid]
-  (when (and (integer? eid) (<= 1 eid Long/MAX_VALUE))
+  (when (and (integer? eid) (<= 0 eid Long/MAX_VALUE))
     (integer-key eid)))
 
 (defn fact-key [type e a v]
-  (str (attribute-prefix a) (value-key type v) (entity-key e)))
+  (when-let [key (value-key type v)]
+    (str (attribute-prefix a) key (entity-key e))))
 
 (defn upper-bound [prefix]
   ;; Every key continuation is ASCII and sorts below "~".

@@ -17,13 +17,18 @@
   (and (keyword? x)
        (try (= x (edn/read-string (str x))) (catch Exception _ false))))
 
+(defn- attribute? [attr]
+  (and (edn-keyword? attr)
+       (or (= :db/add attr) (not= "db" (namespace attr)))))
+
 (defn check-schema [schema]
   (when-not (map? schema) (invalid "Expected an attribute schema map" schema))
   (doseq [[attr spec] schema]
-    (when-not (and (edn-keyword? attr) (not= "db" (namespace attr)) (map? spec)
+    (when-not (and (attribute? attr) (map? spec)
                    (every? #{:db/valueType :db/cardinality :db/unique} (keys spec))
                    (#{:db.type/string :db.type/boolean :db.type/keyword
-                      :db.type/long :db.type/ref} (:db/valueType spec))
+                      :db.type/long :db.type/ref :db.type/instant :db.type/edn}
+                    (:db/valueType spec :db.type/edn))
                    (#{:db.cardinality/one :db.cardinality/many}
                      (:db/cardinality spec :db.cardinality/one))
                    (or (nil? (:db/unique spec))
@@ -43,10 +48,36 @@
           (cond
             (map? form) [:db/map form]
             (and (vector? form) (= 4 (count form)) (#{:db/add :db/retract} (first form))) form
+            (and (vector? form) (= 2 (count form))
+                 (#{:db/retractEntity :db.fn/retractEntity} (first form)))
+            [:db/retractEntity (second form)]
             :else (invalid "Unsupported transaction form" form)))
         tx-data))
 
-(defn- eid? [x] (and (integer? x) (<= 1 x Long/MAX_VALUE)))
+(defn schema-for-tx [schema closed? forms]
+  (reduce (fn [current form]
+            (let [attrs (cond
+                          (map? form) (keys (dissoc form :db/id))
+                          (and (vector? form) (= :db/add (first form))) [(nth form 2 nil)]
+                          :else nil)]
+              (reduce (fn [current attr]
+                        (cond
+                          (contains? current attr) current
+                          (or closed? (not (attribute? attr)))
+                          (invalid "Unknown transaction attribute" attr)
+                          :else (assoc current attr {:db/valueType :db.type/edn})))
+                      current attrs)))
+          schema forms))
+
+(defn- edn-value? [v]
+  (and (some? v)
+       (binding [*print-length* nil *print-level* nil *print-readably* true
+                 *print-meta* false *print-dup* false]
+         (try (= v (edn/read-string (pr-str v)))
+              (catch Exception _ false)))))
+
+(defn- eid? [x] (and (integer? x) (<= 0 x Long/MAX_VALUE)))
+(defn- tempid? [x] (or (string? x) (and (integer? x) (neg? x))))
 (defn- value? [type v]
   (case type
     :db.type/string (string? v)
@@ -54,16 +85,18 @@
     :db.type/keyword (edn-keyword? v)
     :db.type/long (and (integer? v) (<= Long/MIN_VALUE v Long/MAX_VALUE))
     :db.type/ref (eid? v)
+    :db.type/instant (instance? java.util.Date v)
+    :db.type/edn (edn-value? v)
     false))
 
 (defn- resolve-id [tempids lookup-refs id]
   (or (get tempids id) (get lookup-refs id) (when (eid? id) id)
-      (invalid "Expected a positive entity id or a negative integer tempid" id)))
+      (invalid "Expected a nonnegative entity id or a tempid" id)))
 
 (defn- identity-attrs [schema]
   (into #{} (keep (fn [[a spec]] (when (= :db.unique/identity (:db/unique spec)) a))) schema))
 
-(defn- identity-index [schema entities]
+(defn identity-index [schema entities]
   (let [unique (identity-attrs schema)]
     (if (empty? unique)
       {}
@@ -105,16 +138,16 @@
                 (invalid (str "Conflicting upsert: identity resolves to " matched-id
                               ", but entity already has :db/id " raw-target)
                          entity))
-            _ (when-not (or (eid? target) (and (integer? target) (neg? target)))
+            _ (when-not (or (eid? target) (tempid? target))
                 (invalid "An entity map requires :db/id or a unique identity" entity))
             _ (when (and (lookup-ref? raw-id) (not= lookup-id target))
                 (invalid "Conflicting upsert for lookup-ref entity id" entity))
-            aliases (if (and (integer? raw-target) (neg? raw-target) matched-id
+            aliases (if (and (tempid? raw-target) matched-id
                              (not= raw-target matched-id))
                       (assoc aliases raw-target matched-id) aliases)
             owners (reduce (fn [idx pair]
                              (if-let [old (get idx pair)]
-                               (if (and (integer? target) (neg? target))
+                               (if (tempid? target)
                                  (assoc idx pair old)
                                  (if (= old target) idx
                                    (invalid (str "Conflicting upsert: " (pr-str pair)
@@ -135,7 +168,7 @@
                     target (or (get aliases raw-e) raw-e)
                     owner (get owners pair)]
                 (cond
-                  (and owner (not= owner target) (integer? raw-e) (neg? raw-e))
+                  (and owner (not= owner target) (tempid? raw-e))
                   {:owners owners :aliases (assoc aliases raw-e owner)}
 
                   owner {:owners owners :aliases aliases}
@@ -147,7 +180,7 @@
   (let [e (if (lookup-ref? raw-e)
             (or (get identity-lookup raw-e) (invalid "Nothing found for entity id" raw-e))
             (resolve-id tempids identity-lookup raw-e))
-        type (:db/valueType (get schema a))
+        type (when-let [spec (get schema a)] (:db/valueType spec :db.type/edn))
         v (if (= type :db.type/ref)
             (if (lookup-ref? raw-v)
               (or (get identity-lookup raw-v)
@@ -174,6 +207,33 @@
                               (for [x new :when (not (contains? old x))]
                                 {:e e :a a :v x :added true}))))))))
 
+(defn- ref-sources [schema entities ave]
+  (let [attrs (into #{} (keep (fn [[a spec]]
+                                (when (= :db.type/ref (:db/valueType spec)) a))) schema)]
+    (if (some? ave)
+      (select-keys ave attrs)
+      (reduce-kv (fn [index e fields]
+                   (reduce (fn [index a]
+                             (reduce (fn [index v] (update-in index [a v] (fnil conj #{}) e))
+                                     index (get fields a)))
+                           index attrs))
+                 {} entities))))
+
+(defn- update-ref-sources [sources entity attr old new]
+  (let [without-old (reduce (fn [sources v]
+                              (if (contains? new v)
+                                sources
+                                (let [remaining (disj (get-in sources [attr v]) entity)]
+                                  (if (seq remaining)
+                                    (assoc-in sources [attr v] remaining)
+                                    (update sources attr dissoc v)))))
+                            sources old)]
+    (reduce (fn [sources v]
+              (if (contains? old v)
+                sources
+                (update-in sources [attr v] (fnil conj #{}) entity)))
+            without-old new)))
+
 (defn- apply-op [schema unique tempids state form]
   (let [identity-lookup (::identity-lookup state)
         [_ raw-e attr _] form
@@ -181,10 +241,16 @@
             (or (get identity-lookup raw-e) (invalid "Nothing found for entity id" raw-e))
             (resolve-id tempids identity-lookup raw-e))
         old-values (get-in state [:entities e attr] #{})
-        next-state (change schema unique identity-lookup tempids state form)]
+        next-state (change schema unique identity-lookup tempids state form)
+        new-values (get-in next-state [:entities e attr] #{})
+        next-state (if (and (some? (::ref-sources state))
+                            (= :db.type/ref (get-in schema [attr :db/valueType]))
+                            (not= old-values new-values))
+                     (update next-state ::ref-sources update-ref-sources
+                             e attr old-values new-values)
+                     next-state)]
     (if (contains? unique attr)
-      (let [new-values (get-in next-state [:entities e attr] #{})
-            lookup (reduce (fn [idx value]
+      (let [lookup (reduce (fn [idx value]
                              (if (= e (get idx [attr value]))
                                (dissoc idx [attr value]) idx))
                            identity-lookup old-values)
@@ -192,8 +258,64 @@
         (assoc next-state ::identity-lookup lookup))
       next-state)))
 
-(defn apply-tx [schema entities high-id tx-data]
-  (let [raw-ops (operations tx-data)
+(defn- retract-entity [schema unique tempids state raw-e]
+  (let [e (resolve-id tempids (::identity-lookup state) raw-e)
+        entities (:entities state)
+        outgoing (for [[a values] (get entities e), v values] [:db/retract e a v])
+        inbound (for [[a targets] (::ref-sources state), source (get targets e)]
+                  [:db/retract source a e])
+        without-outgoing (reduce (partial apply-op schema unique tempids) state outgoing)]
+    (reduce (fn [current [_ source a value :as form]]
+              (if (= source e)
+                ;; Like the JVM report, a self-edge appears in both phases.
+                (update current :tx-data conj {:e e :a a :v value :added false :report-only true})
+                (apply-op schema unique tempids current form)))
+            without-outgoing inbound)))
+
+(defn- canonical-tempid [aliases id]
+  (loop [id id, seen #{}]
+    (cond
+      (contains? seen id) (invalid "Cyclic tempid upsert" id)
+      (contains? aliases id) (recur (get aliases id) (conj seen id))
+      :else id)))
+
+(defn- allocate-id [aliases [high assigned :as state] id entity?]
+  (let [id (canonical-tempid aliases id)]
+    (cond
+      (and entity? (eid? id)) [(max high id) assigned]
+      (and (tempid? id) (not (contains? assigned id)))
+      (do
+        (when (= high Long/MAX_VALUE) (invalid "Entity id space exhausted" high))
+        (let [next-id (inc high)]
+          [next-id (assoc assigned id next-id)]))
+      :else state)))
+
+(defn- allocate-tempids [schema high aliases ops tempid-keys]
+  (let [[high assigned]
+        (reduce (fn [state [op entity attr value]]
+                  (if (= :db/add op)
+                    (let [state (allocate-id aliases state entity true)]
+                      (if (= :db.type/ref (get-in schema [attr :db/valueType]))
+                        (allocate-id aliases state value false)
+                        state))
+                    state))
+                [high {}] ops)]
+    {:high high
+     :tempids (into {}
+                    (map (fn [id]
+                           (let [target (canonical-tempid aliases id)
+                                 resolved (or (get assigned target) (when (eid? target) target))]
+                             (when-not (some? resolved) (invalid "Unresolved tempid" id))
+                             [id resolved])))
+                    tempid-keys)}))
+
+(defn apply-tx
+  ([schema entities high-id tx-data]
+   (apply-tx schema entities high-id tx-data (identity-index schema entities)))
+  ([schema entities high-id tx-data existing-index]
+   (apply-tx schema entities high-id tx-data existing-index nil))
+  ([schema entities high-id tx-data existing-index ave]
+   (let [raw-ops (operations tx-data)
         map-count (count (filter #(and (= :db/map (first %))
                                        (not (contains? (second %) :db/id))) raw-ops))
         caller-ids (mapcat (fn [op]
@@ -206,7 +328,10 @@
                                                           (not (lookup-ref? value))) value [value])]
                                            v)))
                                (let [[_ e a v] op]
-                                 (if (= :db.type/ref (get-in schema [a :db/valueType])) [e v] [e]))))
+                                 (cond
+                                   (= :db/retractEntity (first op)) []
+                                   (= :db.type/ref (get-in schema [a :db/valueType])) [e v]
+                                   :else [e]))))
                            raw-ops)
         caller-negatives (distinct (filter #(and (integer? %) (neg? %)) caller-ids))
         ;; Avoid collisions with caller tempids by continuing below the smallest one.
@@ -223,29 +348,11 @@
                         (recur (next ops) generated out))
                       out))
         all-ids (concat caller-ids implicit-ids)
-        negatives (distinct (filter #(and (integer? %) (neg? %)) all-ids))
-        existing-index (identity-index schema entities)
+        tempid-keys (distinct (filter tempid? all-ids))
         {:keys [aliases prepared identity-index]} (prepare-maps schema existing-index map-forms)
         direct-ops (vec (remove #(= :db/map (first %)) raw-ops))
         vector-upserts (prepare-vector-upserts schema identity-index aliases direct-ops)
         aliases (:aliases vector-upserts)
-        resolved-positive (concat (filter eid? all-ids) (vals aliases)
-                                  (map first prepared))
-        max-id (reduce max high-id resolved-positive)
-        unresolved (remove #(contains? aliases %) negatives)
-        allocated (zipmap unresolved (map + (repeat max-id) (range 1 (inc (count unresolved)))))
-        tempids (into {}
-                      (map (fn [id]
-                             [id (loop [target id, seen #{}]
-                                  (cond
-                                    (contains? seen target) (invalid "Cyclic tempid upsert" id)
-                                    (contains? aliases target)
-                                    (recur (get aliases target) (conj seen target))
-                                    (contains? allocated target) (get allocated target)
-                                    (eid? target) target
-                                    :else (invalid "Unresolved tempid" id)))])
-                           negatives))
-        high (+ max-id (count unresolved))
         ops (loop [remaining raw-ops, prepared (seq prepared), out []]
               (if-let [op (first remaining)]
                 (if (= :db/map (first op))
@@ -257,16 +364,22 @@
                                    [:db/add target a v])]
                     (recur (next remaining) (next prepared) (into out expanded)))
                   (recur (next remaining) prepared (conj out op)))
-                out))]
-    (when (> high Long/MAX_VALUE) (invalid "Entity id space exhausted" high))
+                out))
+        {:keys [high tempids]} (allocate-tempids schema high-id aliases ops tempid-keys)]
     (let [unique (identity-attrs schema)
-          result (reduce (partial apply-op schema unique tempids)
+          refs (when (some #(= :db/retractEntity (first %)) ops)
+                 (ref-sources schema entities ave))
+          result (reduce (fn [state [op id :as form]]
+                           (if (= :db/retractEntity op)
+                             (retract-entity schema unique tempids state id)
+                             (apply-op schema unique tempids state form)))
                          {:entities entities :changed #{} :tx-data []
-                          ::identity-lookup existing-index} ops)]
+                          ::identity-lookup existing-index ::ref-sources refs} ops)]
       (doseq [id (vals tempids)]
         (when-not (contains? (:entities result) id)
           (invalid "Unresolved temporary entity" id)))
       (-> result
-          (dissoc ::identity-lookup)
+          (assoc :identity-index (::identity-lookup result))
+          (dissoc ::identity-lookup ::ref-sources)
           (assoc :tempids (apply dissoc tempids (filter (set implicit-ids) (keys tempids)))
-                 :high-id high)))))
+                 :high-id high))))))

@@ -1,0 +1,69 @@
+# Transactional loader checkpoint
+
+This replay exercises local DLMDB connections and the public Datalevin loader.
+The immutable columns importer has a separate execution path.
+
+- Public API checks use a fresh persistent connection and genuine DLMDB
+  anonymous-memory connections. Checks cover datom construction and access,
+  initial disjoint stores, typed instant round trips, entity/ref zero,
+  `fill-db` additions and retractions, rollback on a throwing input tail,
+  closed schema/options, immutable before/after views, and close/reopen. They
+  also cover open schema inference, string tempid remapping and mixed explicit
+  and automatic IDs, and outgoing/incoming `retractEntity` facts and reports.
+- All 21 original tiny OpenRuleBench tasks load through the original backend
+  constructor and data conversion definitions in Jolt. The pinned JVM
+  generates the original task inputs, executes the original backend, and
+  captures the complete base relation for each task. Jolt checks every fact
+  and loads the original ref/cardinality-many schemas. [Observed counts and
+  input digests](orb-observed.edn)
+- The original STATS `schema`, `row-datoms`, and `load-tables!` definitions
+  load the translated 24-row fixture through public `fill-db`. Jolt verifies
+  all eight exact row counts and the 123-fact total after close/reopen.
+  [Fixture counts](stats-observed.edn)
+- A deterministic prefix of the **original** eight prepared STATS tables has
+  10,001 badges and 32 rows from each other table. It crosses the original
+  loader's 10,000-row batch boundary. Counts were verified before close and
+  after reopening, with 10,225 rows and 31,148 facts.
+  [Original-prefix counts](stats-prefix-observed.edn)
+
+## Run
+
+Use a Jolt v0.8.33 executable, the built DLMDB library, the compiled pinned
+JVM checkout `fc56446e29e0384e4ce5e373c29b6c524c263255` and its classpath.
+Point `STATS_PREPARED` at the tiny prepared directory with `tables.json` and
+the eight TSVs, or build the original prefix:
+
+```sh
+python3 examples/jolt/parity/loader/stats-prefix.py ORIGINAL_PREPARED_DIR FRESH_PREFIX_DIR
+env JOLT=/path/to/jolt DATALEVIN_DLMDB_LIBRARY=/path/to/libdlmdb \
+  PINNED_JVM=/path/to/pinned-checkout JVM_CP_FILE=/path/to/classpath.txt \
+  STATS_PREPARED=FRESH_PREFIX_DIR OUTPUT=/path/to/captures \
+  examples/jolt/parity/loader/replay.sh
+```
+
+The verification enters a real Jolt REPL and requires success markers for
+each check. It reads the selected upstream loader forms directly from the
+pinned files and prepares only the manifest encoding at the harness boundary.
+
+## Remaining workload checks
+
+The transactional path retains materialized entity and AVE maps for normal
+writes, and it caches the identity map across load batches. `fill-db` makes
+one transaction from the caller's input. The original STATS caller limits
+each batch to 10,000 rows. The full corpus has 1,029,842 rows and 4,945,922
+facts. The bounded prefix produced a 7,110,656-byte DLMDB data file and macOS
+reported 401,408,000 bytes peak RSS for import and reopen in one Jolt process.
+At the same file bytes per fact, the full corpus would occupy roughly 1.13 GB.
+Table mix and page occupancy can change that estimate. The prefix does not
+establish the full corpus peak memory.
+The current DLMDB map defaults to 256 MiB, with an explicit initial size
+supported through `:kv-opts {:mapsize n}`. Automatic resizing, full
+transactional ingestion and the 146 query answers remain separate gates.
+
+Jolt accepts local persisted options and anonymous memory, with no background
+sampler or WAL. `analyze` realizes exact AVE counts in the snapshot planner.
+Typed values must be representable in Jolt's storage encoding. Undeclared
+attributes on open schemas support EDN values with snapshot index fallback.
+Datoms returned by index reads use the constructor's default transaction ID.
+The original LDBC CSV path and remaining full-suite loader integrations are
+outside this checkpoint.

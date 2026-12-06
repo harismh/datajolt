@@ -71,7 +71,7 @@
     (let [old @conn
           [point point-trace] (cursor-observation #(d/datoms old :ave :idx/number 12))
           [span span-trace] (cursor-observation #(numbers old 11 13))]
-      (verify! [{:e 268 :a :idx/number :v 12}] point)
+      (verify! [(d/datom 268 :idx/number 12)] point)
       (verify! [[268 12]] (numbers old 12 12))
       (verify! [[267 11] [268 12] [269 13]] span)
       (verify! [[17 0] [8 0]] point-trace)
@@ -86,7 +86,7 @@
         (verify! [[[267 11] [268 12] [269 13]] []]
                  (cursor-observation #(numbers old 11 13)))
         (verify! [[268 12] [900 12] [269 13]] (numbers after 11 13))
-        (verify! [[{:e 900 :a :idx/number :v 12}] [[17 0] [8 0]]]
+        (verify! [[(d/datom 900 :idx/number 12)] [[17 0] [8 0]]]
                  (cursor-observation #(d/datoms after :ave :idx/number 12 900)))
         (verify! [[901 Long/MIN_VALUE]] (numbers after nil Long/MIN_VALUE))
         (verify! [[902 Long/MAX_VALUE]] (numbers after Long/MAX_VALUE nil))
@@ -121,7 +121,7 @@
       (let [db @conn
             [long-point trace] (cursor-observation #(d/datoms db :ave :idx/text long-text))]
         (verify-order! db)
-        (verify! [{:e 100 :a :idx/text :v long-text}] long-point)
+        (verify! [(d/datom 100 :idx/text long-text)] long-point)
         ;; Cold overflow fallback builds the immutable entity map on first use.
         ;; Two entity records and the terminal MDB_NOTFOUND exhaust this cursor.
         (verify! [[17 0] [8 0] [8 -30798]] trace)
@@ -130,7 +130,7 @@
       (d/transact! conn [[:db/retract 100 :idx/text long-text]])
       (let [[point trace] (cursor-observation #(d/datoms @conn :ave :idx/text "😀"))]
         ;; @conn uses a cached snapshot here, so only the native index cursor is observed.
-        (verify! [{:e 99 :a :idx/text :v "😀"}] point)
+        (verify! [(d/datom 99 :idx/text "😀")] point)
         (verify! [[17 0] [8 0]] trace)))))
 
 (let [[migration-dir types-dir] *command-line-args*]

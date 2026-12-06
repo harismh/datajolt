@@ -48,18 +48,22 @@
       (check :txn-commit (commit-txn txn))
       dbi)))
 
-(defn open [path]
-  (with-open [arena (ffi/confined-arena)]
-    (let [out (ffi/alloc arena :pointer)]
-      (check :env-create (create-env out))
-      (let [env (ffi/read out :pointer)]
-        (try
-          (check :env-mapsize (set-mapsize env (* 256 1024 1024)))
-          (check :env-open
-                 ((if (= "Mac OS X" (System/getProperty "os.name")) open-darwin open-linux)
-                  env path 2097152 384)) ; MDB_NOTLS, mode 0600
-          [env (main-dbi env) (max-key-size env)]
-          (catch Throwable e (close-raw-env env) (throw e)))))))
+(defn open
+  ([path] (open path (* 256 1024 1024) false))
+  ([path bytes memory?]
+   (with-open [arena (ffi/confined-arena)]
+     (let [out (ffi/alloc arena :pointer)]
+       (check :env-create (create-env out))
+       (let [env (ffi/read out :pointer)
+             ;; MDB_NOTLS and optionally MDB_INMEMORY.
+             flags (if memory? 0x4200000 0x200000)]
+         (try
+           (check :env-mapsize (set-mapsize env bytes))
+           (check :env-open
+                  ((if (= "Mac OS X" (System/getProperty "os.name")) open-darwin open-linux)
+                   env path flags 384)) ; mode 0600
+           [env (main-dbi env) (max-key-size env)]
+           (catch Throwable e (close-raw-env env) (throw e))))))))
 
 (defn close-env [[env]]
   (close-raw-env env))

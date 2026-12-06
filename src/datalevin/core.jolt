@@ -1,6 +1,7 @@
 (ns datalevin.core
   "Embedded Datalevin subset for Jolt. Each db is an immutable revision view."
   (:require [clojure.edn :as edn]
+            [clojure.string :as str]
             [clojure.java.io :as io]
             [datalevin.jolt.ave :as ave]
             [datalevin.jolt.lmdb :as lmdb]
@@ -18,22 +19,61 @@
   java.io.Closeable
   (close [this] (close this)))
 
-(deftype Database [conn schema revision materialized scope]
+(deftype Database [conn schema options revision high-id materialized scope]
   clojure.lang.ILookup
   (valAt [this k] (.valAt this k nil))
   (valAt [this k not-found]
     (case k
       :schema schema
+      :opts options
       :revision revision
+      :high-id high-id
       :entities (:entities (snapshot-data this))
       :ave (:ave (snapshot-data this))
       not-found)))
 
-(defn- entity-view [entities]
-  {:entities entities :ave (query/index-entities entities)})
+(deftype Datom [e a v tx added]
+  Object
+  (equals [_ other]
+    (and (instance? Datom other) (= e (:e other)) (= a (:a other)) (= v (:v other))))
+  (hashCode [_] (hash [e a v]))
+  clojure.lang.ILookup
+  (valAt [this k] (.valAt this k nil))
+  (valAt [_ k missing]
+    (case k (:e "e") e (:a "a") a (:v "v") v (:tx "tx") tx (:added "added") added missing))
+  clojure.lang.Indexed
+  (nth [_ i] (nth [e a v tx added] i))
+  (nth [_ i missing] (nth [e a v tx added] i missing))
+  clojure.lang.Seqable
+  (seq [_] (list [:e e] [:a a] [:v v]))
+  clojure.lang.Counted
+  (count [_] 5))
+
+(defn datom
+  ([e a v] (datom e a v 1))
+  ([e a v tx] (Datom. (long e) a v (abs (long tx)) (pos? tx)))
+  ([e a v tx added] (datom e a v (if added tx (- tx)))))
+
+(defn datom? [x] (instance? Datom x))
+(defn datom-e [^Datom d] (.-e d))
+(defn datom-a [^Datom d] (.-a d))
+(defn datom-v [^Datom d] (.-v d))
+
+(defn- datom-op [d]
+  [(if (:added d) :db/add :db/retract) (:e d) (:a d) (:v d)])
+
+(defn- tx-forms [forms]
+  (if (sequential? forms)
+    (mapv #(if (datom? %) (datom-op %) %) forms)
+    forms))
+
+(defn- entity-view [schema entities]
+  {:entities entities
+   :ave (query/index-entities entities)
+   :identity-index (tx/identity-index schema entities)})
 
 (defn- snapshot [conn header data]
-  (Database. conn (:schema header) (:revision header) (atom data) nil))
+  (Database. conn (:schema header) (:opts header {}) (:revision header) (:high-id header) (atom data) nil))
 
 (defn- encode [value]
   (binding [*print-length* nil *print-level* nil *print-readably* true *print-meta* false *print-dup* false]
@@ -54,7 +94,7 @@
 
 (defn- maintain-index! [txn schema overflow {:keys [e a v added]}]
   (let [key (ave/fact-key (get-in schema [a :db/valueType]) e a v)]
-    (if (<= (count key) (nth txn 2))
+    (if (and key (<= (count key) (nth txn 2)))
       (do (lmdb/store! txn key (when added (encode [e a v])))
           overflow)
       (let [n (+ (get overflow a 0) (if added 1 -1))]
@@ -70,9 +110,11 @@
                                           counts vs))
                                 counts attrs))
                    {} (read-entities txn))]
-    (lmdb/store! txn header-key (encode (assoc h :datalevin.jolt/format 2 :ave-overflow overflow)))))
+    (let [upgraded (assoc h :datalevin.jolt/format 2 :ave-overflow overflow)]
+      (lmdb/store! txn header-key (encode upgraded))
+      upgraded)))
 
-(defn- initialize! [handle schema]
+(defn- initialize! [handle schema options]
   (lmdb/transact
     handle true
     (fn [txn]
@@ -80,45 +122,90 @@
         (do
           (when (and (some? schema) (not= schema (:schema h)))
             (throw (ex-info "Stored schema differs from supplied schema" {:schema schema})))
-          (when (= 1 (:datalevin.jolt/format h))
-            (upgrade! txn h)))
+          (let [current (if (= 1 (:datalevin.jolt/format h)) (upgrade! txn h) h)
+                old (:opts current {})
+                effective (cond-> (merge old options)
+                            (:kv-opts options) (assoc :kv-opts (merge (:kv-opts old) (:kv-opts options))))]
+            (when (not= old effective)
+              (lmdb/store! txn header-key
+                           (encode (-> current
+                                       (assoc :opts effective)
+                                       (update :revision inc)))))))
         (do
           (when (lmdb/populated? txn)
             (throw (ex-info "Directory contains another database format" {})))
           (lmdb/store! txn header-key
                        (encode {:datalevin.jolt/format 2 :schema (or schema {})
-                                :revision 0 :high-id 0 :ave-overflow {}})))))))
+                                :revision 0 :high-id 0 :ave-overflow {} :opts options})))))))
 
-(defn- connect [dir schema reuse?]
+(defn- check-options [options]
+  (let [options (if (nil? options) {} options)
+        kv (:kv-opts options {})]
+    (when-not (and (map? options) (map? kv)
+                   (every? #{:kv-opts :wal? :background-sampling? :closed-schema? :validate-data?}
+                           (keys options))
+                   (every? #{:mapsize :inmemory? :wal?} (keys kv))
+                   (or (not (contains? kv :mapsize))
+                       (and (integer? (:mapsize kv)) (<= 1 (:mapsize kv) (quot Long/MAX_VALUE 1048576))))
+                   (or (not (contains? kv :inmemory?)) (boolean? (:inmemory? kv)))
+                   (every? #(or (not (contains? % :wal?)) (false? (:wal? %))) [options kv])
+                   (every? boolean? (vals (select-keys options [:background-sampling? :closed-schema? :validate-data?])))
+                   (not= true (:background-sampling? options)))
+      (throw (ex-info "Unsupported database options" {:options options})))
+    options))
+
+(defn- connect [dir schema supplied-options reuse?]
   (when (some? schema) (tx/check-schema schema))
-  (when-not (and (string? dir) (seq dir))
+  (when-not (or (nil? dir) (and (string? dir) (seq dir)))
     (throw (ex-info "Expected a database directory path" {:directory dir})))
-  (let [file (io/file dir)
-        path (.getCanonicalPath file)]
-    (locking connections
-      (if-let [existing (get @connections path)]
-        (if reuse?
-          (do (when (and (some? schema) (not= schema (:schema (db existing))))
+  (when (and dir (str/includes? dir "://"))
+    (throw (ex-info "Jolt connections require a local database directory" {:directory dir})))
+  (let [options (check-options supplied-options)
+        memory? (or (nil? dir) (true? (get-in options [:kv-opts :inmemory?])))
+        options (if memory? (assoc-in options [:kv-opts :inmemory?] true) options)
+        mapsize (get-in options [:kv-opts :mapsize] 256)
+        file (when-not memory? (io/file dir))
+        path (when file (.getCanonicalPath file))
+        open! (fn []
+                (let [handle (if (and path (= mapsize 256))
+                               (lmdb/open path)
+                               (lmdb/open path (* mapsize 1048576) memory?))]
+                  (try
+                    (initialize! handle schema options)
+                    (Connection. path (atom handle) (atom nil) (atom #{}))
+                    (catch Throwable e (lmdb/close-env handle) (throw e)))))]
+    (if memory?
+      (open!)
+      (locking connections
+        (if-let [existing (get @connections path)]
+          (if reuse?
+            (let [db (db existing)]
+              (when (and (some? schema) (not= schema (:schema db)))
                 (throw (ex-info "Stored schema differs from supplied schema" {:schema schema})))
+              (when-not (and (= (dissoc options :kv-opts)
+                                (select-keys (:opts db) (remove #{:kv-opts} (keys options))))
+                             (= (:kv-opts options {})
+                                (select-keys (get-in db [:opts :kv-opts]) (keys (:kv-opts options)))))
+                (throw (ex-info "Cannot change options on a reused connection" {:options options})))
               existing)
-          (throw (ex-info "Database already open in this process" {:path path})))
-        (do
-          (when-not (or (.isDirectory file) (.mkdirs file) (.isDirectory file))
-            (throw (ex-info "Cannot create database directory" {:path path})))
-          (let [handle (lmdb/open path)]
-            (try
-              (initialize! handle schema)
-              (let [c (Connection. path (atom handle) (atom nil) (atom #{}))]
-                (swap! connections assoc path c)
-                c)
-              (catch Throwable e (lmdb/close-env handle) (throw e)))))))))
+            (throw (ex-info "Database already open in this process" {:path path})))
+          (do
+            (when-not (or (.isDirectory file) (.mkdirs file) (.isDirectory file))
+              (throw (ex-info "Cannot create database directory" {:path path})))
+            (let [c (open!)]
+              (swap! connections assoc path c)
+              c)))))))
 
 (defn create-conn
-  ([dir] (connect dir nil false))
-  ([dir schema] (connect dir schema false)))
+  ([] (create-conn nil nil nil))
+  ([dir] (create-conn dir nil nil))
+  ([dir schema] (create-conn dir schema nil))
+  ([dir schema options] (connect dir schema options false)))
+
 (defn get-conn
-  ([dir] (connect dir nil true))
-  ([dir schema] (connect dir schema true)))
+  ([dir] (get-conn dir nil nil))
+  ([dir schema] (get-conn dir schema nil))
+  ([dir schema options] (connect dir schema options true)))
 
 (defn closed? [^Connection conn] (nil? @(.-env conn)))
 
@@ -131,7 +218,7 @@
         (when-not @(:active scope)
           (throw (ex-info "Scoped database view has expired" {:revision (.-revision database)})))
         (or @state
-            (let [data (entity-view (read-entities (:txn scope)))]
+            (let [data (entity-view (:schema database) (read-entities (:txn scope)))]
               (reset! state data)
               data)))
       (or @state
@@ -140,7 +227,7 @@
                 (let [{:keys [view txn]} @(.-cached conn)]
                   (when-not (and (identical? database view) txn)
                     (throw (ex-info "Database snapshot reader is unavailable" {:revision (:revision database)})))
-                  (let [data (entity-view (read-entities txn))]
+                  (let [data (entity-view (:schema database) (read-entities txn))]
                     (reset! state data)
                     data))))))))
 
@@ -213,7 +300,7 @@
               (catch Throwable e
                 (lmdb/release-read txn)
                 (throw e)))))
-        database (Database. conn (:schema h) (:revision h) (atom nil) scope)]
+        database (Database. conn (:schema h) (:opts h {}) (:revision h) (:high-id h) (atom nil) scope)]
     (try
       (f database)
       (finally
@@ -237,22 +324,85 @@
                       prior (:view @(.-cached conn))
                       before (if (and prior (= (:revision h) (:revision prior)))
                                prior
-                               (snapshot conn h (entity-view (read-entities txn))))
-                      {:keys [entities high-id tempids changed tx-data]}
-                      (tx/apply-tx (:schema h) (:entities before) (:high-id h) tx-data)
-                      overflow (reduce (partial maintain-index! txn (:schema h)) (:ave-overflow h) tx-data)
-                      after-h (assoc h :revision (inc (:revision h)) :high-id high-id :ave-overflow overflow)]
+                               (snapshot conn h (entity-view (:schema h) (read-entities txn))))
+                      before-data (snapshot-data before)
+                      forms (tx-forms tx-data)
+                      schema (tx/schema-for-tx (:schema h) (get-in h [:opts :closed-schema?]) forms)
+                      {:keys [entities high-id tempids changed tx-data identity-index]}
+                      (tx/apply-tx schema (:entities before-data) (:high-id h)
+                                   forms (:identity-index before-data) (:ave before-data))
+                      changes (remove :report-only tx-data)
+                      overflow (reduce (partial maintain-index! txn schema) (:ave-overflow h) changes)
+                      after-h (assoc h :schema schema :revision (inc (:revision h)) :high-id high-id :ave-overflow overflow)]
                   (doseq [id changed]
                     (lmdb/store! txn (str "e/" id) (when-let [attrs (get entities id)] (encode attrs))))
                   (lmdb/store! txn header-key (encode after-h))
                   {:db-before before
                    :db-after (snapshot conn after-h
                                        {:entities entities
-                                        :ave (reduce query/index-change (:ave before) tx-data)})
-                   :tempids tempids :tx-data tx-data})))]
+                                        :identity-index identity-index
+                                        :ave (reduce query/index-change (:ave before) changes)})
+                   :tempids (assoc tempids :db/current-tx (inc (:revision after-h)))
+                   :tx-data (mapv (fn [{:keys [e a v added]}]
+                                    (datom e a v (inc (:revision after-h)) added))
+                                  tx-data)})))]
         ;; Publish only after a successful native commit.
         (reset! (.-cached conn) {:view (:db-after result)})
         result))))
+
+(defn db? [x] (instance? Database x))
+(defn conn? [x] (and (instance? Connection x) (not (closed? x))))
+
+(defn schema [conn] (:schema (db conn)))
+(defn opts [conn] (:opts (db conn)))
+
+(defn empty-db
+  ([] (empty-db nil nil nil))
+  ([dir] (empty-db dir nil nil))
+  ([dir schema] (empty-db dir schema nil))
+  ([dir schema options] (db (create-conn dir schema options))))
+
+(defn close-db [^Database database]
+  (close (.-conn database)))
+
+(defn fill-db [^Database database datoms]
+  (let [conn (.-conn database)
+        forms (into []
+                    (map (fn [value]
+                           (when-not (datom? value)
+                             (throw (ex-info "Expected a datom in bulk load" {:value value})))
+                           (datom-op value)))
+                    datoms)]
+    (:db-after (transact! conn forms))))
+
+(defn conn-from-datoms
+  ([datoms] (conn-from-datoms datoms nil nil nil))
+  ([datoms dir] (conn-from-datoms datoms dir nil nil))
+  ([datoms dir schema] (conn-from-datoms datoms dir schema nil))
+  ([datoms dir schema options]
+   (let [conn (create-conn dir schema options)]
+     (try
+       (fill-db (db conn) datoms)
+       conn
+       (catch Throwable failure
+         (close conn)
+         (throw failure))))))
+
+(defn init-db
+  ([datoms] (init-db datoms nil nil nil))
+  ([datoms dir] (init-db datoms dir nil nil))
+  ([datoms dir schema] (init-db datoms dir schema nil))
+  ([datoms dir schema options] (db (conn-from-datoms datoms dir schema options))))
+
+(defn db-with [^Database database forms]
+  (let [forms (tx-forms forms)
+        schema (tx/schema-for-tx (:schema database) (get-in database [:opts :closed-schema?]) forms)
+        before (snapshot-data database)
+        {:keys [entities high-id tx-data identity-index]}
+        (tx/apply-tx schema (:entities before) (:high-id database) forms (:identity-index before) (:ave before))]
+    (snapshot (.-conn database) {:schema schema :opts (:opts database) :revision -1 :high-id high-id}
+              {:entities entities :identity-index identity-index
+               :ave (reduce query/index-change (:ave before) tx-data)})))
 
 (defn- with-snapshot-txn [^Database database f]
   (if-let [scope (.-scope database)]
@@ -260,7 +410,7 @@
       (when-not @(:active scope)
         (throw (ex-info "Scoped database view has expired" {:revision (.-revision database)})))
       (f (:txn scope) (:header scope)))
-    (let [conn (.-conn database)]
+    (when-let [conn (.-conn database)]
       (locking conn
         (let [{:keys [view txn] h :header} @(.-cached conn)]
           (if (and txn (identical? view database))
@@ -273,15 +423,18 @@
                     (when (= (:revision database) (:revision h))
                       (f txn h))))))))))))
 
-(defn- scan-ave [txn h attr lower upper]
+(defn- native-ave-range? [txn h attr lower]
   (let [overflow (:ave-overflow h)]
-    (when (and (= 2 (:datalevin.jolt/format h))
-               (if attr (not (contains? overflow attr)) (empty? overflow))
-               (<= (count lower) (nth txn 2)))
-      (if (neg? (compare lower upper))
-        (lmdb/reduce-entries txn lower upper
-                             (fn [triples _ raw] (conj triples (edn/read-string raw))) [])
-        []))))
+    (and (= 2 (:datalevin.jolt/format h))
+         (if attr (not (contains? overflow attr)) (empty? overflow))
+         (<= (count lower) (nth txn 2)))))
+
+(defn- scan-ave [txn h attr lower upper]
+  (when (native-ave-range? txn h attr lower)
+    (if (neg? (compare lower upper))
+      (lmdb/reduce-entries txn lower upper
+                           (fn [triples _ raw] (conj triples (edn/read-string raw))) [])
+      [])))
 
 (defn- ava-scan [txn h attr value]
   (when-let [prefix (ave/attribute-prefix attr)]
@@ -342,8 +495,32 @@
     (throw (ex-info "count-query requires an immutable bulk snapshot" {})))
   (source/count-query-rows database query-form))
 
-(defn count-datoms [database e a v]
-  (count (query/facts (snapshot-data database) e a v)))
+(defn analyze
+  ([database] (analyze database nil))
+  ([database _attr]
+   ;; Realize the exact AVE statistics used by the snapshot query planner.
+   (snapshot-data database)
+   :done))
+
+(defn count-datoms [^Database database e a v]
+  (let [known @(.-materialized database)]
+    (if known
+      (query/candidate-count known [e a v])
+      (or
+        (with-snapshot-txn
+          database
+          (fn [txn h]
+            (if (some? e)
+              (count (native-probe txn h database (volatile! {}) e a v))
+              (let [start (if a (ave/attribute-prefix a) ave/prefix)
+                    value-key (when (and a (some? v))
+                                (ave/value-key (get-in h [:schema a :db/valueType]) v))]
+                (when (and start (or (nil? v) value-key))
+                  (let [lower (str start value-key)]
+                    (when (native-ave-range? txn h a lower)
+                      (lmdb/reduce-entries txn lower (ave/upper-bound lower)
+                                           (fn [total _ _] (inc total)) 0))))))))
+        (query/candidate-count (snapshot-data database) [e a v])))))
 
 (defn- native-ave [database attr lower upper]
   (with-snapshot-txn database #(scan-ave %1 %2 attr lower upper)))
@@ -363,10 +540,10 @@
     (native-ave database nil ave/prefix (ave/upper-bound ave/prefix))))
 
 (defn- as-datoms [triples]
-  (mapv (fn [[e a v]] {:e e :a a :v v}) triples))
+  (mapv (fn [[e a v]] (datom e a v)) triples))
 
 (defn- ave-order [schema [e a v]]
-  [(ave/attribute-prefix a) (ave/value-key (get-in schema [a :db/valueType]) v) e])
+  [(ave/attribute-prefix a) (or (ave/value-key (get-in schema [a :db/valueType]) v) (encode v)) e])
 
 (defn datoms [database index & components]
   (when-not (and (#{:eav :ave} index) (<= (count components) 3))
@@ -376,7 +553,7 @@
       (if (= index :eav)
         (sort-by (fn [[e a v]]
                    [e (ave/attribute-prefix a)
-                    (ave/value-key (get-in database [:schema a :db/valueType]) v)])
+                    (or (ave/value-key (get-in database [:schema a :db/valueType]) v) (encode v))])
                  (query/facts (snapshot-data database) x y z))
         (or (native-datoms database x y z)
             (sort-by (partial ave-order (:schema database)) (query/facts (snapshot-data database) z x y)))))))
@@ -384,8 +561,9 @@
 (defn index-range
   "Return datoms for attr inside the inclusive AVE bounds. A nil bound is open."
   [database attr start end]
-  (let [type (get-in database [:schema attr :db/valueType])]
-    (when-not type
+  (let [spec (get-in database [:schema attr])
+        type (:db/valueType spec :db.type/edn)]
+    (when-not spec
       (throw (ex-info "Expected an indexed attribute" {:attribute attr})))
     (let [prefix (ave/attribute-prefix attr)
           first-key (when (some? start) (ave/value-key type start))
