@@ -3,10 +3,10 @@
   (:require
    [clojure.java.io :as io]
    [datalevin.core :as d]
-   [datalevin.query :as query]
-   [datalevin.query.cache :as cache]
-   [datalevin.query.plan :as plan]
-   [datalevin.util :as u]
+   #?@(:jolt [] :clj [[datalevin.query :as query]
+             [datalevin.query.cache :as cache]
+             [datalevin.query.plan :as plan]])
+   #?(:jolt [datalevin.jolt.files :as u] :clj [datalevin.util :as u])
    [datalevin-bench.host :as host]
    [datalevin-tpch.common :as c]
    [datalevin-tpch.queries :as q]))
@@ -167,14 +167,17 @@
       (u/delete-files dir))
     (println "Loading" (name workload) "data into Datalevin at" (.getPath dir))
     (let [t0 (System/nanoTime)
-          db (d/empty-db (.getPath dir) schema
-                         {:closed-schema? true :kv-opts {:mapsize mapsize}})]
+          options {:closed-schema? true :kv-opts {:mapsize mapsize}}
+          #?@(:jolt [conn (d/create-conn (.getPath dir) schema options)])
+          db #?(:jolt (d/db conn) :clj (d/empty-db (.getPath dir) schema options))]
       (try
-        (load-data! db (partial c/tbl-rows data-dir))
+        #?(:jolt (binding [d/*transactional-column-fill* true]
+                   (load-data! db (partial c/tbl-rows data-dir)))
+           :clj (load-data! db (partial c/tbl-rows data-dir)))
         (println (format "Load time: %.2fs" (/ (- (System/nanoTime) t0) 1.0e9)))
         (println "Running analyze...")
         (let [a0 (System/nanoTime)]
-          (d/analyze db)
+          #?(:jolt (d/with-db conn d/analyze) :clj (d/analyze db))
           (println (format "Analyze time: %.2fs"
                            (/ (- (System/nanoTime) a0) 1.0e9))))
         (finally
@@ -204,6 +207,14 @@
   Result caching is disabled in both modes, including nested queries."
   ([db n explain?] (run-one db n explain? (q/datalog n)))
   ([db n explain? query]
+   #?(:jolt
+      (let [start (System/nanoTime)
+            result (d/q query db)
+            wall (/ (- (System/nanoTime) start) 1.0e6)]
+        ;; The native column evaluator exposes only the caller-to-result duration.
+        ;; Leave the component fields unavailable until the backend measures them.
+        {:query n :rows (result-rows result) :wall-ms wall})
+      :clj
    (binding [query/*cache?* false cache/*cache?* false]
      (let [t0 (System/nanoTime)]
        (if explain?
@@ -229,7 +240,7 @@
          (let [res (d/q query db)]
            {:query n
             :rows  (result-rows res)
-            :wall-ms (/ (- (System/nanoTime) t0) 1.0e6)}))))))
+            :wall-ms (/ (- (System/nanoTime) t0) 1.0e6)})))))))
 
 (defn bench
   "Run the selected Datalog workload against an existing Datalevin database.
