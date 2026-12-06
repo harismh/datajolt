@@ -142,3 +142,9 @@ directory containing the checked-in [projected input](projected-input.edn) and
 from `examples/jolt` with the library environment variable set, and evaluate
 `(load-file "parity/ldbc/jolt.clj")`. This writes `jolt-rows.edn` to
 `LDBC_PARITY_OUTPUT` and prints `LDBC-JOLT-OK 21 2` on success.
+
+## Reopened typed reads
+
+Jolt `d966baa1402c6237310b08a54701abe07d103a3a` accepted the original schema and all 684 typed facts, closed the store, then read it from a new connection. All 20 relations returned by the original JVM `fc56446e29e0384e4ce5e373c29b6c524c263255` on this bounded fixture matched in value and order. Seven relations were nonempty. The 21st original form, IC10, raised a free-variable exception on the JVM fixture and returned an empty Jolt relation. The published SF1 instance returns ten rows for that case. The independently checked nonempty IC12 control includes both a root-class tag and a tag two hierarchy levels below it, with two replies counted distinctly. [Both engines' complete typed results](typed-native-d966baa1.edn) · [Open/reopen fixture](typed.clj) · [Nonempty and cyclic reachability controls](reachability.clj)
+
+From this directory with its committed Jolt time provider and `DATALEVIN_DLMDB_LIBRARY`, evaluate `(load-file "typed.clj")`, then `(ldbc-typed-fixture/run! "typed-jvm.edn" "/tmp/fresh-ldbc-fixture" "/tmp/ldbc-result.edn")`. The original full-scale rows use the separate `sf1-reads.clj` capture and require the complete public transaction store.

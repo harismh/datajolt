@@ -37,7 +37,7 @@
         (check 2 (d/count-datoms snapshot a :tag nil))
         (check 1 (d/count-datoms (:db-after r) a :tag nil))
         (check #{[b "replacement"]} (d/q '[:find ?e ?n :where [?e :name ?n]] @conn)))
-      (check true (fails? #(d/q '[:find ?e :where (or [?e :ref _] [?e :flag true])] @conn))))
+      (check #{[a]} (d/q '[:find ?e :where (or [?e :ref _] [?e :flag true])] @conn)))
     (finally (d/close conn)))
   (d/close conn)
   (check true (d/closed? conn))
