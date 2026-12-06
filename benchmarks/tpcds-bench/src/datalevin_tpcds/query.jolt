@@ -1,0 +1,29 @@
+(ns datalevin-tpcds.query
+  "Jolt-native public DSB query API backed by the pure SQL compiler."
+  (:require [clojure.java.io :as io]
+            [datalevin-tpcds.data :as data]
+            [datalevin-tpcds.sql :as sql]))
+
+(def query-ids [13 18 19 25 27 40 50 72 84 85 91 99 100 101 102])
+
+(defn workload-queries
+  "Compile the original generated SQL files in upstream stream/query order."
+  [{:keys [dir manifest tables]}]
+  (mapv (fn [[id stream]]
+          (let [label (format "%03d-%d" id stream)]
+            (try
+              (assoc (sql/compile-query tables
+                                        (slurp (io/file dir "queries" (str label ".sql"))))
+                     :id id :stream stream :label label)
+              (catch Exception ex
+                (throw (ex-info "Cannot compile DSB query" {:query label} ex))))))
+        (for [stream (range (:streams manifest)) id query-ids] [id stream])))
+
+(defn minimum-row
+  "Convert the translated MIN row to SQL key domains and SQL NULLs."
+  ([nullable rows] (minimum-row nullable (repeat nil) rows))
+  ([nullable bases rows]
+   (mapv (fn [sentinel base value]
+           (when (and (some? value) (not= sentinel value))
+             (if base (data/sql-key value base) value)))
+         nullable bases (or (first rows) (repeat (count nullable) nil)))))
