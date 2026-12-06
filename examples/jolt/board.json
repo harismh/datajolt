@@ -1888,7 +1888,7 @@
     {
       "id": "JOLT-72",
       "role": "sol",
-      "state": "active",
+      "state": "done",
       "title": "Match deterministic full YCSB operation streams and isolate any concurrent generator differences",
       "requires": [
         "JOLT-52"
@@ -1900,7 +1900,20 @@
         "examples/jolt/parity/ycsb/range-schedule.clj"
       ],
       "accept": "Directly compare each underlying original JVM fc56446e29e0384e4ce5e373c29b6c524c263255 and native Jolt generated request/input for published seed17 A–F, warmup 20k plus measured 100k, for one/eight workers, including phase/worker assignment, operations, keys, fields and scan lengths. Cover the independently reported seed42 as a separate control. Confirm identical API/workload schedulers for Datalog/KV and embedded/remote or test differences explicitly. Capture canonical per-worker/phase digests of all deterministic operation inputs and first divergence; record schedule-sensitive generated fields separately under identical interleaving and actual concurrent invariants. A numerical correction must use actual exact operands, corroborate platform behavior, and preserve the original JVM output. Cross-check prior 336d40d1 600s KV/E failure and full 655b7e7b transport attempt independently; final-state-only results remain valid at their SHAs.",
-      "claim": "d1159909efca4f219051dfaf1286437e"
+      "evidence": {
+        "paths": [
+          "benchmarks/ycsb-bench/src/ycsb_bench/workload.cljc",
+          "examples/jolt/parity/ycsb/schedule-stream.clj",
+          "examples/jolt/parity/ycsb/schedule-inputs.md",
+          "examples/jolt/parity/ycsb/schedule-forward.json.gz",
+          "examples/jolt/parity/ycsb/schedule-reverse.json.gz",
+          "examples/jolt/parity/ycsb/schedule-thresholds.edn",
+          "examples/jolt/parity/ycsb/schedule-actual.edn"
+        ],
+        "check": "Frozen 81239b60 Jolt v0.8.33 vs actual pinned JVM fc56446e workload: schedule-stream.clj forward and reverse seeds 17 42; schedule-compare.py; schedule-thresholds.clj cmp; compare prior real embedded receipts for 48 eight-worker phases; inspect past exact 336d40d1 timeout and independent 655b7e7b transport run",
+        "result": "2,880,000 exact requests and 216 worker/phase hashes in each interleaving; original separate seeds 17/42 and A-F 1/8 workers. D/E8 only depend on interleaving; actual receipts checked 20k/100k operation totals and final insert counts. Before native-only eta correction exactly one old seed17 E request diverged. Separate JOLT-70 tracks actual remote phase deadline."
+      },
+      "verification": "Independently decoded forward and reverse ab960dab receipts: 216 JVM and native worker/phase hashes each, identical per worker and zero mismatched requests in both orders. Verified original fixed-coefficient one-ULP onset and pinned native 81239b60 correction; order sensitivity of D/E eight-worker inputs and prior live outcomes remain separately recorded. Full live transport deadline stays JOLT-70."
     }
   ]
 }
