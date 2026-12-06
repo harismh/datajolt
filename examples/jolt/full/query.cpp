@@ -1453,6 +1453,7 @@ extern "C" const char *dtlv_bulk_query(void *ptr, const char *wire) {
 }
 
 #ifdef DTLV_TRANSACTIONAL
+#include "transactional_count.hpp"
 extern "C" void *dtlv_bulk_open_txn(MDB_txn *txn, MDB_dbi dbi, const char *groups) {
   try {
     auto store = std::make_unique<Store>();

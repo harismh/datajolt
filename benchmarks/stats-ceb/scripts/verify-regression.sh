@@ -21,4 +21,20 @@ tar -xzf "$archive" --strip-components=1 -C "$root/artifact" \
   "$prefix/workloads/stats_CEB/stats_CEB.sql"
 
 STATS_OUT="$root" python3 benchmarks/stats-ceb/scripts/prepare.py
-clojure -J-Xmx5g -M:dev benchmarks/stats-ceb/src/datalevin_stats_ceb/verify.clj "$root"
+case "${1:-jvm}" in
+  jvm)
+    clojure -J-Xmx5g -M:dev benchmarks/stats-ceb/src/datalevin_stats_ceb/verify.clj "$root"
+    ;;
+  jolt)
+    if [[ -z "${DATALEVIN_JOLT_COLUMNS_LIBRARY:-}" ]]; then
+      DATALEVIN_JOLT_COLUMNS_LIBRARY=$(examples/jolt/parity/transactional-job/build.sh "$root/native")
+      export DATALEVIN_JOLT_COLUMNS_LIBRARY
+    fi
+    verifier="$PWD/benchmarks/stats-ceb/src/datalevin_stats_ceb/verify.cljc"
+    (cd examples/jolt && "${JOLT:-jolt}" "$verifier" "$root")
+    ;;
+  *)
+    echo "Usage: $0 [jvm|jolt]" >&2
+    exit 2
+    ;;
+esac

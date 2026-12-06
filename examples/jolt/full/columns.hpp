@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <fcntl.h>
@@ -35,6 +36,7 @@ struct Mapping {
   int fd = -1;
   const char *data = nullptr;
   size_t size = 0;
+  Mapping() = default;
   explicit Mapping(const fs::path &file) { open(file); }
   Mapping(const BlobSource &source, const std::string &name) {
     if (source.borrow) {
@@ -84,7 +86,11 @@ struct Column {
   uint8_t value_bytes;
   uint64_t lo, hi, count;
   Mapping values, present;
+  std::vector<std::pair<uint64_t, uint64_t>> sparse_values;
   const Mapping *strings = nullptr;
+  Column(std::string n, char t, std::vector<std::pair<uint64_t, uint64_t>> rows)
+      : name(std::move(n)), type(t), value_bytes(8), lo(rows.empty() ? 0 : rows.front().first),
+        hi(rows.empty() ? 0 : rows.back().first), count(rows.size()), sparse_values(std::move(rows)) {}
   Column(const fs::path &dir, int a, std::string n, char t, uint64_t l,
          uint64_t h, uint64_t c)
       : Column(dir, a, std::move(n), t, 8, l, h, c) {}
@@ -109,11 +115,20 @@ struct Column {
   bool has(uint64_t e) const {
     if (!count || e < lo || e > hi)
       return false;
+    if (!sparse_values.empty()) {
+      auto it = sparse_position(e);
+      return it != sparse_values.end() && it->first == e;
+    }
     auto i = e - lo;
     return (static_cast<unsigned char>(present.data[i >> 3]) &
             (1u << (i & 7))) != 0;
   }
   uint64_t raw(uint64_t e) const {
+    if (!sparse_values.empty()) {
+      auto it = sparse_position(e);
+      require(it != sparse_values.end() && it->first == e, "Missing sparse field");
+      return it->second;
+    }
     const char *p = values.data + size_t(e - lo) * value_bytes;
     if (value_bytes == 4) {
       uint32_t value;
@@ -123,6 +138,11 @@ struct Column {
     uint64_t value;
     std::memcpy(&value, p, sizeof(value));
     return value;
+  }
+private:
+  std::vector<std::pair<uint64_t, uint64_t>>::const_iterator sparse_position(uint64_t e) const {
+    return std::lower_bound(sparse_values.begin(), sparse_values.end(), e,
+                            [](const auto &row, uint64_t id) { return row.first < id; });
   }
 };
 inline uint32_t be32(const char *p) {

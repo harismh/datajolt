@@ -19,6 +19,7 @@
             [datalevin.jolt.query.projection :as projected]
             [datalevin.jolt.query-source :as source]
             [datalevin.jolt.sparse :as sparse]
+            [datalevin.jolt.stats-count :as stats-count]
             [datalevin.jolt.ranked-sources :as ranked]
             [datalevin.jolt.text-index :as text-index]
             [datalevin.jolt.transaction :as tx]
@@ -1362,12 +1363,22 @@
             (with-db (.-conn database) execute)))))))
 
 (defn count-query
-  "Count a relation directly on an immutable bulk snapshot. The supported
-   queries project all joined entity variables over cardinality-one columns."
+  "Count a relation on a bulk or transactional snapshot. Numeric joins that
+   project all their entity variables support factorized count-only execution."
   [query-form database]
-  (when-not (satisfies? source/CountQuerySource database)
-    (throw (ex-info "count-query requires an immutable bulk snapshot" {})))
-  (source/count-query-rows database query-form))
+  (cond
+    (satisfies? source/CountQuerySource database)
+    (source/count-query-rows database query-form)
+
+    (instance? Database database)
+    (let [prepared (stats-count/prepare query-form)]
+      (or (when (seq (System/getenv "DATALEVIN_JOLT_COLUMNS_LIBRARY"))
+            (require 'datalevin.jolt.transactional-count)
+            (let [run (resolve 'datalevin.jolt.transactional-count/run)]
+              (with-snapshot-txn database #(run %1 %2 (:schema database) prepared))))
+          (count (q query-form database))))
+
+    :else (throw (ex-info "count-query requires a database snapshot" {}))))
 
 (defn analyze
   ([database] (analyze database nil))

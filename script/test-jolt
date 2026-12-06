@@ -22,6 +22,7 @@ with tempfile.TemporaryDirectory(prefix="datalevin-jolt-") as temp:
     run("test/schema_types.clj", root / "schema-types")
     run("test/prepared_query.clj")
     run("test/ordered_page.cljc", root / "ordered-page")
+    run("stats/transactional_count.clj", root / "transactional-count")
     run("test/derived_tuple.clj", root / "tuple")
     run("test/write_scope.clj", root / "write-scope")
     run("test/shared-connections.clj", root / "shared-connections")

@@ -106,7 +106,7 @@ struct CountPlan {
       group->filters.push_back(pred);
     }
 
-    lower.resize(groups.size(), 1);
+    lower.resize(groups.size(), 0);
     upper.resize(groups.size(), uint64_t(INT64_MAX));
     for (size_t i = 0; i < groups.size(); i++) {
       auto &g = groups[i];
@@ -205,6 +205,10 @@ struct CountPlan {
   };
 
   template <class F> void each_present(const Column &c, F emit) const {
+    if (!c.sparse_values.empty()) {
+      for (const auto &row : c.sparse_values) emit(row.first);
+      return;
+    }
     if (!c.count || !c.present.size)
       return;
     const uint64_t domain = c.hi - c.lo + 1;

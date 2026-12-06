@@ -47,8 +47,8 @@
 
       :else (unsupported query (str "unsupported clause " (pr-str form))))))
 
-(defn plan
-  "Return newline-delimited P/E instructions for count-only execution.
+(defn prepare
+  "Return the required attributes and count instructions for this relation.
 
   The query must project exactly every entity variable appearing as a pattern
   subject. This keeps the result relation's distinct key equal to the full
@@ -83,4 +83,7 @@
                         (some #(set/subset? vars %) factor-vars))
                       predicate-vars)
       (unsupported form "predicate variables must be bound in one factor"))
-    (str/join "\n" (map #(lower-clause % form) clauses))))
+    {:wire (str/join "\n" (map #(lower-clause % form) clauses))
+     :attributes (distinct (map #(second (p/source %)) patterns))}))
+
+(defn plan [form] (:wire (prepare form)))

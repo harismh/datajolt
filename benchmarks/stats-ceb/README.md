@@ -41,3 +41,13 @@ benchmarks/stats-ceb/scripts/verify-regression.sh
 
 The script downloads the pinned upstream archive. Set `STATS_CEB_ARCHIVE`
 to the absolute path of an existing copy to run from a local archive.
+
+To run the same verifier on Jolt, set `DATALEVIN_DLMDB_LIBRARY` to the
+absolute path of the native DLMDB library and `DLMDB_INCLUDE_DIR` to its
+header directory. The script builds the transactional count library in its
+temporary directory. An existing build can be selected with
+`DATALEVIN_JOLT_COLUMNS_LIBRARY`. Set `JOLT` to select a Jolt executable.
+
+```sh
+benchmarks/stats-ceb/scripts/verify-regression.sh jolt
+```
