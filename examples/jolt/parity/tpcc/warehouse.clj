@@ -21,23 +21,24 @@
   (into (sorted-map) (map (fn [[table a]] [table (d/count-datoms db nil a nil)])) table-key))
 
 (let [path (System/getenv "TPCC_STORE") output (System/getenv "TPCC_RESULT")
+      warehouses (parse-long (or (System/getenv "TPCC_WAREHOUSES") "1"))
       wal? (= "strict" (System/getenv "TPCC_WAL"))
       opts (cond-> {:closed-schema? true :wal? wal? :kv-opts {:mapsize 16384}}
              wal? (assoc :wal-durability-profile :strict :wal-sync-mode :fsync))
-      layout (schema/entity-layout 1)]
+      layout (schema/entity-layout warehouses)]
   (with-open [c (d/create-conn path schema/schema opts)]
     (if-let [root (System/getenv "TPCC_ROWS")]
       (let [db @c]
         (doseq [table common/table-order]
           (with-open [r (io/reader (io/file root (str table ".ednl")))]
             (load-table! db table (eduction (map edn/read-string) (line-seq r)) layout))))
-      (let [rows (gen/population-rows 42 1) db @c]
+      (let [rows (gen/population-rows 42 warehouses) db @c]
         (doseq [table common/table-order]
           (load-table! db table (get rows table) layout))))
     (println "TPC-C-LOADED" (check-table-counts @c)))
   (with-open [c (d/get-conn path)]
     (let [counts (check-table-counts @c)]
-      (assert (= [1 10 30000 30000 30000 9000 100000 100000]
+      (assert (= (conj (mapv #(* warehouses %) [1 10 30000 30000 30000 9000 100000]) common/item-count)
                  (mapv counts ["warehouse" "district" "customer" "history" "orders" "new_order" "stock" "item"])))
       (spit output (pr-str {:counts counts :facts (d/count-datoms @c nil nil nil)}))
       (println "TPC-C-WAREHOUSE-REOPEN-OK" counts))))

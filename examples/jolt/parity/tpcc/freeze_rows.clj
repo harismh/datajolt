@@ -3,7 +3,8 @@
             [datalevin-tpcc.common :as common]))
 
 (let [root (io/file (System/getenv "TPCC_ROWS"))
-      rows (gen/population-rows 42 1)]
+      warehouses (parse-long (or (System/getenv "TPCC_WAREHOUSES") "1"))
+      rows (gen/population-rows 42 warehouses)]
   (assert (.mkdir root))
   (doseq [table common/table-order]
     (with-open [writer (io/writer (io/file root (str table ".ednl")))]

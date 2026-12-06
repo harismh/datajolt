@@ -3,12 +3,13 @@
   (:require [clojure.java.io :as io]
             [clojure.pprint :as pp]
             [datalevin.core :as d]
+            #?(:jolt [datalevin.jolt.digest :as digest])
             [datalevin-tpcc.common :as c]
             [datalevin-tpcc.generate :as g]
             [datalevin-tpcc.schema :as schema])
   (:import [java.math BigInteger]
-           [java.nio.charset StandardCharsets]
-           [java.security MessageDigest]))
+           #?(:clj [java.nio.charset StandardCharsets])
+           #?(:clj [java.security MessageDigest])))
 
 (def column-paths
   {:district/w-id [:district/warehouse :warehouse/id]
@@ -73,13 +74,15 @@
   "Count plus a commutative sum of SHA-256 row digests (mod 2^256). Duplicates
   contribute independently. This compares data irrespective of entity IDs/order."
   [rows]
-  (let [digest (MessageDigest/getInstance "SHA-256")
-        modulus (.shiftLeft BigInteger/ONE 256)
-        [n sum] (reduce (fn [[n ^BigInteger sum] row]
-                          [(inc n) (.mod (.add sum (BigInteger. 1 (.digest digest (.getBytes (pr-str row) StandardCharsets/UTF_8))))
-                                         modulus)])
-                        [0 BigInteger/ZERO] rows)]
-    {:rows n :sha256-sum (format "%064x" sum)}))
+  (let [hash-bytes #?(:jolt digest/sha256
+                      :clj (let [digest (MessageDigest/getInstance "SHA-256")]
+                             (fn [bytes] (.digest digest ^bytes bytes))))
+        modulus (.shiftLeft (biginteger 1) 256)
+        [n sum] (reduce (fn [[n sum] row]
+                          (let [bytes (.getBytes (pr-str row) #?(:jolt "UTF-8" :clj StandardCharsets/UTF_8))]
+                            [(inc n) (mod (+' sum (BigInteger. 1 (hash-bytes bytes))) modulus)]))
+                        [0 0N] rows)]
+    {:rows n :sha256-sum (format "%064x" (biginteger sum))}))
 
 (defn reference-errors
   "Check all reference targets, order/customer districts, and the derived queue index."

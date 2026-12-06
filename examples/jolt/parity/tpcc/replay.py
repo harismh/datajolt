@@ -20,10 +20,17 @@ p.add_argument("--jvm-cp", required=True, type=Path)
 p.add_argument("--jolt", required=True, type=Path)
 p.add_argument("--output", required=True, type=Path)
 p.add_argument("--phase", choices=["input", "handlers", "warehouse", "driver"], required=True)
+p.add_argument("--engine", choices=["both", "jvm", "jolt"], default="both")
+p.add_argument("--warehouses", type=int, default=1)
 p.add_argument("--threads", type=int, default=4)
 p.add_argument("--transactions", type=int, default=100000)
 p.add_argument("--warmup", type=int, default=1000)
 a = p.parse_args()
+remote = os.environ.get("TPCC_URI")
+if remote and (a.engine == "both" or a.phase != "driver"):
+    p.error("TPCC_URI requires --phase driver and one --engine with a dedicated fresh server seed")
+if a.warehouses < 1:
+    p.error("--warehouses must be positive")
 upstream = a.jvm_root.resolve()
 out = a.output.resolve()
 out.mkdir(exist_ok=True, parents=True)
@@ -42,13 +49,16 @@ program, marker = {"input": ("freeze_rows", "TPC-C-WAREHOUSE-INPUT-OK"),
                    "driver": ("driver", "TPC-C-DRIVER-OK")}[a.phase]
 for label, cmd in (("jvm", [*java_command(cp, heap="4g", processors=4), "clojure.main"]),
                    ("jolt", [str(a.jolt.resolve()), "repl"])):
+    if a.engine not in ("both", label):
+        continue
     path = out / f"{label}-{a.phase}-db"
     if path.exists():
         raise SystemExit(f"Use a fresh destination for {path}")
-    if a.phase == "driver":
+    if a.phase == "driver" and not remote:
         shutil.copytree(out / f"{label}-warehouse-db", path)
     env = dict(os.environ, TPCC_STORE=str(path), TPCC_RESULT=str(out / f"{label}-{a.phase}.edn"),
-               TPCC_ROWS=str(out / (f"{label}-rows" if a.phase == "input" else "jvm-rows")),
+               TPCC_ROWS=str(out / (f"{label}-rows" if a.phase == "input" or a.engine != "both" else "jvm-rows")),
+               TPCC_WAREHOUSES=str(a.warehouses),
                TPCC_WAL="strict", TPCC_THREADS=str(a.threads), TPCC_TXNS=str(a.transactions),
                TPCC_WARMUP=str(a.warmup), TPCC_LOADER_SOURCE=str(upstream / bench / "datalevin_tpcc/datalevin.clj"))
     source = '(load-file ' + json.dumps(str(HERE / (program + ".clj"))) + ')\n(shutdown-agents)\n'
@@ -57,6 +67,9 @@ for label, cmd in (("jvm", [*java_command(cp, heap="4g", processors=4), "clojure
     (out / f"{label}-{a.phase}.log").write_text(proc.stdout)
     if proc.returncode or marker not in proc.stdout:
         raise SystemExit(f"{label} failed; see {out}/{label}-{a.phase}.log")
+if a.engine != "both":
+    print("TPC-C-ENGINE-COMPLETE", a.engine, a.phase)
+    sys.exit(0)
 if a.phase == "input":
     def receipts(label):
         files = (out / f"{label}-rows").glob("*.ednl")
@@ -69,4 +82,8 @@ elif a.phase in ("handlers", "warehouse"):
     # clojure.main exposes the remaining arguments to a script; use an explicit expression for -e.
     files = " ".join(json.dumps(str(out / f"{label}-{a.phase}.edn")) for label in ("jolt", "jvm"))
     subprocess.run([*java_command(cp, heap="256m"), "clojure.main", "-e", code.replace("*command-line-args*", "[" + files + "]")], check=True)
+elif a.phase == "driver":
+    files = " ".join(json.dumps(str(out / f"{label}-driver.edn")) for label in ("jolt", "jvm"))
+    code = '(load-file ' + json.dumps(str(HERE / "check-driver.clj")) + ') (tpcc-driver-receipt/verify ' + files + ')'
+    subprocess.run([*java_command(cp, heap="256m"), "clojure.main", "-e", code], check=True)
 print("TPC-C-PARITY-OK", a.phase)
