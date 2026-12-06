@@ -41,4 +41,6 @@ The original benchmark also specifies one warehouse with one terminal and two wa
 
 Both engines loaded all 1,098,600 rows of the two-warehouse seed through the original generator and loader. Loading took 531.76 s on Jolt and 131.80 s on the JVM. The JVM embedded and separate-server schedules both returned 4,473 NewOrder commits and 44 expected rollbacks and passed the accounting checks across all 20 districts.
 
+The original seed verifier reconstructed all 599,411 rows of the closed one-warehouse store on Jolt `79dbcf8d40724425d9bc8ee0b5f6e126425c0eda` and JVM `fc56446e29e0384e4ce5e373c29b6c524c263255`. All nine per-table row counts and row fingerprints matched each runtime's independently generated seed-42 reference and each other. Both reported zero reference errors. [Per-table fingerprints and process measurements](seed-1-79dbcf8d-fc56446e.json)
+
 Native client/server Jolt `336d40d18ac4eee09e81651c29fad28fb0bfd2c2` reached its 300-second read timeout in the first transaction on the full one-warehouse seed. The archive includes the failed run and its resource measurements. The application uses an authenticated JLT1 connection to a separate native process. [Published reference-model settings](https://github.com/datalevin/datalevin/tree/fc56446e29e0384e4ce5e373c29b6c524c263255/benchmarks/tpcc-bench#measured-results)

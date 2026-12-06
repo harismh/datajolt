@@ -18,6 +18,7 @@ cat > "$scratch/auth.edn" <<'AUTH'
 {"writer" {:password "test-only-password"
            :stores {"people" {:type :datalog :allow #{:read :write}
                               :options {:wal? true :wal-durability-profile :strict}}
+                    "scope" {:type :datalog :allow #{:read :write}}
                     "kv" {:type :kv :allow #{:read :write}
                           :options {:wal? true :wal-durability-profile :relaxed}}}}
  "reader" {:password "read-only-password"
@@ -26,17 +27,20 @@ cat > "$scratch/auth.edn" <<'AUTH'
 AUTH
 
 start() {
-  "$JOLT" run -m datalevin.server "$scratch/stores" 0 "$scratch/auth.edn" > "$scratch/server-$1.log" 2>&1 &
+  label=$1
+  shift
+  if [ "$#" -eq 0 ]; then set -- run -m datalevin.server; fi
+  "$JOLT" "$@" "$scratch/stores" 0 "$scratch/auth.edn" > "$scratch/server-$label.log" 2>&1 &
   pid=$!
   i=0
   port=
   while [ -z "$port" ]; do
     if [ "$i" -ge 120 ] || ! kill -0 "$pid" 2>/dev/null; then
-      cat "$scratch/server-$1.log" >&2
+      cat "$scratch/server-$label.log" >&2
       exit 1
     fi
     sleep 0.25
-    port=$(awk '/^JOLT-REMOTE / {print $3}' "$scratch/server-$1.log")
+    port=$(awk '/^JOLT-REMOTE / {print $3}' "$scratch/server-$label.log")
     i=$((i + 1))
   done
 }
@@ -58,4 +62,10 @@ cat "$scratch/disconnect.log"
 stop
 start reopen
 "$JOLT" -M parity/remote/client.clj "$port" reopen
+JOLT_REMOTE_TEST_URI="dtlv://writer:test-only-password@127.0.0.1:$port/scope" \
+  "$JOLT" -M parity/remote/scope-idle.clj commit 17000
+stop
+start expiry -M parity/remote/scope-idle.clj serve 1000
+JOLT_REMOTE_TEST_URI="dtlv://writer:test-only-password@127.0.0.1:$port/scope" \
+  "$JOLT" -M parity/remote/scope-idle.clj expire 2500
 printf 'Native process restart verified. Logs: %s\n' "$scratch"

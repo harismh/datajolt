@@ -92,6 +92,11 @@ KV batch rollback and callback abort, strict/relaxed WAL metadata, a
 client killed inside a staged write, and reopening the committed stores
 in a fresh server process.
 
+The scope checks hold a staged write idle for 17 seconds, then verify the
+commit from a fresh client. A second server shortens its scope timeout to
+one second. The test checks that expiry closes the session, rolls back the
+staged write and releases the writer for a new connection.
+
 `workloads.clj` runs small original benchmark entry points from a Jolt
 project containing the repository `src` and the `src` directories for
 `host-control`, `ycsb-bench`, `idoc-bench` and `tpcc-bench`. Pass

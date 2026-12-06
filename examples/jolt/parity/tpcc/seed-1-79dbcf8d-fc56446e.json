@@ -1,0 +1,59 @@
+{
+  "warehouses": 1,
+  "seed": 42,
+  "verifier": "datalevin-tpcc.verify/verify",
+  "processes": {
+    "jolt": {
+      "engine_commit": "79dbcf8d40724425d9bc8ee0b5f6e126425c0eda",
+      "report_sha256": "f221a261ef62d191ee3bfd9d023c12d54c8503a5b9b0d8eb65a0842f2e70441f",
+      "elapsed_seconds": 2813.98,
+      "maximum_resident_bytes": 1591427072
+    },
+    "jvm": {
+      "engine_commit": "fc56446e29e0384e4ce5e373c29b6c524c263255",
+      "report_sha256": "f221a261ef62d191ee3bfd9d023c12d54c8503a5b9b0d8eb65a0842f2e70441f",
+      "elapsed_seconds": 896.34,
+      "maximum_resident_bytes": 2393325568
+    }
+  },
+  "row_count": 599411,
+  "tables": {
+    "customer": {
+      "rows": 30000,
+      "sha256-sum": "d73dde622f6b06661eece580c68c26cc4f415a647d53592427fbb2cfacb06550"
+    },
+    "district": {
+      "rows": 10,
+      "sha256-sum": "fb79c0b03185f11a7fc1ed02eea6a0ed2dce56e2fda9f811c75db2a4b64baf2e"
+    },
+    "history": {
+      "rows": 30000,
+      "sha256-sum": "9481faedd0b6e041709f06c22079efa84ff8033f534f446d533654b15cdc934d"
+    },
+    "item": {
+      "rows": 100000,
+      "sha256-sum": "5a2e6ed373cc269be7222c3d42e596472e852d4c3a5c273ae1074d2b8bbbd038"
+    },
+    "new_order": {
+      "rows": 9000,
+      "sha256-sum": "adb7c2e09901b9e88209c67cf6fb52e267f15231886b51f2c23f69dd1f0355e9"
+    },
+    "order_line": {
+      "rows": 300400,
+      "sha256-sum": "7eef55fbc33df0e29bf355ae3ffddc42544f3f78e4843e1f716be3e0bf469daf"
+    },
+    "orders": {
+      "rows": 30000,
+      "sha256-sum": "c73cdc624d436ff32550f4cda2975dd9d7543af149b9034d8aedb12480ef0544"
+    },
+    "stock": {
+      "rows": 100000,
+      "sha256-sum": "628fc436ae860cb1492a8ca8968bd9ede576e435795496f3be301f45c49c397f"
+    },
+    "warehouse": {
+      "rows": 1,
+      "sha256-sum": "6ddcb7eec8d10f8cd1b253a0f014322fd24fda747e83606aa963a23f404a9af5"
+    }
+  },
+  "reference_errors": []
+}
