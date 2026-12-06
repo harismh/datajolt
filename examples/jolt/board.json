@@ -1146,7 +1146,8 @@
         "JOLT-64",
         "JOLT-66"
       ],
-      "native-w2": "Full embedded W2/T4 10,000 transactions passed original accounting. The real remote 8b8cfeba W2/T4 timed out inside :q after 681s. Coordinator reproduced four stale-view full EAV scans and owns indexed historical AVE recovery and the full remote retries."
+      "native-w2": "Full embedded W2/T4 10,000 transactions passed original accounting. The real remote 8b8cfeba W2/T4 timed out inside :q after 681s. Coordinator reproduced four stale-view full EAV scans and owns indexed historical AVE recovery and the full remote retries.",
+      "remote-w1-t1": "Original remote W1/T1, 1000 warmups and 10000 measured at native d5c3a1ff versus JVM fc56446e29e0384e4ce5e373c29b6c524c263255. Matched original invariants, all five classes, each district payment, 4384 NewOrder commits and 49 rollbacks. Measured 1856.61s vs 76.41s on shared host. Raw outputs and client/server resource captures at b5959193. Remaining W2/T4/10k and W1/T4/100k under coordinator."
     },
     {
       "id": "JOLT-45",
@@ -1601,7 +1602,8 @@
         "JOLT-64",
         "JOLT-66"
       ],
-      "full-w2-evidence": "Full embedded W2/T4 10,000 transactions passed original accounting. The real remote 8b8cfeba W2/T4 timed out inside :q after 681s. Coordinator reproduced four stale-view full EAV scans and owns indexed historical AVE recovery and the full remote retries."
+      "full-w2-evidence": "Full embedded W2/T4 10,000 transactions passed original accounting. The real remote 8b8cfeba W2/T4 timed out inside :q after 681s. Coordinator reproduced four stale-view full EAV scans and owns indexed historical AVE recovery and the full remote retries.",
+      "remote-w1-t1": "Original remote W1/T1, 1000 warmups and 10000 measured at native d5c3a1ff versus JVM fc56446e29e0384e4ce5e373c29b6c524c263255. Matched original invariants, all five classes, each district payment, 4384 NewOrder commits and 49 rollbacks. Measured 1856.61s vs 76.41s on shared host. Raw outputs and client/server resource captures at b5959193. Remaining W2/T4/10k and W1/T4/100k under coordinator."
     },
     {
       "id": "JOLT-63",
@@ -1861,7 +1863,8 @@
         "examples/jolt/parity/ycsb/range-*",
         "src/datalevin/jolt/remote_wire.jolt",
         "benchmarks/ycsb-bench/src/ycsb_bench/workload.clj",
-        "benchmarks/ycsb-bench/src/ycsb_bench/workload.cljc"
+        "benchmarks/ycsb-bench/src/ycsb_bench/workload.cljc",
+        "src/datalevin/jolt/kv_codec.cljc"
       ],
       "accept": "Reproduce actual seed17 remote KV/E scan from original URI client in a live REPL; measure traversal/sorting, frames, payload and returned rows. Use real separate client and server. Preserve binary inclusive/exclusive direction and limit, committed writes, duplicate values and channel isolation. Demonstrate public work proportional to requested page where index permits. Rerun exact full 10,000 record + 20,000 warmup + 100,000 measured case under original 600000ms phase deadline, comparing full reopened ten-field SHA256 and operation schedule to JVM fc56446e29e0384e4ce5e373c29b6c524c263255; root owns full deployment matrix and any competing measurements.",
       "claim": "08261dcadcb349ac976ca1a30b73c37a",
