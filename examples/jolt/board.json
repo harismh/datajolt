@@ -1859,10 +1859,13 @@
         "src/datalevin/server.jolt",
         "src/datalevin/jolt/lmdb.jolt",
         "examples/jolt/parity/ycsb/range-*",
-        "src/datalevin/jolt/remote_wire.jolt"
+        "src/datalevin/jolt/remote_wire.jolt",
+        "benchmarks/ycsb-bench/src/ycsb_bench/workload.clj",
+        "benchmarks/ycsb-bench/src/ycsb_bench/workload.cljc"
       ],
       "accept": "Reproduce actual seed17 remote KV/E scan from original URI client in a live REPL; measure traversal/sorting, frames, payload and returned rows. Use real separate client and server. Preserve binary inclusive/exclusive direction and limit, committed writes, duplicate values and channel isolation. Demonstrate public work proportional to requested page where index permits. Rerun exact full 10,000 record + 20,000 warmup + 100,000 measured case under original 600000ms phase deadline, comparing full reopened ten-field SHA256 and operation schedule to JVM fc56446e29e0384e4ce5e373c29b6c524c263255; root owns full deployment matrix and any competing measurements.",
-      "claim": "08261dcadcb349ac976ca1a30b73c37a"
+      "claim": "08261dcadcb349ac976ca1a30b73c37a",
+      "schedule-control": "One warmup key (line 15157) differed in 120000 independent reconstructed KV/E requests, unchanged page length and measured inputs. Sol owns deterministic generator diagnosis and may change only the proven numerical host-specific branch if it preserves original JVM behavior."
     },
     {
       "id": "JOLT-71",
@@ -1878,6 +1881,23 @@
       ],
       "accept": "Run original mixed-kv-sync-wal-strict-b1000-t1 and mixed-kv-async-wal-strict-b1000-t1 with all one million seed42 mixed requests at Jolt bd49ca67be48f02ead76cfd67bdf131074da5148 and JVM fc56446e29e0384e4ce5e373c29b6c524c263255. Use the shared matrix directory and the matching closed pure images. Keep the original public KV APIs and cardinality verifier, compare reopened samples and retain process time/peak RSS per engine. Record exact cases, operations, paired output, flags and source SHAs. Coordinator owns the pure cells and other mixed Datalog configurations.",
       "claim": "aa15261912a34f559cac975994a228f3"
+    },
+    {
+      "id": "JOLT-72",
+      "role": "sol",
+      "state": "active",
+      "title": "Match deterministic full YCSB operation streams and isolate any concurrent generator differences",
+      "requires": [
+        "JOLT-52"
+      ],
+      "paths": [
+        "benchmarks/ycsb-bench/src/ycsb_bench/workload.clj",
+        "benchmarks/ycsb-bench/src/ycsb_bench/workload.cljc",
+        "examples/jolt/parity/ycsb/schedule-*",
+        "examples/jolt/parity/ycsb/range-schedule.clj"
+      ],
+      "accept": "Directly compare each underlying original JVM fc56446e29e0384e4ce5e373c29b6c524c263255 and native Jolt generated request/input for published seed17 A–F, warmup 20k plus measured 100k, for one/eight workers, including phase/worker assignment, operations, keys, fields and scan lengths. Cover the independently reported seed42 as a separate control. Confirm identical API/workload schedulers for Datalog/KV and embedded/remote or test differences explicitly. Capture canonical per-worker/phase digests of all deterministic operation inputs and first divergence; record schedule-sensitive generated fields separately under identical interleaving and actual concurrent invariants. A numerical correction must use actual exact operands, corroborate platform behavior, and preserve the original JVM output. Cross-check prior 336d40d1 600s KV/E failure and full 655b7e7b transport attempt independently; final-state-only results remain valid at their SHAs.",
+      "claim": "d1159909efca4f219051dfaf1286437e"
     }
   ]
 }
