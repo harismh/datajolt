@@ -1217,7 +1217,8 @@
         "JOLT-52",
         "JOLT-62",
         "JOLT-64",
-        "JOLT-66"
+        "JOLT-66",
+        "JOLT-73"
       ],
       "remote-kv-e": "Native remote KV/E at Jolt 336d40d18ac4eee09e81651c29fad28fb0bfd2c2 reached the one-terminal seed-17 deadline (600,000ms). Four preceding KV A–D one-terminal configurations passed JVM. JOLT-70 tracks diagnosis and full original retry.",
       "strict-mixed": "Original 1M-person strict mixed workload (1M requests): Jolt bd49ca67be48f02ead76cfd67bdf131074da5148 measured 5115.24s; original JVM fc56446e29e0384e4ce5e373c29b6c524c263255 measured 300.82s. Full native and JVM original cardinality checks and 48 original public reopen samples agreed. See parity/write/mixed-million-bd49ca67.tar.gz."
@@ -1609,7 +1610,8 @@
       "active-work": "Root runs the original YCSB and TPC-C remote matrices; Astra runs original IDoc remote full after real native server. Checked-in JOLT-64 transport and JOLT-66 first full-W1 transaction fix are accepted.",
       "children": [
         "JOLT-64",
-        "JOLT-66"
+        "JOLT-66",
+        "JOLT-73"
       ],
       "full-w2-evidence": "Full embedded W2/T4 10,000 transactions passed original accounting. The real remote 8b8cfeba W2/T4 timed out inside :q after 681s. Coordinator reproduced four stale-view full EAV scans and owns indexed historical AVE recovery and the full remote retries.",
       "remote-w1-t1": "Original remote W1/T1, 1000 warmups and 10000 measured at native d5c3a1ff versus JVM fc56446e29e0384e4ce5e373c29b6c524c263255. Matched original invariants, all five classes, each district payment, 4384 NewOrder commits and 49 rollbacks. Measured 1856.61s vs 76.41s on shared host. Raw outputs and client/server resource captures at b5959193. Remaining W2/T4/10k and W1/T4/100k under coordinator.",
@@ -1861,7 +1863,7 @@
     {
       "id": "JOLT-70",
       "role": "sol",
-      "state": "active",
+      "state": "done",
       "title": "Complete original remote YCSB one-terminal KV/E range page within its documented timeout",
       "requires": [
         "JOLT-69"
@@ -1878,8 +1880,23 @@
         "src/datalevin/jolt/kv_codec.cljc"
       ],
       "accept": "Reproduce actual seed17 remote KV/E scan from original URI client in a live REPL; measure traversal/sorting, frames, payload and returned rows. Use real separate client and server. Preserve binary inclusive/exclusive direction and limit, committed writes, duplicate values and channel isolation. Demonstrate public work proportional to requested page where index permits. Rerun exact full 10,000 record + 20,000 warmup + 100,000 measured case under original 600000ms phase deadline, comparing full reopened ten-field SHA256 and operation schedule to JVM fc56446e29e0384e4ce5e373c29b6c524c263255; root owns full deployment matrix and any competing measurements.",
-      "claim": "08261dcadcb349ac976ca1a30b73c37a",
-      "schedule-control": "One warmup key (line 15157) differed in 120000 independent reconstructed KV/E requests, unchanged page length and measured inputs. Sol owns deterministic generator diagnosis and may change only the proven numerical host-specific branch if it preserves original JVM behavior."
+      "schedule-control": "One warmup key (line 15157) differed in 120000 independent reconstructed KV/E requests, unchanged page length and measured inputs. Sol owns deterministic generator diagnosis and may change only the proven numerical host-specific branch if it preserves original JVM behavior.",
+      "evidence": {
+        "paths": [
+          "src/datalevin/jolt/kv.jolt",
+          "src/datalevin/jolt/kv_codec.cljc",
+          "src/datalevin/jolt/remote_wire.jolt",
+          "src/datalevin/jolt/remote_client.jolt",
+          "src/datalevin/server.jolt",
+          "examples/jolt/parity/ycsb/range-KV-E.md",
+          "examples/jolt/parity/ycsb/range-jlp2-full.edn",
+          "examples/jolt/parity/ycsb/range-jlp1-control.edn",
+          "examples/jolt/parity/ycsb/range-wire.clj"
+        ],
+        "check": "Jolt v0.8.33 range-run.clj from frozen 693aff02: original single-worker remote strict KV/E seed17, 10k initial per phase, 20k warmup + 100k measured and 600000ms phase cap; separate range-reopen.clj exact pinned JVM SHA comparison; range-wire.clj live old/new peers; final frozen 7d02df82 framing fixture; JOLT-72 deterministic request capture",
+        "result": "693aff02 measured 414.382494s, original both phases/validation completed before server exit. Independent fresh reopen both stores matched all ten fields and both JVM digests (11072 and 15011 rows). 655b successful measured at 575.920744s and exact reopened digests, with one old warmup request input difference. Original 336d40d1 measured timeout 600000ms. Both timed wrappers had a post-close audit argument bug, corrected and fixture-tested; preserved paired receipts."
+      },
+      "verification": "Astra independently loaded the separate reopened native hashes, complete original JVM fc56446e remote-E-1 realization and archived phase receipt in Jolt. Both 11072 and 15011 complete record digests match, 100000 measured ops in 414.382494 s under the 600 s deadline. Harness exit and fresh-audit boundary documented. Eight-worker original is separately claimed on JOLT-73."
     },
     {
       "id": "JOLT-71",
@@ -1925,6 +1942,28 @@
         "result": "2,880,000 exact requests and 216 worker/phase hashes in each interleaving; original separate seeds 17/42 and A-F 1/8 workers. D/E8 only depend on interleaving; actual receipts checked 20k/100k operation totals and final insert counts. Before native-only eta correction exactly one old seed17 E request diverged. Separate JOLT-70 tracks actual remote phase deadline."
       },
       "verification": "Independently decoded forward and reverse ab960dab receipts: 216 JVM and native worker/phase hashes each, identical per worker and zero mismatched requests in both orders. Verified original fixed-coefficient one-ULP onset and pinned native 81239b60 correction; order sensitivity of D/E eight-worker inputs and prior live outcomes remain separately recorded. Full live transport deadline stays JOLT-70."
+    },
+    {
+      "id": "JOLT-73",
+      "role": "sol",
+      "state": "active",
+      "title": "Execute the published eight-worker remote KV/E YCSB phases on a fresh native server",
+      "requires": [
+        "JOLT-72"
+      ],
+      "paths": [
+        "examples/jolt/parity/ycsb/**",
+        "src/datalevin/jolt/remote*",
+        "src/datalevin/jolt/kv*",
+        "src/datalevin/server.jolt"
+      ],
+      "accept": "Use a frozen Datalevin/Jolt revision containing numeric schedule and compact range pages. Eight workers, 10000 records, seed 17, 20000 warmup and 100000 measured operations, original 600000-ms deadlines. Run the real separate native server and public unmodified workload. Compare original JVM fc56446e29e0384e4ce5e373c29b6c524c263255 phase operation counts, status and checkable concurrency invariants. Fresh reopen and hash all fields of each database; distinguish scheduling-dependent values. Record independent client and server time/peak memory, revision and original JVM receipts. Preserve and diagnose failed attempts; coordinate against parent matrix.",
+      "owner": "sol_access",
+      "sources": [
+        "benchmarks/ycsb-bench",
+        "examples/jolt/parity/ycsb/range-KV-E.md"
+      ],
+      "claim": "c008d1de40d04625a30961c61a1358d0"
     }
   ]
 }
