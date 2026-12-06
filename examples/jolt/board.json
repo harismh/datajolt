@@ -1916,7 +1916,7 @@
     {
       "id": "JOLT-71",
       "role": "luna",
-      "state": "review",
+      "state": "done",
       "title": "Verify both published full mixed KV Write profiles on closed million-person pure stores",
       "requires": [
         "JOLT-52"
@@ -1932,7 +1932,8 @@
         ],
         "check": "python3 examples/jolt/parity/write/matrix.py --case mixed-kv-sync-wal-strict-b1000-t1 --case mixed-kv-async-wal-strict-b1000-t1 --output /private/tmp/dtlv-write-84-bd49ca67 --jolt /private/tmp/dtlv-jolt-dec06-PhW4cA/jolt-v0.8.33-aarch64-macos/jolt --jolt-revision bd49ca67be48f02ead76cfd67bdf131074da5148 --jvm-root /private/tmp/dtlv-dec06-bench-3o9oai1g/upstream --jvm-cp /private/tmp/dtlv-write-84-bd49ca67/write-jvm.cp",
         "result": "Both full 1M mixed requests + 1M writes passed all original checks and 48 reopened samples matched. Sync measured JVM/Jolt 237.96/414.44s; async 13.97/638.61s (Jolt async completion mean 547.99ms vs 11.93ms JVM). Process walls/RSS and limitations recorded in README."
-      }
+      },
+      "verification": "Astra reread paired complete EDN snapshots from disk in a fresh native REPL: pre/post state, mixed metadata, each million accepted writes/requests and reopened samples equal for both full sync and async strict KV profiles. Archived final raw logs and manifests only."
     },
     {
       "id": "JOLT-72",
@@ -2046,7 +2047,8 @@
       "children": [
         "JOLT-77",
         "JOLT-78",
-        "JOLT-80"
+        "JOLT-80",
+        "JOLT-81"
       ]
     },
     {
@@ -2109,7 +2111,7 @@
     {
       "id": "JOLT-80",
       "role": "sol",
-      "state": "active",
+      "state": "done",
       "owner": "sol_access",
       "title": "Test how much prepared socket affinity accounts for in remote KV/C",
       "requires": [
@@ -2122,7 +2124,37 @@
       "sources": [
         "benchmarks/ycsb-bench"
       ],
-      "claim": "a81594bd2a7948a9a4b54eda150b68ca"
+      "evidence": {
+        "paths": [
+          "examples/jolt/parity/performance/ycsb/point-control-report.md",
+          "examples/jolt/parity/performance/ycsb/point-control.clj",
+          "examples/jolt/parity/performance/ycsb/point-control.sh",
+          "examples/jolt/parity/performance/ycsb/point-control-abba.ednl",
+          "examples/jolt/parity/performance/ycsb/point-control-serialization.ednl"
+        ],
+        "check": "Separate native 109f5945 Jolt v0.8.33 server/client; seed17 original KV/C initial values and per-worker key schedule; 1/8-worker uninstrumented 5k prepared/public ABBA, separate 1k actual socket/codec diagnostics and same-handle serialized-public ABBA",
+        "result": "Exact fields every response. At 8 workers, prepared 2855–3921ms / 1 socket and peak 1 vs public 522–582ms / 8 sockets and peak 8. Same public encoding serialized on same handle yields 2885–3171ms and peak 1 despite 8 distinct sockets. Both responses 1048 B, public requests 21 B larger. One-worker arm timings similar. Product source unchanged."
+      },
+      "verification": "Astra reviewed exact ABBA fixtures and the same-API serialized public variant: 8/8 vs 8/1 in flight, fixed keys, 1048 response bytes apiece and every returned value matched on native 109f5945. The final full cross-engine comparison remains separate."
+    },
+    {
+      "id": "JOLT-81",
+      "role": "sol",
+      "owner": "sol_access",
+      "state": "active",
+      "title": "Measure within-stream search posting reuse on the verified article subset",
+      "requires": [
+        "JOLT-80"
+      ],
+      "paths": [
+        "examples/jolt/parity/performance/search/posting-*"
+      ],
+      "accept": "Run an isolated fixed-snapshot control on 3344 articles and the original full 40000 TREC inputs, native 90f28199 vs the durable original JVM ordered oracle. Count total vs distinct posting blocks/decoded triples and bytes on first-pass queries. A replay-only bounded LRU of decoded blocks or a similarly testable primitive representation may be inserted temporarily, with keys, memory limit and correctness explicit; compare uninstrumented public outputs/time defensibly and count evictions. Do not change production or touch the ongoing full Wikipedia run. If large live data or policy prevents the full probe report exactly covered inputs.",
+      "sources": [
+        "examples/jolt/parity/search",
+        "src/datalevin/jolt/search.jolt"
+      ],
+      "claim": "f4569b1c92cb4b42b8788493b94a3cd8"
     }
   ]
 }

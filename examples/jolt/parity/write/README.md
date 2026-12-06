@@ -28,3 +28,16 @@ The default is one million people per database and one million read/write pairs 
 ## Full mixed Datalog run
 
 With one million original people already stored, Jolt `bd49ca67be48f02ead76cfd67bdf131074da5148` and JVM `fc56446e29e0384e4ce5e373c29b6c524c263255` each issued one million random reads paired with one million strict-WAL Datalog writes using the original seed-42 synchronous one-caller driver. Both completed the original four-attribute cardinality verifier, and 48 sampled primary keys and field sets matched after fresh reopen. Native measurement took 5,115.24 s (195.49 requests/s), JVM 300.82 s. Their complete correctness processes took 5,941.30 s / 4,794,859,520 B peak RSS and 319.24 s / 2,151,268,352 B respectively on the shared host. The independent input clones, full phase receipts and audit used the same driver as the pure write. [Original phase reports and reopened samples](mixed-million-bd49ca67.tar.gz)
+
+## Full mixed KV strict-WAL runs
+
+The original seed-42 mixed KV schedule was also run at both published strict-WAL sync modes, from independent clones of each engine's closed pure batch-1,000 seed. Each run performed one million `get-value` reads paired with one million single-put `transact-kv` calls (`:string` keys, `:data` values), one caller, and verified the final store after reopen; all 48 reopened samples matched across engines. Both the synchronous and asynchronous callbacks reported all 1,000,000 successful writes and 1,000,000 requests.
+
+| Mode | Engine and revision | Measured seconds | Requests/s | Completion mean / p95 | Whole process / peak RSS |
+| --- | --- | ---: | ---: | ---: | ---: |
+| sync | JVM `fc56446e` | 237.96 | 4,202.37 | 0.232 / 0.552 ms | 265.17 s / 620,494,848 B |
+| sync | Jolt `bd49ca67` | 414.44 | 2,412.91 | 0.364 / 0.684 ms | 443.48 s / 428,195,840 B |
+| async | JVM `fc56446e` | 13.97 | 71,563.77 | 11.932 / 16.699 ms | 26.81 s / 1,436,729,344 B |
+| async | Jolt `bd49ca67` | 638.61 | 1,565.89 | 547.993 / 1,009.104 ms | 665.76 s / 479,182,848 B |
+
+The asynchronous call latency measures enqueue time, while completion latency includes the eventual callback. The Jolt result therefore shows a large queue/drain cost under this one-caller million-request schedule even though its enqueue calls return quickly; it should not be read as a synchronous per-request latency. The benchmark records the native strict WAL profile and logical environment flags (`:nordahead`, `:nosync`, `:notls`); `:nosync` is an LMDB environment flag, while the Datalevin WAL strict profile explicitly flushes each journal record. The code calls the native flush API, but these runs did not trace kernel `fsync` syscalls. Both engines share the host and the cases were captured sequentially, so process-wide RSS includes runtime and verification work outside the measured phase. [Sync pair receipts](mixed-kv-sync-wal-strict-b1000-t1.tar.gz) · [Async pair receipts](mixed-kv-async-wal-strict-b1000-t1.tar.gz). These archives retain both reports, public state audit, 48-value reopen comparison, process logs, source revisions and exact workload metadata; the live output directory used for the capture was `/private/tmp/dtlv-write-84-bd49ca67`.
