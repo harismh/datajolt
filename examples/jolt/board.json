@@ -955,7 +955,7 @@
     {
       "id": "JOLT-38",
       "role": "astra",
-      "state": "active",
+      "state": "done",
       "title": "Close LDBC-SNB workload parity gaps",
       "requires": [
         "JOLT-33"
@@ -970,13 +970,13 @@
       ],
       "checkpoint": "JOLT-60 admitted all 55085334 constructor Datoms, 55076359 unique EAV after reopen. Running the complete original native 21-case harness and actual optional SF1 147-entry parameter schedule on JOLT-61; exact JVM per-case comparisons retained separately.",
       "owner": "astra_jolt",
-      "active-work": "All 18 SF1 constructors and full reopened storage passed; Astra and Sol execute 21 bundled and the additional external SF1 parameter cases.",
       "children": [
         "JOLT-60",
         "JOLT-61",
         "JOLT-68"
       ],
-      "full-sf1-status": "Complete official 21-query warmup corpus in three frozen archives; exact typed ordered rows and official hashes at JVM fc56446e29e0384e4ce5e373c29b6c524c263255. Native optional schedule executed all 147, 138 matched actual upstream JVM, 9 original heap failures have independent missing-endpoint proofs from all 10237 raw Person rows and actual native public queries at 2543a93c314b6ffd4be798ee81c5cc371e34d8b2. A complete single-source warmup and measurement is running at that same SHA. See ldbc/BUNDLED.md and ldbc/substitutions.md."
+      "full-sf1-status": "Complete official 21-query warmup corpus in three frozen archives; exact typed ordered rows and official hashes at JVM fc56446e29e0384e4ce5e373c29b6c524c263255. Native optional schedule executed all 147, 138 matched actual upstream JVM, 9 original heap failures have independent missing-endpoint proofs from all 10237 raw Person rows and actual native public queries at 2543a93c314b6ffd4be798ee81c5cc371e34d8b2. A complete single-source warmup and measurement is running at that same SHA. See ldbc/BUNDLED.md and ldbc/substitutions.md.",
+      "verification": "Original independent warmup and retained native processes at 2543a93c314b6ffd4be798ee81c5cc371e34d8b2: all 21 unchanged reads each match actual original typed JVM fc56446e29e0384e4ce5e373c29b6c524c263255 rows, published hashes and JVM phase-pair checker, reopened SF1. Optional original schedule matched all 138 available JVM answers; nine JVM OOMs retain native raw graph evidence. See examples/jolt/parity/ldbc/BUNDLED.md."
     },
     {
       "id": "JOLT-39",
@@ -1221,7 +1221,8 @@
         "JOLT-64",
         "JOLT-66",
         "JOLT-73",
-        "JOLT-74"
+        "JOLT-74",
+        "JOLT-79"
       ],
       "remote-kv-e": "Native remote KV/E at Jolt 336d40d18ac4eee09e81651c29fad28fb0bfd2c2 reached the one-terminal seed-17 deadline (600,000ms). Four preceding KV A–D one-terminal configurations passed JVM. JOLT-70 tracks diagnosis and full original retry.",
       "strict-mixed": "Original 1M-person strict mixed workload (1M requests): Jolt bd49ca67be48f02ead76cfd67bdf131074da5148 measured 5115.24s; original JVM fc56446e29e0384e4ce5e373c29b6c524c263255 measured 300.82s. Full native and JVM original cardinality checks and 48 original public reopen samples agreed. See parity/write/mixed-million-bd49ca67.tar.gz."
@@ -1575,7 +1576,7 @@
     {
       "id": "JOLT-61",
       "role": "astra",
-      "state": "active",
+      "state": "done",
       "title": "Execute the 21 original typed LDBC reads including scoped clauses, grouping, pull and query helpers",
       "requires": [],
       "paths": [
@@ -1586,7 +1587,8 @@
       ],
       "accept": "Use authentic definitions, inputs, ordered typed rows and original JVM oracle on the bounded controls and on the reopened SF1 store once JOLT-60 is ready. Preserve nulls, duplicates, positional order, pull structure and recursive rule paths. Distinguish counted empty controls and oracle error cases.",
       "external-coverage": "The canonical 147-entry external schedule SHA fe56d1363065654a593f31cbda5666ee7e2f6d4a136f82e062f1128fc36d5883. Jolt 1a25c3f731a834809bc11ec72ec510c303eaf67f and 2dde293b2d534f2f842856b64c8fa0a837889169 matched all 137 non-IC14 selections against JVM fc56446e29e0384e4ce5e373c29b6c524c263255: 9 nonempty and 93 total returned rows. The one comparable optional IC14 also matched separately (JOLT-68), nine JVM IC14s OOM. Independent full default 21 remains active.",
-      "full-sf1-status": "Complete official 21-query warmup corpus in three frozen archives; exact typed ordered rows and official hashes at JVM fc56446e29e0384e4ce5e373c29b6c524c263255. Native optional schedule executed all 147, 138 matched actual upstream JVM, 9 original heap failures have independent missing-endpoint proofs from all 10237 raw Person rows and actual native public queries at 2543a93c314b6ffd4be798ee81c5cc371e34d8b2. A complete single-source warmup and measurement is running at that same SHA. See ldbc/BUNDLED.md and ldbc/substitutions.md."
+      "full-sf1-status": "Complete official 21-query warmup corpus in three frozen archives; exact typed ordered rows and official hashes at JVM fc56446e29e0384e4ce5e373c29b6c524c263255. Native optional schedule executed all 147, 138 matched actual upstream JVM, 9 original heap failures have independent missing-endpoint proofs from all 10237 raw Person rows and actual native public queries at 2543a93c314b6ffd4be798ee81c5cc371e34d8b2. A complete single-source warmup and measurement is running at that same SHA. See ldbc/BUNDLED.md and ldbc/substitutions.md.",
+      "verification": "Original independent warmup and retained native processes at 2543a93c314b6ffd4be798ee81c5cc371e34d8b2: all 21 unchanged reads each match actual original typed JVM fc56446e29e0384e4ce5e373c29b6c524c263255 rows, published hashes and JVM phase-pair checker, reopened SF1. Optional original schedule matched all 138 available JVM answers; nine JVM OOMs retain native raw graph evidence. See examples/jolt/parity/ldbc/BUNDLED.md."
     },
     {
       "id": "JOLT-62",
@@ -1613,7 +1615,8 @@
         "JOLT-64",
         "JOLT-66",
         "JOLT-73",
-        "JOLT-74"
+        "JOLT-74",
+        "JOLT-79"
       ],
       "full-w2-evidence": "Full embedded W2/T4 10,000 transactions passed original accounting. The real remote 8b8cfeba W2/T4 timed out inside :q after 681s. Coordinator reproduced four stale-view full EAV scans and owns indexed historical AVE recovery and the full remote retries.",
       "remote-w1-t1": "Original remote W1/T1, 1000 warmups and 10000 measured at native d5c3a1ff versus JVM fc56446e29e0384e4ce5e373c29b6c524c263255. Matched original invariants, all five classes, each district payment, 4384 NewOrder commits and 49 rollbacks. Measured 1856.61s vs 76.41s on shared host. Raw outputs and client/server resource captures at b5959193. Remaining W2/T4/10k and W1/T4/100k under coordinator.",
@@ -1913,7 +1916,7 @@
     {
       "id": "JOLT-71",
       "role": "luna",
-      "state": "active",
+      "state": "review",
       "title": "Verify both published full mixed KV Write profiles on closed million-person pure stores",
       "requires": [
         "JOLT-52"
@@ -1923,7 +1926,13 @@
         "examples/jolt/parity/write/README.md"
       ],
       "accept": "Run original mixed-kv-sync-wal-strict-b1000-t1 and mixed-kv-async-wal-strict-b1000-t1 with all one million seed42 mixed requests at Jolt bd49ca67be48f02ead76cfd67bdf131074da5148 and JVM fc56446e29e0384e4ce5e373c29b6c524c263255. Use the shared matrix directory and the matching closed pure images. Keep the original public KV APIs and cardinality verifier, compare reopened samples and retain process time/peak RSS per engine. Record exact cases, operations, paired output, flags and source SHAs. Coordinator owns the pure cells and other mixed Datalog configurations.",
-      "claim": "aa15261912a34f559cac975994a228f3"
+      "evidence": {
+        "paths": [
+          "examples/jolt/parity/write/README.md"
+        ],
+        "check": "python3 examples/jolt/parity/write/matrix.py --case mixed-kv-sync-wal-strict-b1000-t1 --case mixed-kv-async-wal-strict-b1000-t1 --output /private/tmp/dtlv-write-84-bd49ca67 --jolt /private/tmp/dtlv-jolt-dec06-PhW4cA/jolt-v0.8.33-aarch64-macos/jolt --jolt-revision bd49ca67be48f02ead76cfd67bdf131074da5148 --jvm-root /private/tmp/dtlv-dec06-bench-3o9oai1g/upstream --jvm-cp /private/tmp/dtlv-write-84-bd49ca67/write-jvm.cp",
+        "result": "Both full 1M mixed requests + 1M writes passed all original checks and 48 reopened samples matched. Sync measured JVM/Jolt 237.96/414.44s; async 13.97/638.61s (Jolt async completion mean 547.99ms vs 11.93ms JVM). Process walls/RSS and limitations recorded in README."
+      }
     },
     {
       "id": "JOLT-72",
@@ -1958,7 +1967,7 @@
     {
       "id": "JOLT-73",
       "role": "sol",
-      "state": "active",
+      "state": "done",
       "title": "Execute the published eight-worker remote KV/E YCSB phases on a fresh native server",
       "requires": [
         "JOLT-72"
@@ -1975,7 +1984,20 @@
         "benchmarks/ycsb-bench",
         "examples/jolt/parity/ycsb/range-KV-E.md"
       ],
-      "claim": "c008d1de40d04625a30961c61a1358d0"
+      "evidence": {
+        "paths": [
+          "src/datalevin/jolt/remote_client.jolt",
+          "examples/jolt/parity/ycsb/range-KV-E8.md",
+          "examples/jolt/parity/ycsb/range-pool.clj",
+          "examples/jolt/parity/ycsb/range-datalog-probe.clj",
+          "examples/jolt/parity/ycsb/range-e8-comparison.edn",
+          "examples/jolt/parity/ycsb/range-e8-audit.edn",
+          "examples/jolt/parity/ycsb/range-e8-resources.json"
+        ],
+        "check": "Frozen 109f5945 native Jolt v0.8.33 REPL pool fixture plus original Datalog C8 smoke. range-process.py range-eight-run.clj on original seed17 remote KV/E8 strict 10k/20k/100k 600000ms; separate range-eight-audit.clj; fresh pinned JVM fc56446e original range-eight-jvm.clj separate process, range-compare.clj and PID memory sampler",
+        "result": "Native 23.844549s warmup and 120.683680s measured, JVM 2.047569s and 5.373423s, both clean exits and original invariants. Independent native reopen verified every field on 10999/15022 rows against seeded initial values and actual captured insert inputs. JVM independently reopened 11008/15004 rows and hashes; legitimate concurrent request mixes differ. Separate sampled native client/server max RSS 379731968/310214656 B; JVM 892502016/2983985152 B. Prior pool option rejection and initial JVM audit path error preserved."
+      },
+      "verification": "Astra personally re-ran range-compare on the checked-in per-engine results. Native Jolt 109f5945, original JVM fc56446e, distinct original eight-worker schedules and concurrency invariants, original deadlines and distinct processes verified. The separate post-close native audit checked all fields of every observed row."
     },
     {
       "id": "JOLT-74",
@@ -2009,6 +2031,98 @@
       ],
       "accept": "Load the actual native and pinned JVM original benchmark namespaces and run the -main Datalevin function for every declared original mode over the full original 20000-person generator input. Preserve default cache behavior, timers and original published warmup/repeats, record memory and time when measured, and explicitly retain single-evaluation row/state differential from JOLT-40. Independent external systems use their own runtimes.",
       "red": "Jolt de4de103 namespace require failed at datalevin.util:785, Unknown class datalevin.utl.LRUCache. It imports datalevin.query solely to disable a JVM result cache."
+    },
+    {
+      "id": "JOLT-76",
+      "role": "astra",
+      "state": "active",
+      "title": "Explain time and memory gaps between native Jolt and original JVM workloads",
+      "owner": "astra_jolt",
+      "requires": [],
+      "paths": [
+        "examples/jolt/parity/performance/**"
+      ],
+      "accept": "Pin both revisions, original timing boundaries, data and row equality. Quantify actual operator work or observed protocol/storage costs on retained DSB, recursive ORB, remote TPC-C, strict Datalog Write, remote KV/E and Search. Distinguish proven stage costs, product differences and contention from untested causes. Supply falsifiable follow-up controls and runnable probes.",
+      "children": [
+        "JOLT-77",
+        "JOLT-78",
+        "JOLT-80"
+      ]
+    },
+    {
+      "id": "JOLT-77",
+      "role": "sol",
+      "state": "done",
+      "title": "Profile the original bound recursive OpenRuleBench 500K cyclic query",
+      "owner": "sol_access",
+      "requires": [],
+      "paths": [
+        "examples/jolt/parity/performance/**"
+      ],
+      "accept": "After handing off JOLT-73, run a paired native/JVM persistent REPL control on tc:500k-cyclic-bf and at least one disambiguating FF/FB or seeded edge-probe control. Capture actual source input digest, seed/closure counts, timing scope, rule input access, native operator/edge work or CPU samples and JVM plans where available. Attribute intrinsic graph work vs redundant scans only with evidence.",
+      "evidence": {
+        "paths": [
+          "examples/jolt/parity/performance/rules/README.md",
+          "examples/jolt/parity/performance/rules/bound-closure.clj",
+          "examples/jolt/parity/performance/rules/jvm-rule-path.clj",
+          "examples/jolt/parity/performance/rules/frontier-control.clj",
+          "examples/jolt/parity/performance/rules/native-bound.ednl",
+          "examples/jolt/parity/performance/rules/jvm-bound.ednl",
+          "examples/jolt/parity/performance/rules/profile-metadata.edn"
+        ],
+        "check": "Persistent REPLs native b7f66a7b/JVM fc56446e original 500K cyclic BF + FB with real indexed EAV/AVE control, exact input digest and endpoints; JVM result cache off, JFR/switch sweep; Jolt same-adjacency ABBA frontier control",
+        "result": "Warmed BF 13331.205ms native and 69.252ms JVM, all 2000 exact endpoints. Native tracked 500000 base rows in 4280.384ms and lazy reachable in 11629.537ms; both indexed controls exhaust 500000 edges. Eager queue diagnostic 142–149ms vs 8660–9062ms legacy on same prebuilt adjacency and exact result. JVM specialized primitive route corroborated by JFR; no production changes."
+      },
+      "verification": "Astra reviewed complete phase receipts and matched the original 500K input/task digest and cardinalities. Same fixed graph control visits all 500K edges and produces exactly 2000 endpoints; the isolated deduplicating queue cuts traversal to 142–149ms. Measured whole query and kernel are distinguished in the published report."
+    },
+    {
+      "id": "JOLT-78",
+      "role": "luna",
+      "state": "active",
+      "title": "Quantify transaction and transport costs for full Write and remote TPC-C",
+      "owner": "luna_parity",
+      "requires": [],
+      "paths": [
+        "examples/jolt/parity/performance/**"
+      ],
+      "accept": "After full JOLT-71 workers are safely underway or complete, analyze paired original strict Datalog pure and mixed write schedules and remote W1/T1 and W2/T4 TPC-C. Use typed acknowledgements, original transaction/fsync policy, real per-transaction operation counts, wire requests/bytes, targeted tracing on a bounded genuine Jolt/JVM fixture. Preserve full verified source SHAs, scale, process wall and uncertainty, avoid broad optimization.",
+      "claim": "1ab579739e5a41cb821e9696dd6e99c5"
+    },
+    {
+      "id": "JOLT-79",
+      "role": "coordinator",
+      "state": "active",
+      "owner": "/root",
+      "title": "Repair and rerun the separate-server original Datalog/E one-worker phase",
+      "requires": [
+        "JOLT-64"
+      ],
+      "paths": [
+        "src/datalevin/**",
+        "examples/jolt/parity/ycsb/**"
+      ],
+      "accept": "Preserve original failure at 336d40d18ac4eee09e81651c29fad28fb0bfd2c2, 600000-ms measured-phase timeout after successful warmup, 812.33s whole. Observe actual prepared ordered Datalog row transport, compare validated native repairs to original JVM fc56446e29e0384e4ce5e373c29b6c524c263255 on same separate servers using original 10k/20k/100k seed17 and same deadline. Verify final fields after reopen and record source SHAs, wall and memory.",
+      "sources": [
+        "benchmarks/ycsb-bench"
+      ]
+    },
+    {
+      "id": "JOLT-80",
+      "role": "sol",
+      "state": "active",
+      "owner": "sol_access",
+      "title": "Test how much prepared socket affinity accounts for in remote KV/C",
+      "requires": [
+        "JOLT-73"
+      ],
+      "paths": [
+        "examples/jolt/parity/performance/ycsb/**"
+      ],
+      "accept": "Astra owns original KV/C per-socket counts for the unmodified workload on both engines. Compare original prepared KV point reads vs equivalent public get-value in isolated 109f5945 native runs, same data and key order, 1 and 8 concurrent readers, matching exact returned values. Optionally instrument codec and payload byte costs for the same requests. Include uninstrumented ABBA latency and actual active sockets per arm. Scratch/probe only; leave product unchanged. Separate concurrency and representation effects.",
+      "sources": [
+        "benchmarks/ycsb-bench"
+      ],
+      "claim": "a81594bd2a7948a9a4b54eda150b68ca"
     }
   ]
 }
