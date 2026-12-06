@@ -61,11 +61,18 @@
     (d/transact! separate [{:db/id 0 :node/key 0}])
     (check 0 (d/count-datoms @empty nil nil nil))
     (check 1 (d/count-datoms @separate nil nil nil)))
-  (doseq [options [{:wal? true} {:kv-opts {:mapsize 0}} {:kv-opts {:wal? nil}}
-                   {:background-sampling? true} {:something/new true}]]
-    (check true
-           (try (with-open [_ (d/create-conn nil schema options)] false)
-                (catch Exception ex (= "Unsupported database options" (ex-message ex)))))))
+  (with-open [conn (d/create-conn nil schema {:wal? true})]
+    (d/transact! conn [{:db/id 1 :node/key 7}])
+    (check true (:wal? (d/opts conn)))
+    (check #{[1 :node/key 7]} (base @conn)))
+  (doseq [[options expected-error]
+          [[{:kv-opts {:mapsize 0}} "Unsupported database options"]
+           [{:kv-opts {:wal? nil}} "Invalid journal options"]
+           [{:background-sampling? true} "Unsupported database options"]
+           [{:something/new true} "Unsupported database options"]]]
+    (check expected-error
+           (try (with-open [_ (d/create-conn nil schema options)] nil)
+                (catch Exception ex (ex-message ex))))))
 (with-open [conn (d/create-conn nil schema)]
   (let [first-report (d/transact! conn [{:db/id "person" :node/key 1 :node/edge "friend"}
                                       [:db/add "friend" :node/key 2]])

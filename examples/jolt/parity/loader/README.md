@@ -67,10 +67,17 @@ Jolt `b5a417e2675c1a05e005b8d4f806c53135baac96` and JVM `fc56446e29e0384e4ce5e37
 
 The native counter reads indexed long and reference facts from the active transaction and groups matching join keys. It reads sparse columns without allocating space for missing entity IDs. The regression checks cover a retained revision after a write, a hypothetical database, entity zero, cardinality-many projection, and transactional column storage. The full immutable corpus and its overflow checks also passed against the new library. Other benchmark suites shared the host during measurement. Both processes ran with default memory settings. [Run the original verifier](../../../../benchmarks/stats-ceb/README.md) · [Snapshot regression](../../stats/transactional_count.clj)
 
-Jolt accepts local persisted options and anonymous memory, with no background
-sampler or WAL. `analyze` realizes exact AVE counts in the snapshot planner.
-Typed values must be representable in Jolt's storage encoding. Undeclared
-attributes on open schemas support EDN values with snapshot index fallback.
-Datoms returned by index reads use the constructor's default transaction ID.
-The original LDBC CSV path and remaining full-suite loader integrations are
-outside this checkpoint.
+## Original benchmark admission
+
+Jolt supports anonymous and persisted databases, transaction-scoped IDs, typed instants and declared cardinality. The public loader regression covers successful WAL-enabled writes, an invalid WAL option, other invalid database options, batch rollback, retained snapshots and a separate reopen. `analyze` records the snapshot's attribute counts. [Public regression](api.clj) · [Shared WAL recovery checks](../kv/README.md)
+
+The original JVM Datalevin reference for each following comparison is `fc56446e29e0384e4ce5e373c29b6c524c263255`. Each receipt names the native Datalevin revision used for its load and reads.
+
+| Original native admission | Verified boundary |
+|---|---|
+| [LDBC SF1](../ldbc/SPARSE-LOADER.md) | 18 typed streams, 55,085,334 input Datoms, 55,076,359 unique EAVs on reopen, sampled entity equality and retained-view mutation. |
+| [DataScript](../datascript/README.md) | Five original creation/write modes on the same 20,000-person input, including all 100,000 triples in each populated snapshot. |
+| [Math](../rules/math-original/README.md) | All 1,837,904 JSON-derived Datoms in each original query store and seven complete reference relations. |
+| [OpenRuleBench](../rules/original/FULL.md) | All 42 original in-memory inputs loaded and independently verified twice per runtime. |
+| [Transactional IMDb JOB](../transactional-job/README.md) | Public ingestion from 21 original tables and 277,878,454 facts, with all 113 queries verified after separate-process reopens. |
+| [DSB SF1](../dsb/RAW.md) and [JCC-H SF1](../jcch/RAW.md) | Raw native source loading, independent persisted column fingerprints and original query results. |

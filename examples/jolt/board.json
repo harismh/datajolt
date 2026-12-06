@@ -1218,7 +1218,8 @@
         "JOLT-62",
         "JOLT-64",
         "JOLT-66",
-        "JOLT-73"
+        "JOLT-73",
+        "JOLT-74"
       ],
       "remote-kv-e": "Native remote KV/E at Jolt 336d40d18ac4eee09e81651c29fad28fb0bfd2c2 reached the one-terminal seed-17 deadline (600,000ms). Four preceding KV A–D one-terminal configurations passed JVM. JOLT-70 tracks diagnosis and full original retry.",
       "strict-mixed": "Original 1M-person strict mixed workload (1M requests): Jolt bd49ca67be48f02ead76cfd67bdf131074da5148 measured 5115.24s; original JVM fc56446e29e0384e4ce5e373c29b6c524c263255 measured 300.82s. Full native and JVM original cardinality checks and 48 original public reopen samples agreed. See parity/write/mixed-million-bd49ca67.tar.gz."
@@ -1226,7 +1227,7 @@
     {
       "id": "JOLT-47",
       "role": "astra",
-      "state": "active",
+      "state": "done",
       "title": "Run canonical transactional loader/API and close/reopen workloads",
       "requires": [
         "JOLT-33",
@@ -1248,13 +1249,10 @@
         "benchmarks/math-bench",
         "benchmarks/openrulebench"
       ],
-      "claim": "Astra assumed full gates after Sol delivered canonical primitives",
-      "verification-pending": "Full canonical STATS transactional ingestion at Jolt 12c7e8aa21d20959a61c46bdf5a38e3658bc5e4d and upstream source/JVM fc56446e29e0384e4ce5e373c29b6c524c263255: 1,029,842 rows and 4,945,922 facts after close/reopen. See parity/loader/stats-full-observed.edn. Remaining large loaders, bounded ingestion, full JOB and transactional count execution are separate gates.",
       "transactional-owner": "coordinator /root, full 146 transactional counts at the correct exposed revision, independent stale/updated read checks.",
       "stats-complete": "Original full transactional CLI, Jolt b5a417e2675c1a05e005b8d4f806c53135baac96 vs JVM fc56446e29e0384e4ce5e373c29b6c524c263255 matched all 146 on fresh loads and separate-process reopens (0c989715). Continue canonical DSB/JCC-H on JOLT-63.",
       "full-components": "Complete canonical JOB, STATS, 18-table LDBC, raw JSON Math (ef6f4189), DataScript writes, and both generated analytical table streams (bedf2c55). Original native OpenRuleBench loading/driver and the analytical raw preparation remain on JOLT-42 and JOLT-65.",
       "owner": "astra_jolt",
-      "active-work": "Full STATS JOB LDBC Math and analytical source-loader milestones linked; remaining actual data and CLI gates tracked separately.",
       "children": [
         "JOLT-60",
         "JOLT-63",
@@ -1263,7 +1261,8 @@
       ],
       "raw-jcch": "Jolt bb8e7cc580ae8b82313cf9a345ae232be3c94942 completed the raw-native SF1 load and reopened original CLI; 44/44 original normal/skew relations matched JVM fc56446e29e0384e4ce5e373c29b6c524c263255 and independent SQLite. examples/jolt/parity/jcch/raw-cli-bb8e7cc5-fc56446e.tar.gz SHA256 abf677177f4d40b9ad0a06402877e34c7fcb993b15c795098da3cb94a59db2f6. DSB raw/SQL path remains JOLT-67.",
       "raw-dsb": "Original native SF1 DSB loader at 7d92b2e7d79f70d8482a8054d7cde1cf066cc54d finished all 24 raw files (20130640 source rows, 139693211 reopened facts); all 6528 column keys/1185245036 bytes equal the independent JVM-fed native store. Native b37e1516 compiler produces all 480 original JVM query forms. Full raw-source pipeline and original JVM actual return rows run separately; see dsb/RAW.md.",
-      "dsb-three-way": "Original raw Jolt 7d92b2e7 loader / b37e15163b6198e45a2ecd7a98ad614e50351477 queries and original raw JVM fc56446e29e0384e4ce5e373c29b6c524c263255 independently passed all 480; all actual returned rows agreed with published SQL (244 non-null minima). examples/jolt/parity/dsb/raw-three-way.edn.gz and raw-original-answers.tar.gz. Default timed bench passes run separately."
+      "dsb-three-way": "Original raw Jolt 7d92b2e7 loader / b37e15163b6198e45a2ecd7a98ad614e50351477 queries and original raw JVM fc56446e29e0384e4ce5e373c29b6c524c263255 independently passed all 480; all actual returned rows agreed with published SQL (244 non-null minima). examples/jolt/parity/dsb/raw-three-way.edn.gz and raw-original-answers.tar.gz. Default timed bench passes run separately.",
+      "verification": "The original STATS, LDBC, DataScript, Math and OpenRuleBench admission APIs and public validations passed at full input or all documented variants. The native loader fixture passes entity zero, retained revisions, failed batch rollback, retractEntity, map growth in separate bulk tests, anonymous/persisted modes and WAL option handling. Additional analytical raw admission and JOB receipts linked in examples/jolt/parity/loader/README.md. Individual suite documents contain exact engine SHAs and scope."
     },
     {
       "id": "JOLT-48",
@@ -1611,7 +1610,8 @@
       "children": [
         "JOLT-64",
         "JOLT-66",
-        "JOLT-73"
+        "JOLT-73",
+        "JOLT-74"
       ],
       "full-w2-evidence": "Full embedded W2/T4 10,000 transactions passed original accounting. The real remote 8b8cfeba W2/T4 timed out inside :q after 681s. Coordinator reproduced four stale-view full EAV scans and owns indexed historical AVE recovery and the full remote retries.",
       "remote-w1-t1": "Original remote W1/T1, 1000 warmups and 10000 measured at native d5c3a1ff versus JVM fc56446e29e0384e4ce5e373c29b6c524c263255. Matched original invariants, all five classes, each district payment, 4384 NewOrder commits and 49 rollbacks. Measured 1856.61s vs 76.41s on shared host. Raw outputs and client/server resource captures at b5959193. Remaining W2/T4/10k and W1/T4/100k under coordinator.",
@@ -1964,6 +1964,23 @@
         "examples/jolt/parity/ycsb/range-KV-E.md"
       ],
       "claim": "c008d1de40d04625a30961c61a1358d0"
+    },
+    {
+      "id": "JOLT-74",
+      "role": "coordinator",
+      "state": "active",
+      "title": "Run eleven remaining original eight-worker separate-server YCSB configurations",
+      "requires": [
+        "JOLT-73"
+      ],
+      "owner": "/root",
+      "paths": [
+        "examples/jolt/parity/ycsb/**"
+      ],
+      "accept": "Use one native product revision including Sol’s verified public pool implementation and seed-17 scheduler. Compare original KV A/B/C/D/F and Datalog A–F to all eleven separate JVM fc56446e29e0384e4ce5e373c29b6c524c263255 receipts. Cover 20000 warmup, 100000 measured, 10000 records and original 600000-ms deadlines, genuine separate servers, original configured client topology plus reopen/durability audits and time/RSS. Exclude KV/E owned independently under JOLT-73. Start measurements after the pool implementation is frozen.",
+      "sources": [
+        "benchmarks/ycsb-bench"
+      ]
     }
   ]
 }
