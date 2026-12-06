@@ -1,6 +1,25 @@
 # LDBC SNB Interactive read parity
 
-The bounded replay exercised all 21 original bundled query forms in public Jolt
+## Full SF1 constructors and JVM query reference
+
+All 18 original CSV constructors emitted exactly **55,085,334 typed Datoms** on Jolt `95f3aef137e1517a1ec5d5bb84c68cbcb8a8e7ca` and JVM `fc56446e29e0384e4ce5e373c29b6c524c263255`. Both produced the same 1,101,094,093 bytes, SHA-256 `3521510a1e6e1fcf246117fbabfcb79be0b66195bf5498f6dfab7e5b90c9be8c`. An earlier independent extraction produced the same bytes. The stream includes repeated input facts. The reference database contains 55,076,359 distinct facts.
+
+The source was the Graph Data Council's SF1 Parquet archive converted to the original loader's merged pipe-CSV layout. The archive was 158,791,738 bytes with SHA-256 `77664b2a221fb10aa60da9db99b1f8dd1064a5c89ec447c109ec352585bebfa9`. Jolt used the original date parsers with the Jolt time provider at `e8940a9dd19391fedc85149f74f91d6850940ada`. The comparison encodes instants as signed epoch milliseconds, strings as length-prefixed UTF-8 and IDs as signed 64-bit integers. [SF1 archive](https://datasets.ldbcouncil.org/bi-pre-audit/bi-sf1-raw.tar.zst) · [Original loader](../../../../benchmarks/LDBC-SNB-bench/src/ldbc_snb_bench/loader.clj)
+
+| Constructor run | Elapsed seconds | Peak resident bytes |
+| --- | ---: | ---: |
+| Jolt `95f3aef1`, v0.8.33 | 293.81 | 267419648 |
+| JVM `fc56446e` | 32.81 | 1137491968 |
+
+These timings include startup, parsing and writing the whole typed stream. Other benchmark suites were running. For input diagnosis, a separate run of the first 256 Datoms from each table matched all 95,340 bytes, SHA-256 `e7f251925450817d076c7983e7b8588e6962eae517a75932f0c3363101217dc0`.
+
+To repeat, set `dataset` to the SF1 directory containing `graphs/csv/raw/composite-merged-fk`. From this directory, run `jolt constructors.clj "$dataset" "$out/jolt.bin" all`. From the upstream checkout's `benchmarks/LDBC-SNB-bench` directory, run `clojure -M "$replay/constructors.clj" "$dataset" "$out/jvm.bin" all` with `replay` set to the absolute path of this directory. Compare the binaries using `cmp`. Passing `256` in place of `all` selects the per-table diagnostic.
+
+Separately, JVM `fc56446e` reopened the full SF1 database and reproduced all 21 bundled query result digests with the result cache disabled. Its 118,797-byte canonical result file matched the archived output, SHA-256 `85429769a7834913166014a417bd0dd920dbfc750d9b3f77ac5e6cd3c0af915b`. JOLT-38 tracks full native database admission and query execution. [Full original JVM rows](sf1-recorded-jvm-rows.edn)
+
+## Initial fixture investigation
+
+The initial bounded replay exercised all 21 original bundled query forms in public Jolt
 v0.8.33 and the pinned JVM Datalevin checkout
 `fc56446e29e0384e4ce5e373c29b6c524c263255`. It extracted 684 facts from 50
 entities in the existing validated official SF1 Datagen database using bounded
