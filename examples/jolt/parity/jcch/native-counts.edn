@@ -1,0 +1,1 @@
+{"customer" {:rows 150000, :facts 1200000}, "lineitem" {:rows 6000000, :facts 84000000}, "nation" {:rows 25, :facts 50}, "orders" {:rows 1500000, :facts 12000000}, "part" {:rows 200000, :facts 1400000}, "partsupp" {:rows 800000, :facts 3200000}, "region" {:rows 5, :facts 5}, "supplier" {:rows 10000, :facts 70000}}

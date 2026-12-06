@@ -18,13 +18,23 @@ int main() {
   seen.clear();
   bits.visit(UINT32_MAX - 1, UINT64_MAX, [&](auto x) { seen.push_back(x); });
   assert((seen == std::vector<uint32_t>{UINT32_MAX}));
-  bool rejected = false;
-  try {
-    bits.add(uint64_t(UINT32_MAX) + 1);
-  } catch (const std::runtime_error &) {
-    rejected = true;
-  }
-  assert(rejected);
+  const uint64_t wide = uint64_t(UINT32_MAX) + 1;
+  bits.add(wide);
+  bits.add(UINT64_MAX);
+  assert(!bits.narrow() && bits.has(wide) && bits.has(UINT64_MAX));
+  std::vector<uint64_t> full;
+  bits.visit(UINT32_MAX, UINT64_MAX, [&](auto x) { full.push_back(x); });
+  assert((full == std::vector<uint64_t>{UINT32_MAX, wide, UINT64_MAX}));
+  bulk::Bits small;
+  small.add(7);
+  small.add(wide);
+  small.add(8);
+  small.add(wide + 1);
+  small.add(wide + 2);
+  assert(small.count == 5 && small.has(7) && small.has(wide + 2));
+  full.clear();
+  small.visit(wide, wide + 2, [&](auto x) { full.push_back(x); });
+  assert((full == std::vector<uint64_t>{wide, wide + 1, wide + 2}));
 
   for (uint64_t span :
        {uint64_t(100), uint64_t(UINT32_MAX), uint64_t(UINT32_MAX) + 1}) {
