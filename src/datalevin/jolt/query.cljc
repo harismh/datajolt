@@ -644,7 +644,12 @@
                               (join-results probe estimate accumulate out row patterns expressions))
                             initial rows)))
           result (case kind
-                   :grouped ((:finish columns) (collect (:collect columns) #{}))
+                   :grouped
+                   (let [unwindowed-order? (and (:qorder parsed)
+                                                (or (nil? (:qlimit parsed)) (= -1 (:qlimit parsed)))
+                                                (or (nil? (:qoffset parsed)) (= 0 (:qoffset parsed))))
+                         finish (or (when unwindowed-order? (:finish-ordered columns)) (:finish columns))]
+                     (finish (collect (:collect columns) #{})))
                    :minimum (if-let [minima (collect (partial accumulate-minima columns) nil)]
                      (list minima)
                      ())

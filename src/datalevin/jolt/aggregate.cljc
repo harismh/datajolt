@@ -1,6 +1,7 @@
 (ns datalevin.jolt.aggregate
   "Group distinct find/with tuples before evaluating aggregate columns."
-  (:require [datalevin.parser :as p]))
+  (:require [datalevin.parser :as p]
+            [datalevin.jolt.query.jvm-group-order :as jvm-order]))
 
 (defn- extremum [prefer? values]
   (reduce (fn [best x] (if (prefer? (compare x best) 0) x best)) (first values) (next values)))
@@ -35,12 +36,21 @@
         indexes (zipmap basis (range (count basis)))
         slots (mapv (fn [[v f]] [(indexes v) f]) columns)
         group-indices (mapv first (remove second slots))
-        aggregate? (some second slots)]
-    {:collect (fn [seen row] (conj seen (mapv row basis)))
-     :finish (fn [seen]
-               (if aggregate?
-                 (mapv (fn [[_ tuples]]
-                         (mapv (fn [[i f]]
-                                 (if f (f (map #(nth % i) tuples)) (nth (first tuples) i))) slots))
-                       (group-by (fn [tuple] (mapv tuple group-indices)) seen))
-                 (mapv (fn [tuple] (mapv (fn [[i _]] (nth tuple i)) slots)) seen)))}))
+        aggregate? (some second slots)
+        key-of (fn [tuple] (mapv tuple group-indices))
+        finish (fn [seen ordered-groups?]
+                 (if aggregate?
+                   (let [groups (group-by key-of seen)
+                         entries (if ordered-groups? (jvm-order/entries groups (map key-of seen)) groups)]
+                     (mapv (fn [[_ tuples]]
+                             (mapv (fn [[i f]]
+                                     (if f (f (map #(nth % i) tuples)) (nth (first tuples) i))) slots))
+                           entries))
+                   (mapv (fn [tuple] (mapv (fn [[i _]] (nth tuple i)) slots)) seen)))]
+    (cond-> {:collect (fn [seen row] (conj seen (mapv row basis)))
+             :finish #(finish % false)}
+      ;; The pinned JVM uses the ordinary grouped relation path for this
+      ;; aggregate. Fused group operators can use other iteration orders.
+      (and (<= 2 (count group-indices))
+           (some #(= 'count-distinct (get-in % [:fn :symbol])) find-elements))
+      (assoc :finish-ordered #(finish % true)))))
