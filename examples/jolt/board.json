@@ -599,6 +599,110 @@
         "check": "Run the native EDN validation and table join with the separate public engine captures and frozen independent oracle. Replay fixture.py with a pinned original JVM checkout and Jolt v0.8.33; it creates three fresh stores and compares actual reopened rows over four public read paths. See examples/jolt/full/compare/README.md.",
         "result": "All 678 full-dataset observations from the two 3-pass series matched the independent oracle for every original query. Two retained means summed to 10.0118995s for immutable Jolt and 33.042718538s for upstream JVM, with Jolt faster for 93 and JVM faster for 20 queries. On the independent 165-datom fixture all four paths agreed for every query (26 nonempty, 87 empty). Two fresh fixture runs produced byte-identical rows. A read-only header check found no compatible full transactional Jolt DB among the benchmark DLMDB stores."
       }
+    },
+    {
+      "id": "JOLT-25",
+      "role": "sol",
+      "state": "done",
+      "title": "Cost selective exact cast/person and movie reference access",
+      "requires": [
+        "JOLT-24"
+      ],
+      "paths": [
+        "examples/jolt/full/ref_access.hpp",
+        "examples/jolt/full/exact*",
+        "examples/jolt/full/test*"
+      ],
+      "accept": "Use an actual Jolt REPL red/green count probe, build portable C++17 selective exact reference access with scan fallback, bounded storage/builds, range/hole/collision correctness. Instrument 17c/31c/26c/17e; coordinate timed host with Astra. Sol owns reference implementation and isolated public harness, avoiding query.cpp edits without explicit coordination.",
+      "evidence": {
+        "paths": [
+          "examples/jolt/full/ref_access.hpp",
+          "examples/jolt/full/exact-README.md",
+          "examples/jolt/full/exact-probe.cpp",
+          "examples/jolt/full/exact-probe.clj",
+          "examples/jolt/full/exact-probe.py"
+        ],
+        "check": "From branch root python3 examples/jolt/full/exact-probe.py --jolt /private/tmp/dtlv-jolt-dec06-PhW4cA/jolt-v0.8.33-aarch64-macos/jolt --baseline 77f44963833b3a1c8754dc23a274f268d6287c32; c++ -std=c++17 -O2 -Wall -Wextra -Werror -fsyntax-only examples/jolt/full/query.cpp. Instrumented public Jolt REPL selected-query scratch replay at /private/tmp/dtlv-jolt-exact-ab-aqAzgb.",
+        "result": "Baseline red/green actual REPL: 1048576 baseline rows vs six exact candidate rows with identical six matched facts; range four, clipped two, empty zero, retained ordered IDs, duplicate/hash collision/hole guard and budget/dense/narrow scan fallbacks passed. Exact subcap 32 MiB, shares 256 MiB directory budget; limits on retained bytes, per-build posting count and mapped build-row total. All four selected original public queries matched oracle on each phase. Observed exact emission q17c 12500, q31c 24930, q26c 52355, q17e bypassed exact. Three cold mapped scans of 36244344 rows, zero retained rebuilds, 1265520 charged private bytes. Old integrated vs planner-plus-exact retained medians q17c 199.113/78.562, q31c 199.851/44.698, q26c 310.091/32.774, q17e 255.584/308.723 ms. The intermediate library contained exact symbols and cannot establish incremental gains. Coordinator owns clean ablation and full-suite gate."
+      },
+      "verification": "Astra independently rebuilt and ran exact-probe.py against 77f44963 and the integrated mixed-width headers: 1048576-to-6 emitted candidates, same six matches, empty/clipped ranges, dense and budget fallbacks passed. Frozen-old-header ablation on V1 verified all selected rows: 17c/26c/20c/31c ~172/177/159/228ms without exact versus ~79/34/26/46ms with exact on the early integration."
+    },
+    {
+      "id": "JOLT-26",
+      "role": "luna",
+      "state": "active",
+      "title": "Store checked per-column reference/string widths in a versioned immutable format",
+      "requires": [
+        "JOLT-24"
+      ],
+      "paths": [
+        "examples/jolt/full/columns.hpp",
+        "examples/jolt/full/import.cpp",
+        "examples/jolt/full/layout*",
+        "examples/jolt/full/test_layout*"
+      ],
+      "accept": "Preserve original LE64 V1 reads; V2 new imports choose checked u32/u64 independently per reference/string-offset column. Test signed longs, missingness, corrupt metadata, >4GiB/uint32 boundaries via isolated real REPL test including a forced wide fixture, and create new full V2 snapshot from canonical original stream; report all paths and import footprint. Own only column and importer files; coordinate query.cpp Store reader changes with Astra.",
+      "claim": "0566d7f73aea460eba6a2e6898d159cc"
+    },
+    {
+      "id": "JOLT-27",
+      "role": "astra",
+      "state": "active",
+      "title": "Defer character-name filters and unfiltered projection leaves when a join can reduce their rows",
+      "requires": [
+        "JOLT-24"
+      ],
+      "paths": [
+        "examples/jolt/full/query.cpp",
+        "examples/jolt/full/test*",
+        "examples/jolt/full/compare/*"
+      ],
+      "accept": "Drive real language-level public queries, compare actual candidate work and public answers on cold and retained original forms. Keep selective prefixes and alternate plans."
+    },
+    {
+      "id": "JOLT-28",
+      "role": "astra",
+      "state": "active",
+      "title": "Bound sparse join-domain storage and compact safe candidate offsets",
+      "requires": [
+        "JOLT-24"
+      ],
+      "paths": [
+        "examples/jolt/full/query.cpp",
+        "examples/jolt/full/join_domain*",
+        "examples/jolt/full/candidate*",
+        "examples/jolt/full/test*",
+        "examples/jolt/full/compare/*"
+      ],
+      "accept": "Test high IDs, 32-bit boundaries and safe fallback. Measure query and heap/working-set tradeoffs independently; revert regressions without compensating wins."
+    },
+    {
+      "id": "JOLT-29",
+      "role": "astra",
+      "state": "active",
+      "title": "Validate all original full IMDb rows and native macOS timing on the integrated immutable executor",
+      "requires": [
+        "JOLT-24"
+      ],
+      "paths": [
+        "examples/jolt/full/compare/*",
+        "examples/jolt/full/results/*",
+        "examples/jolt/full/README.md"
+      ],
+      "accept": "Verify the original public full corpus 339 times on macOS, compare baseline/candidate timings and memory, supply source and input paths for the separate constrained comparison."
+    },
+    {
+      "id": "JOLT-30",
+      "role": "coordinator",
+      "state": "active",
+      "title": "Measure constrained full IMDb on original immutable Jolt, candidate immutable Jolt and original JVM",
+      "requires": [
+        "JOLT-24"
+      ],
+      "paths": [
+        "examples/jolt/full/limits/*"
+      ],
+      "accept": "Coordinator owns Linux 2 GiB/4 GiB matrix, source/binary/input provenance, exact original query results, resource measurements and operating conditions, recording any actual limit or unavailable engine."
     }
   ]
 }

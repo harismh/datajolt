@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <cstring>
 #include <fcntl.h>
 #include <filesystem>
 #include <fstream>
@@ -11,6 +12,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <vector>
+#include "layout.hpp"
 
 namespace bulk {
 namespace fs = std::filesystem;
@@ -56,16 +58,25 @@ struct Mapping {
 struct Column {
   std::string name;
   char type;
+  uint8_t value_bytes;
   uint64_t lo, hi, count;
   Mapping values, present;
   Column(const fs::path &dir, int a, std::string n, char t, uint64_t l,
          uint64_t h, uint64_t c)
-      : name(std::move(n)), type(t), lo(l), hi(h), count(c),
+      : Column(dir, a, std::move(n), t, 8, l, h, c) {}
+  Column(const fs::path &dir, int a, std::string n, char t, uint8_t bytes,
+         uint64_t l, uint64_t h, uint64_t c)
+      : name(std::move(n)), type(t), value_bytes(bytes), lo(l), hi(h), count(c),
         values(dir / (std::to_string(a) + ".v")),
         present(dir / (std::to_string(a) + ".b")) {
-    auto width = count ? hi - lo + 1 : 0;
-    require(hi >= lo && width <= SIZE_MAX / 8 && values.size == 8 * width &&
-                present.size == (width + 7) / 8,
+    require(valid_value_width(type, value_bytes), "Invalid value width in " + name);
+    require(hi >= lo && (!count || hi - lo < UINT64_MAX),
+            "Invalid entity domain in " + name);
+    const uint64_t domain = count ? hi - lo + 1 : 0;
+    const uint64_t bitmap_size = domain / 8 + (domain % 8 != 0);
+    require(domain <= SIZE_MAX / value_bytes && bitmap_size <= SIZE_MAX &&
+                values.size == size_t(domain) * value_bytes &&
+                present.size == size_t(bitmap_size),
             "Invalid bulk column " + name);
   }
   bool has(uint64_t e) const {
@@ -76,7 +87,15 @@ struct Column {
             (1u << (i & 7))) != 0;
   }
   uint64_t raw(uint64_t e) const {
-    return reinterpret_cast<const uint64_t *>(values.data)[e - lo];
+    const char *p = values.data + size_t(e - lo) * value_bytes;
+    if (value_bytes == 4) {
+      uint32_t value;
+      std::memcpy(&value, p, sizeof(value));
+      return value;
+    }
+    uint64_t value;
+    std::memcpy(&value, p, sizeof(value));
+    return value;
   }
 };
 inline uint32_t be32(const char *p) {

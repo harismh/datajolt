@@ -142,3 +142,15 @@
           (verify! [attr values] answer
                    (d/q {:find '[(min ?e) (min ?score)] :where where} db))))))
   (println "REFERENCE-CHECK-PASSED"))
+
+(defn check-spill! [path usable?]
+  (with-open [db (bulk/open-db path)]
+    (if usable?
+      (doseq [[label query expected] cases]
+        (verify! [label :spill] expected (d/q query db)))
+      (do
+        (rejects! :spill-directory "Create candidate spill"
+                  #(d/q '[:find (min ?n) :where [?e :a/n ?n]] db))
+        (verify! :still-usable-after-spill-error '()
+                 (d/q '[:find (min ?v) :where [?e :part/empty ?v]] db)))))
+  (println "SPILL-CHECK-PASSED" usable?))

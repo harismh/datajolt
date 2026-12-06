@@ -143,6 +143,10 @@ def run(args):
         importer = root / "import"
         library = root / ("libdtlv_columns.dylib" if sys.platform == "darwin" else "libdtlv_columns.so")
         compiler = shlex.split(args.cxx)
+        domain_test = root / "test_domain"
+        subprocess.run([*compiler, "-std=c++17", "-O2", FULL / "test_domain.cpp", "-o", domain_test],
+                       check=True, timeout=90)
+        subprocess.run([domain_test], check=True, timeout=20)
         subprocess.run([*compiler, "-std=c++17", "-O2", "-o", importer, FULL / "import.cpp"],
                        check=True, timeout=90)
         dynamic = ["-dynamiclib"] if sys.platform == "darwin" else ["-shared", "-fPIC"]
@@ -159,7 +163,7 @@ def run(args):
         subprocess.run([importer, good_source, schema, store], check=True, timeout=20)
         manifest = store / "catalog.tsv"
         published = manifest.read_bytes()
-        check(published.splitlines()[0] == f"DTLV-JOLT-BULK-LE64-V1\t{len(rows)}".encode(),
+        check(published.splitlines()[0] == f"DTLV-JOLT-BULK-MIXED-LE-V2\t{len(rows)}".encode(),
               "Published catalog reported an unexpected fact count")
 
         bad = root / "bad.bin"
@@ -196,7 +200,7 @@ def run(args):
         shutil.copytree(store, invalid_range)
         lines = published.splitlines(keepends=True)
         first_column = lines[1].split(b"\t")
-        first_column[2] = b"0"
+        first_column[3] = b"0"
         lines[1] = b"\t".join(first_column)
         (invalid_range / "catalog.tsv").write_bytes(b"".join(lines))
         reference = root / "reference.edn"
@@ -215,6 +219,20 @@ def run(args):
         check(result.returncode == 0 and "BULK-CHECK-PASSED" in result.stdout,
               "Bulk checks did not finish successfully in the Jolt REPL")
         check("REFERENCE-CHECK-PASSED" in result.stdout, "Wide reference checks did not finish")
+        spill_dir = root / "spills"
+        for usable in (False, True):
+            if usable:
+                spill_dir.mkdir()
+            flag = "true" if usable else "false"
+            probe = f'(load-file "full/test_bulk.clj")\n(bulk-test/check-spill! {json.dumps(str(store))} {flag})\n'
+            spill_env = {**env, "DATALEVIN_JOLT_CANDIDATE_BYTES": "1",
+                         "DATALEVIN_JOLT_SPILL_DIR": str(spill_dir)}
+            run = subprocess.run([args.jolt, "repl"], input=probe, cwd=EXAMPLE, env=spill_env,
+                                 capture_output=True, text=True, timeout=30)
+            check(run.returncode == 0 and f"SPILL-CHECK-PASSED {flag}" in run.stdout,
+                  f"Forced spill probe failed: {run.stdout} {run.stderr}")
+        check(not list(spill_dir.iterdir()), "Scratch files remained after the spill probe")
+        print("Bounded spill, scratch failure and handle recovery checks passed")
         print("Bulk import atomicity and invalid-input checks passed")
 
 

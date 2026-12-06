@@ -1,6 +1,8 @@
 // Read-only bulk operators for Jolt's parsed Datalog plan. The engine computes
 // candidate domains, intersects shared variables, and verifies cyclic
 // witnesses.
+#include "candidate_rows.hpp"
+#include "join_domain.hpp"
 #include "ref_access.hpp"
 #include <algorithm>
 #include <cstring>
@@ -13,27 +15,43 @@
 using namespace bulk;
 namespace {
 struct Store {
+  const size_t candidate_bytes = candidate_budget();
   RefAccess references;
   Mapping strings;
   std::map<std::string, std::unique_ptr<Column>> columns;
   explicit Store(const fs::path &dir) : strings(dir / "strings.bin") {
     std::ifstream f(dir / "catalog.tsv");
-    std::string version, name;
+    std::string line, version, trailing;
     uint64_t facts = 0, total = 0;
-    require(bool(f >> version >> facts) && version == "DTLV-JOLT-BULK-LE64-V1",
+    require(bool(std::getline(f, line)), "Invalid bulk catalog");
+    std::istringstream header(line);
+    require(bool(header >> version >> facts) && !(header >> trailing),
             "Invalid bulk catalog");
-    char type;
-    uint64_t lo, hi, n;
+    const bool mixed = version == v2_magic;
+    require(mixed || version == v1_magic, "Invalid bulk catalog");
     int a = 0;
-    while (f >> name) {
-      require(bool(f >> type >> lo >> hi >> n), "Truncated attribute catalog");
+    while (std::getline(f, line)) {
+      std::istringstream fields(line);
+      std::string name;
+      char type = 0;
+      unsigned width = 8;
+      uint64_t lo = 0, hi = 0, n = 0;
+      require(bool(fields >> name >> type) &&
+                  (!mixed || bool(fields >> width)) &&
+                  bool(fields >> lo >> hi >> n) && !(fields >> trailing),
+              "Truncated attribute catalog");
+      require(width <= UINT8_MAX &&
+                  valid_value_width(type, static_cast<uint8_t>(width)),
+              "Invalid column width");
       require(hi <= INT64_MAX && lo <= hi &&
                   (n ? lo > 0 && n <= hi - lo + 1 : lo == 0 && hi == 0),
               "Invalid attribute range");
       require(!columns.count(name) &&
                   std::string("slr").find(type) != std::string::npos,
               "Invalid attribute");
-      columns[name] = std::make_unique<Column>(dir, a++, name, type, lo, hi, n);
+      require(n <= facts - total, "Incomplete bulk catalog");
+      columns[name] =
+          std::make_unique<Column>(dir, a++, name, type, width, lo, hi, n);
       total += n;
     }
     require(f.eof() && total == facts && !columns.empty(),
@@ -273,8 +291,9 @@ struct Group {
   std::vector<std::pair<Field, Field>> repeated;
   std::vector<Expr> filters;
   std::vector<Test> compiled;
-  std::vector<uint64_t> candidates;
+  CandidateRows candidates;
   std::map<std::string, Field> joins;
+  bool defer_unbound = false;
   uint64_t lo = 1, hi = INT64_MAX;
 };
 Val field(const Store &db, Field f, uint64_t e) {
@@ -380,31 +399,6 @@ Test compile(const Store &db, const Group &g, const Expr &e) {
   }};
 }
 
-struct Bits {
-  std::vector<uint64_t> words;
-  size_t count = 0;
-  static constexpr size_t sparse_limit = 256;
-  std::vector<uint32_t> keys;
-  bool has(uint64_t x) const {
-    return x / 64 < words.size() && (words[x / 64] & (uint64_t(1) << (x % 64)));
-  }
-  void add(uint64_t x) {
-    if (x > UINT32_MAX)
-      throw std::runtime_error("Bulk join domain exceeds 32-bit entity range");
-    if (x / 64 >= words.size())
-      words.resize(x / 64 + 1);
-    auto mask = uint64_t(1) << (x % 64);
-    auto &w = words[x / 64];
-    if (!(w & mask)) {
-      w |= mask;
-      ++count;
-      if (count <= sparse_limit)
-        keys.push_back(static_cast<uint32_t>(x));
-      else if (count == sparse_limit + 1)
-        keys.clear();
-    }
-  }
-};
 struct Minimum {
   std::string op, var;
 };
@@ -503,6 +497,7 @@ struct Plan {
         g.lo = std::max(g.lo, c->lo);
         g.hi = std::min(g.hi, c->hi);
       }
+      g.candidates.set_extent(g.lo, g.hi, db.candidate_bytes);
     }
     for (auto &g : groups)
       for (auto &[v, f] : g.vars)
@@ -515,6 +510,25 @@ struct Plan {
                   "default");
           g.joins[v] = f;
         }
+    // Delay a broad unbound projection or leading-wildcard disjunction when
+    // its sole join key can be supplied by a neighbor. Prefix filters and
+    // literals remain available as selective starting points.
+    auto substring_disjunction = [](const Expr &expr) {
+      if (expr.type != 'c' || expr.text != "or" || expr.args.empty())
+        return false;
+      return std::all_of(
+          expr.args.begin(), expr.args.end(), [](const Expr &arg) {
+            return arg.type == 'c' && arg.text == "like" &&
+                   arg.args.size() == 2 && arg.args[1].type == 's' &&
+                   !arg.args[1].text.empty() && arg.args[1].text.front() == '%';
+          });
+    };
+    for (auto &g : groups)
+      g.defer_unbound = g.hi >= g.lo && g.hi - g.lo + 1 >= 32 * zone_size &&
+                        g.joins.size() == 1 && !g.joins.begin()->second.col &&
+                        g.literals.empty() && g.repeated.empty() &&
+                        std::all_of(g.filters.begin(), g.filters.end(),
+                                    substring_disjunction);
   }
   static uint64_t joinval(Field f, uint64_t e) {
     if (!f.col)
@@ -561,25 +575,24 @@ struct Plan {
     if (first) {
       auto visit = [&](uint64_t id) {
         if (keep(id))
-          g.candidates.push_back(id);
+          g.candidates.add(id);
       };
       const Bits *entity = nullptr;
       const Bits *domain = nullptr;
       const Column *ref = nullptr;
+      const auto width = g.hi >= g.lo ? g.hi - g.lo + 1 : 0;
       for (const auto &[bits, field] : constraints) {
-        if (bits->count > Bits::sparse_limit)
-          break;
-        if (!field.col)
+        if (!field.col &&
+            (bits->count <= Bits::sparse_limit || bits->count <= width / 8))
           entity = bits;
-        else if (!ref && !field.optional) {
+        else if (!ref && field.col && !field.optional &&
+                 bits->count <= Bits::sparse_limit) {
           domain = bits;
           ref = field.col;
         }
       }
       if (entity) {
-        for (auto id : entity->keys)
-          if (id >= g.lo && id <= g.hi)
-            visit(id);
+        entity->visit(g.lo, g.hi, visit);
       } else if (ref && g.hi >= g.lo && g.hi - g.lo >= 32 * zone_size) {
         db.references.visit(*ref, g.lo, g.hi, domain->keys, visit);
       } else {
@@ -587,16 +600,13 @@ struct Plan {
           visit(id);
       }
     } else
-      g.candidates.erase(std::remove_if(g.candidates.begin(),
-                                        g.candidates.end(),
-                                        [&](auto id) { return !keep(id); }),
-                         g.candidates.end());
+      g.candidates.retain(keep);
     if (!first && old == g.candidates.size())
       return false;
     for (auto &[var, f] : g.joins) {
       Bits next;
-      for (auto id : g.candidates)
-        next.add(joinval(f, id));
+      const auto field = f;
+      g.candidates.each([&](auto id) { next.add(joinval(field, id)); });
       auto found = domains.find(var);
       if (found == domains.end() || next.count < found->second.count)
         domains[var] = std::move(next);
@@ -614,14 +624,16 @@ struct Plan {
       auto best = width;
       for (const auto &[var, field] : g.joins) {
         auto it = domains.find(var);
-        if (it == domains.end() || it->second.count > Bits::sparse_limit)
+        if (it == domains.end())
           continue;
         const auto count = it->second.count;
         if (!field.col)
           best = std::min<uint64_t>(best, count);
-        else if (!field.optional)
+        else if (!field.optional && count <= Bits::sparse_limit)
           best = std::min(best, width / 32 + count);
       }
+      if (g.defer_unbound && !domains.count(g.entity))
+        return UINT64_MAX / 2 + width / 2;
       return best;
     };
     for (size_t pos = 0; pos < seq.size(); pos++) {
@@ -688,38 +700,47 @@ struct Plan {
                Lookups &indices) {
     size_t pick = groups.size();
     const std::vector<uint64_t> *choices = nullptr;
+    size_t best = SIZE_MAX;
     for (size_t i = 0; i < groups.size(); i++)
       if (!visited[i]) {
-        auto rows = &groups[i].candidates;
+        const std::vector<uint64_t> *rows = nullptr;
+        size_t count = groups[i].candidates.size();
         for (const auto &[var, f] : groups[i].joins)
-          if (auto it = b.find(var); it != b.end()) {
+          if (auto it = b.find(var);
+              it != b.end() && !groups[i].candidates.spilled()) {
             auto [entry, fresh] = indices.try_emplace({i, var});
-            if (fresh)
-              for (auto r : groups[i].candidates)
-                entry->second[joinval(f, r)].push_back(r);
+            if (fresh) {
+              const auto field = f;
+              auto &lookup = entry->second;
+              groups[i].candidates.each(
+                  [&](auto r) { lookup[joinval(field, r)].push_back(r); });
+            }
             auto hit = entry->second.find(it->second);
             if (hit == entry->second.end())
               return false;
-            if (hit->second.size() < rows->size())
+            if (hit->second.size() < count) {
               rows = &hit->second;
+              count = rows->size();
+            }
           }
-        if (!choices || rows->size() < choices->size()) {
+        if (count < best) {
+          best = count;
           choices = rows;
           pick = i;
         }
       }
-    if (!choices)
+    if (pick == groups.size())
       return true;
     visited[pick] = true;
-    for (auto row : *choices) {
+    auto consistent = [&](uint64_t row) {
       auto next = b;
-      if (extend(pick, row, next) && witness(visited, next, indices)) {
-        visited[pick] = false;
-        return true;
-      }
-    }
+      return extend(pick, row, next) && witness(visited, next, indices);
+    };
+    bool found = choices
+                     ? std::any_of(choices->begin(), choices->end(), consistent)
+                     : groups[pick].candidates.any(consistent);
     visited[pick] = false;
-    return false;
+    return found;
   }
   static std::string print(Val v) {
     if (v.k == Nil)
@@ -763,15 +784,36 @@ struct Plan {
       Val best;
       bool found = false, exists = !cycle;
       if (!cycle) {
-        for (auto id : g.candidates) {
+        g.candidates.each([&](auto id) {
           auto x = val(id);
           if (!skip(x) && (!found || order(x, best) < 0)) {
             best = x;
             found = true;
           }
-        }
+        });
+      } else if (g.candidates.spilled()) {
+        // Sorting a spilled group would rebuild its entire candidate buffer.
+        // Seek witnesses only for values that can still improve this minimum.
+        std::vector<bool> visited(groups.size());
+        visited[gi] = true;
+        g.candidates.each([&](auto id) {
+          auto x = val(id);
+          if (exists && (skip(x) || (found && order(x, best) >= 0)))
+            return;
+          Bindings bindings;
+          extend(gi, id, bindings);
+          if (witness(visited, bindings, lookups)) {
+            exists = true;
+            if (!skip(x)) {
+              best = x;
+              found = true;
+            }
+          }
+        });
       } else {
-        auto sorted = g.candidates;
+        std::vector<uint64_t> sorted;
+        sorted.reserve(g.candidates.size());
+        g.candidates.each([&](auto id) { sorted.push_back(id); });
         std::sort(sorted.begin(), sorted.end(), [&](auto a, auto b) {
           auto x = val(a), y = val(b);
           if (skip(x) != skip(y))

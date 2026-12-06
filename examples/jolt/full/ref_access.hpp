@@ -68,7 +68,183 @@ struct RefDirectory {
     }
   }
 };
+struct ExactRefLimits {
+  static constexpr uint64_t min_keys = 33, max_keys = 4096;
+  static constexpr uint64_t max_column_rows = 40u << 20;
+  static constexpr uint64_t max_key_span = 4u << 20;
+  static constexpr uint64_t max_postings = 256u << 10;
+  uint64_t min_column_rows = 1u << 20;
+  uint64_t build_rows = 8 * max_column_rows;
+  size_t bytes = 32u << 20;
+};
+
+struct ExactRefStats {
+  uint64_t builds = 0, build_rows = 0, sample_rows = 0;
+  uint64_t cold_visits = 0, retained_visits = 0, emitted = 0, fallbacks = 0;
+  size_t bytes = 0;
+};
+
 class RefAccess {
+  using Postings = std::vector<uint32_t>;
+  using ExactColumn = std::map<uint32_t, Postings>;
+  static constexpr size_t private_limit = 256u << 20;
+  // Account for postings capacity and a conservative allowance per map node.
+  static constexpr size_t key_bytes =
+      sizeof(ExactColumn::value_type) + 6 * sizeof(void *);
+  ExactRefLimits exact_limits;
+  ExactRefStats exact_stats;
+  std::map<const Column *, ExactColumn> exact;
+  mutable std::mutex lock;
+
+  struct KeyMask {
+    uint32_t first;
+    std::vector<uint64_t> words;
+
+    explicit KeyMask(const std::vector<uint32_t> &keys)
+        : first(keys.front()),
+          words((uint64_t(keys.back()) - first) / 64 + 1) {
+      for (auto key : keys) {
+        auto i = uint64_t(key) - first;
+        words[i / 64] |= uint64_t(1) << (i % 64);
+      }
+    }
+
+    bool has(uint64_t key) const {
+      auto i = key - first;
+      return i / 64 < words.size() && (words[i / 64] & (uint64_t(1) << (i % 64)));
+    }
+  };
+
+  size_t exact_room() const {
+    return std::min(exact_limits.bytes - exact_stats.bytes,
+                    private_limit - directory_bytes - exact_stats.bytes);
+  }
+
+  bool load_exact_keys(const Column &ref, ExactColumn &index,
+                       const std::vector<uint32_t> &missing) {
+    const auto width = ref.hi - ref.lo + 1;
+    const auto key_span = uint64_t(missing.back()) - missing.front() + 1;
+    if (width > exact_limits.build_rows - exact_stats.build_rows ||
+        key_span > ExactRefLimits::max_key_span ||
+        missing.size() * key_bytes > exact_room())
+      return false;
+
+    KeyMask mask(missing);
+    // Probe across the mapped column before committing to a whole-column
+    // build. Dense values are cheaper to leave on the established scan path.
+    const uint64_t samples = std::min<uint64_t>(width, 1024);
+    uint64_t hits = 0;
+    for (uint64_t i = 0; i < samples; i++) {
+      auto entity = ref.lo + (i * width) / samples;
+      hits += mask.has(ref.raw(entity)) && ref.has(entity);
+    }
+    exact_stats.sample_rows += samples;
+    if (hits > samples / 32)
+      return false;
+
+    // Each populated vector is a complete posting list for one reference,
+    // in row order. Keep unpublished vectors local until all rows were read.
+    std::vector<Postings> staged(missing.size());
+    size_t charged = missing.size() * key_bytes;
+    const size_t room = exact_room();
+    struct ReadCharge {
+      uint64_t &total;
+      uint64_t visited = 0;
+      ~ReadCharge() { total += visited; }
+    } charge{exact_stats.build_rows};
+    uint64_t stored = 0;
+    ++exact_stats.builds;
+    for (uint64_t i = 0; i < width; i++) {
+      ++charge.visited;
+      auto entity = ref.lo + i;
+      auto value = ref.raw(entity);
+      if (!mask.has(value) || !ref.has(entity))
+        continue;
+      auto match = std::lower_bound(missing.begin(), missing.end(), value);
+      auto &posting = staged[match - missing.begin()];
+      if (stored == ExactRefLimits::max_postings)
+        return false;
+      if (posting.size() == posting.capacity()) {
+        size_t capacity = std::max<size_t>(4, posting.capacity() * 2);
+        if ((capacity - posting.capacity()) * sizeof(uint32_t) > room - charged)
+          return false;
+        auto old = posting.capacity();
+        posting.reserve(capacity);
+        charged += (posting.capacity() - old) * sizeof(uint32_t);
+        if (charged > room)
+          return false;
+      }
+      posting.push_back(static_cast<uint32_t>(i));
+      ++stored;
+    }
+    for (size_t i = 0; i < missing.size(); i++) {
+      auto bytes = key_bytes + staged[i].capacity() * sizeof(uint32_t);
+      index.emplace(missing[i], std::move(staged[i]));
+      exact_stats.bytes += bytes;
+    }
+    return true;
+  }
+
+  bool exact_candidates(const Column &ref, uint64_t lo, uint64_t hi,
+                        const std::vector<uint32_t> &keys, Postings &rows) {
+    const auto width = ref.hi - ref.lo + 1;
+    if (keys.size() < ExactRefLimits::min_keys ||
+        keys.size() > ExactRefLimits::max_keys ||
+        width < exact_limits.min_column_rows ||
+        width > ExactRefLimits::max_column_rows)
+      return false;
+
+    std::lock_guard<std::mutex> guard(lock);
+    auto select = [&] {
+      auto existing = exact.find(&ref);
+      std::vector<uint32_t> missing;
+      missing.reserve(keys.size());
+      for (auto key : keys)
+        if (existing == exact.end() || !existing->second.count(key))
+          missing.push_back(key);
+
+      if (!missing.empty() && (hi - lo + 1 < width / 4 ||
+                               missing.size() * key_bytes > exact_room()))
+        return false;
+      auto &index = exact[&ref];
+      if (!missing.empty() && !load_exact_keys(ref, index, missing))
+        return false;
+
+      using Iter = Postings::const_iterator;
+      std::vector<std::pair<Iter, Iter>> slices;
+      slices.reserve(keys.size());
+      size_t count = 0;
+      for (auto key : keys) {
+        const auto &posting = index.at(key);
+        auto first = std::lower_bound(posting.begin(), posting.end(), lo - ref.lo);
+        auto last = std::upper_bound(first, posting.end(), hi - ref.lo);
+        count += last - first;
+        if (count > ExactRefLimits::max_postings || count > (hi - lo + 1) / 4)
+          return false;
+        if (first != last)
+          slices.emplace_back(first, last);
+      }
+      rows.reserve(count);
+      for (auto [first, last] : slices)
+        rows.insert(rows.end(), first, last);
+      if (missing.empty())
+        ++exact_stats.retained_visits;
+      else
+        ++exact_stats.cold_visits;
+      exact_stats.emitted += count;
+      return true;
+    };
+
+    try {
+      if (select())
+        return true;
+    } catch (const std::bad_alloc &) {
+      // A partially published batch contains only complete posting lists.
+    }
+    ++exact_stats.fallbacks;
+    return false;
+  }
+
   size_t directory_bytes = 0;
   std::map<const Column *, std::unique_ptr<RefDirectory>> directories;
   const RefDirectory *directory(const Column &c,
@@ -78,9 +254,8 @@ class RefAccess {
     if (it != directories.end())
       return it->second.get();
     uint64_t width = c.hi - c.lo + 1;
-    constexpr size_t limit = 256u << 20;
     if (width > UINT32_MAX ||
-        RefDirectory::bytes(width) > limit - directory_bytes)
+        RefDirectory::bytes(width) > private_limit - directory_bytes - exact_stats.bytes)
       return nullptr;
     // A skewed, low-cardinality column is cheaper to scan than to index.
     std::array<bool, RefDirectory::buckets> chosen{};
@@ -105,7 +280,6 @@ class RefAccess {
     directory_bytes += RefDirectory::bytes(width);
     return inserted.first->second.get();
   }
-  std::mutex lock;
   std::map<const Column *, std::vector<Zone>> summaries;
   const std::vector<Zone> &zones(const Column &c) {
     std::lock_guard<std::mutex> guard(lock);
@@ -129,13 +303,42 @@ class RefAccess {
   }
 
 public:
-  // The caller checks the exact reference, datom presence and every remaining
-  // predicate. This traversal may emit extra candidates on bucket collisions.
+  RefAccess() = default;
+  explicit RefAccess(ExactRefLimits limits) : exact_limits(limits) {}
+
+  ExactRefStats stats() const {
+    std::lock_guard<std::mutex> guard(lock);
+    return exact_stats;
+  }
+
+  // Exact postings emit only matching present references in row order.
+  // Scan and legacy bucket fallbacks may emit extra candidates. The caller
+  // still checks the datom's presence and all remaining constraints.
   template <class F>
   void visit(const Column &ref, uint64_t lo, uint64_t hi,
              std::vector<uint32_t> keys, F emit) {
+    if (keys.empty() || !ref.count)
+      return;
+    lo = std::max(lo, ref.lo);
+    hi = std::min(hi, ref.hi);
+    if (lo > hi)
+      return;
 
     std::sort(keys.begin(), keys.end());
+    keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
+    Postings exact_rows;
+    if (exact_candidates(ref, lo, hi, keys, exact_rows)) {
+      std::sort(exact_rows.begin(), exact_rows.end());
+      for (auto offset : exact_rows)
+        emit(ref.lo + offset);
+      return;
+    }
+    if (keys.size() > ExactRefLimits::max_keys) {
+      for (uint64_t id = lo; id <= hi; id++)
+        emit(id);
+      return;
+    }
+
     const auto &blocks = zones(ref);
     std::vector<std::pair<uint64_t, uint64_t>> ranges;
     uint64_t examined = 0;

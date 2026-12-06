@@ -41,18 +41,31 @@ struct Writer {
   std::string name;
   char type;
   uint64_t lo = UINT64_MAX, hi = 0, count = 0;
+  uint64_t maximum = 0;
+  uint8_t value_bytes = 8;
   std::unique_ptr<Output> values, bits;
   Writer(std::string n, char t) : name(std::move(n)), type(t) {}
-  void allocate(const fs::path &path, size_t a) {
+  void observe(uint64_t e, uint64_t value) {
+    lo = std::min(lo, e);
+    hi = std::max(hi, e);
+    maximum = std::max(maximum, value);
+    ++count;
+  }
+  void allocate(const fs::path &path, size_t a, bool force_wide) {
     if (!count)
       lo = hi = 0;
-    uint64_t width = count ? hi - lo + 1 : 0;
-    require(width <= SIZE_MAX / 8 && width <= INT64_MAX / 8,
-            "Entity domain too wide");
-    values =
-        std::make_unique<Output>(path / (std::to_string(a) + ".v"), 8 * width);
+    require(hi >= lo && (!count || hi - lo < UINT64_MAX),
+            "Invalid entity domain in " + name);
+    uint64_t domain = count ? hi - lo + 1 : 0;
+    value_bytes = value_width(type, maximum, force_wide);
+    require(domain <= SIZE_MAX / value_bytes && domain <= INT64_MAX / value_bytes,
+            "Entity domain too wide in " + name);
+    uint64_t bitmap = domain / 8 + (domain % 8 != 0);
+    require(bitmap <= SIZE_MAX, "Presence bitmap too wide in " + name);
+    values = std::make_unique<Output>(path / (std::to_string(a) + ".v"),
+                                      size_t(domain) * value_bytes);
     bits = std::make_unique<Output>(path / (std::to_string(a) + ".b"),
-                                    (width + 7) / 8);
+                                    size_t(bitmap));
   }
   void put(uint64_t e, uint64_t value) {
     auto i = e - lo;
@@ -62,14 +75,23 @@ struct Writer {
       throw std::runtime_error("Multiple facts in cardinality-one column " +
                                name);
     byte |= mask;
-    reinterpret_cast<uint64_t *>(values->data)[i] = value;
+    require(valid_value_width(type, value_bytes), "Invalid value width in " + name);
+    if (value_bytes == 4) {
+      require(value <= UINT32_MAX, "Value does not fit u32 in " + name);
+      const uint32_t narrow = static_cast<uint32_t>(value);
+      std::memcpy(values->data + size_t(i) * 4, &narrow, 4);
+    } else {
+      std::memcpy(values->data + size_t(i) * 8, &value, 8);
+    }
   }
 };
 
 int main(int argc, char **argv) {
   fs::path staging;
   try {
-    require(argc == 4, "Usage: import facts.bin schema.tsv fresh-output");
+    require(argc == 4 || (argc == 5 && std::string(argv[4]) == "--force-wide"),
+            "Usage: import facts.bin schema.tsv fresh-output [--force-wide]");
+    const bool force_wide = argc == 5;
     const uint16_t one = 1;
     require(*reinterpret_cast<const char *>(&one) == 1,
             "Bulk layout requires little-endian host");
@@ -97,11 +119,12 @@ int main(int argc, char **argv) {
     Mapping input(argv[1]);
     std::ofstream strings(staging / "strings.bin", std::ios::binary);
     strings.exceptions(std::ios::badbit | std::ios::failbit);
-    uint64_t facts = 0, offset = 0;
+    uint64_t facts = 0;
     for (int pass = 0; pass < 2; pass++) {
+      uint64_t offset = 0;
       if (pass)
         for (size_t i = 0; i < cols.size(); i++)
-          cols[i].allocate(staging, i);
+          cols[i].allocate(staging, i, force_wide);
       const char *p = input.data;
       size_t left = input.size;
       facts = 0;
@@ -124,12 +147,13 @@ int main(int argc, char **argv) {
           const char *len = read(4);
           auto n = be32(len);
           const char *bytes = read(n);
+          value = offset;
           if (pass) {
-            value = offset;
             strings.write(len, 4);
             strings.write(bytes, n);
-            offset += 4 + uint64_t(n);
           }
+          offset = checked_add(offset, checked_add(4, n, "string record size"),
+                               "string offsets");
         } else {
           value = be64(read(8));
           if (col.type == 'r' && (!value || value > INT64_MAX))
@@ -137,11 +161,8 @@ int main(int argc, char **argv) {
         }
         if (pass)
           col.put(e, value);
-        else {
-          col.lo = std::min(col.lo, e);
-          col.hi = std::max(col.hi, e);
-          ++col.count;
-        }
+        else
+          col.observe(e, value);
         if (++facts % 50000000 == 0)
           std::cerr << "pass " << pass + 1 << " " << facts << " facts\n";
       }
@@ -149,12 +170,12 @@ int main(int argc, char **argv) {
     strings.close();
     std::ofstream index(staging / "catalog.tsv");
     index.exceptions(std::ios::badbit | std::ios::failbit);
-    index << "DTLV-JOLT-BULK-LE64-V1\t" << facts << "\n";
+    index << v2_magic << '\t' << facts << "\n";
     for (auto &c : cols) {
       c.values->flush();
       c.bits->flush();
-      index << c.name << '\t' << c.type << '\t' << c.lo << '\t' << c.hi << '\t'
-            << c.count << '\n';
+      index << c.name << '\t' << c.type << '\t' << unsigned(c.value_bytes)
+            << '\t' << c.lo << '\t' << c.hi << '\t' << c.count << '\n';
     }
     index.close();
     fs::rename(staging, target);

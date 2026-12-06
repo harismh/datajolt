@@ -19,8 +19,9 @@
         oracle (edn/read-string (slurp oracle-file))
         ids (set (map first queries))
         catalog (first (str/split-lines (slurp (io/file snapshot "catalog.tsv"))))
-        required "DTLV-JOLT-BULK-LE64-V1\t277878454"]
-    (check! (= catalog required) "Expected the full immutable IMDb snapshot" {:catalog catalog})
+        required #{"DTLV-JOLT-BULK-LE64-V1\t277878454"
+                   "DTLV-JOLT-BULK-MIXED-LE-V2\t277878454"}]
+    (check! (contains? required catalog) "Expected the full immutable IMDb snapshot" {:catalog catalog})
     (check! (and (= 113 (count queries) (count ids) (count oracle))
                  (= ids (set (keys oracle))))
             "Expected the 113 original JOB queries and matching oracle rows" {})
