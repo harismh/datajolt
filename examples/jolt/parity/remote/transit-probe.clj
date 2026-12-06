@@ -1,10 +1,10 @@
-(require '[datalevin.core :as d])
+(require '[clojure.java.io :as io] '[datalevin.core :as d])
 (import '[java.io DataInputStream DataOutputStream]
         '[java.net Socket])
 
 ;; The original Transit header is a format byte and the length including header.
 ;; This single authentication map contains only Transit strings and keywords.
-(let [[port] *command-line-args*
+(let [[port response-file] *command-line-args*
       port (parse-long port)
       payload (.getBytes
                 "[\"^ \",\"~:type\",\"~:authentication\",\"~:username\",\"datalevin\",\"~:password\",\"datalevin\"]"
@@ -20,7 +20,12 @@
           format (.readUnsignedByte input)
           size (.readInt input)]
       (assert (= 2 format))
-      (assert (> size 5))
+      (assert (<= 6 size 4096))
+      (let [body (byte-array (- size 5))]
+        (.readFully input body)
+        (when response-file
+          (with-open [out (io/output-stream response-file)]
+            (.write out body))))
       (prn {:standard-transit-request 1 :jvm-response-format format :frame-bytes size})))
   (try
     (with-open [conn (d/get-conn (str "dtlv://datalevin:datalevin@127.0.0.1:" port "/probe"))]

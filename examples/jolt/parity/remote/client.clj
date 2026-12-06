@@ -1,4 +1,5 @@
-(require '[datalevin.core :as d] '[datalevin.kv :as kv])
+(require '[datalevin.core :as d] '[datalevin.kv :as kv]
+         '[datalevin.jolt.remote-client :as remote])
 
 (defn rejected? [type f]
   (try (f) false (catch Exception e (= type (:error (ex-data e))))))
@@ -25,6 +26,9 @@
                 old @peer
                 eid (d/entid old [:person/name "Ada"])]
             (assert (= 10 (d/execute-prepared prepared ["Ada"])))
+            (assert (rejected? :prepared/query-inputs #(d/execute-prepared prepared [])))
+            (assert (rejected? :remote/handle #(remote/call! peer :execute-q 1 ["Ada"])))
+            (assert (rejected? :remote/unsupported #(remote/call! peer :open-host-file "/dev/null")))
             (assert (rejected? :remote/permission
                                #(d/transact-ack! peer [[:db/add eid :person/score 1]])))
             (d/with-transaction [tx conn]
@@ -55,6 +59,8 @@
     (try
       (when (= phase "seed")
         (d/open-dbi kv "payload")
+        (d/open-dbi kv "opaque")
+        (d/transact-kv kv "opaque" [[:put "bytes" (byte-array [0 42 -1])]] :string :bytes)
         (d/transact-kv kv "payload" [[:put "a" [1]] [:put "b" [2]]] :string :data)
         (assert (try
                   (d/transact-kv kv "payload"
@@ -75,6 +81,7 @@
                   (catch Exception e (= "callback abort" (ex-message e))))))
       (assert (= [["a" [1 3]] ["b" [2]]] (d/get-range kv "payload" [:closed "a" "b"] :string :data)))
       (assert (= [1 3] (d/get-value kv "payload" "a" :string :data)))
+      (assert (= [0 42 -1] (vec (d/get-value kv "opaque" "bytes" :string :bytes))))
       (assert (= :relaxed (:durability-profile (kv/txlog-watermarks kv))))
       (finally (d/close-kv kv)))))
 (println "JOLT-REMOTE-CLIENT-VERIFIED" (second *command-line-args*))
