@@ -1134,7 +1134,7 @@
         "benchmarks/tpch-bench"
       ],
       "prior-claim": "bbc2cad9185d42ab8b5194cb37ee3df7",
-      "verification-pending": "JOLT-56 validates immutable public DSB query results; JOLT-57 validates immutable public JCC-H query results including independent SQL ties. Keep the original translator/load/retained modes and full transactional public paths tracked end-to-end.",
+      "verification-pending": "JOLT-63 verified native transactional admissions, revisions, full 480 DSB / 44 JCC-H query comparisons and mutations. The original JVM still supplies prepared table Datoms and SQL/parameter-to-Datalog translation. JOLT-65 tracks independent end-to-end native preparation and original CLI.",
       "transactional-card": "JOLT-63 / sol"
     },
     {
@@ -1187,7 +1187,8 @@
       "claim": "Astra assumed full gates after Sol delivered canonical primitives",
       "verification-pending": "Full canonical STATS transactional ingestion at Jolt 12c7e8aa21d20959a61c46bdf5a38e3658bc5e4d and upstream source/JVM fc56446e29e0384e4ce5e373c29b6c524c263255: 1,029,842 rows and 4,945,922 facts after close/reopen. See parity/loader/stats-full-observed.edn. Remaining large loaders, bounded ingestion, full JOB and transactional count execution are separate gates.",
       "transactional-owner": "coordinator /root, full 146 transactional counts at the correct exposed revision, independent stale/updated read checks.",
-      "stats-complete": "Original full transactional CLI, Jolt b5a417e2675c1a05e005b8d4f806c53135baac96 vs JVM fc56446e29e0384e4ce5e373c29b6c524c263255 matched all 146 on fresh loads and separate-process reopens (0c989715). Continue canonical DSB/JCC-H on JOLT-63."
+      "stats-complete": "Original full transactional CLI, Jolt b5a417e2675c1a05e005b8d4f806c53135baac96 vs JVM fc56446e29e0384e4ce5e373c29b6c524c263255 matched all 146 on fresh loads and separate-process reopens (0c989715). Continue canonical DSB/JCC-H on JOLT-63.",
+      "full-components": "Complete canonical JOB, STATS, 18-table LDBC, raw JSON Math (ef6f4189), DataScript writes, and both generated analytical table streams (bedf2c55). Original native OpenRuleBench loading/driver and the analytical raw preparation remain on JOLT-42 and JOLT-65."
     },
     {
       "id": "JOLT-48",
@@ -1532,7 +1533,7 @@
     {
       "id": "JOLT-63",
       "role": "sol",
-      "state": "active",
+      "state": "done",
       "title": "Reopen original transactional SF1 JCC-H and DSB loads and match all 44 and 480 analytical gates",
       "requires": [
         "JOLT-56",
@@ -1549,12 +1550,37 @@
         "benchmarks/tpcds-bench/**"
       ],
       "accept": "Use original public transactional Datalog bulk table APIs and schema types at published SF1, check visible table admission and reopened counts, then execute the complete original 44 JCC-H tied-limit comparisons and 480 DSB rows through public d/q on the reopened persistent transactional store with retained views and real post-load mutation. Preserve original JVM fc56446e result oracles and distinguish immutable controls. Record measured SHAs, wall and peak RSS for verified gates.",
-      "claim": "2e1c0350d2454c16a3bf1374b2b5acfd"
+      "evidence": {
+        "paths": [
+          "examples/jolt/full/import.cpp",
+          "examples/jolt/full/layout.hpp",
+          "examples/jolt/full/query.cpp",
+          "examples/jolt/parity/dsb/export-transactional.clj",
+          "examples/jolt/parity/dsb/replay.clj",
+          "examples/jolt/parity/dsb/transactional.clj",
+          "examples/jolt/parity/jcch/export-transactional.clj",
+          "examples/jolt/parity/jcch/transactional-test.clj",
+          "examples/jolt/parity/jcch/transactional.clj",
+          "src/datalevin/core.jolt",
+          "src/datalevin/jolt/transactional_columns.jolt",
+          "src/datalevin/jolt/transactional_ingest.jolt",
+          "examples/jolt/parity/dsb/transactional-rows.ednl",
+          "examples/jolt/parity/dsb/transactional-tables.ednl",
+          "examples/jolt/parity/jcch/TRANSACTIONAL.md",
+          "examples/jolt/parity/jcch/transactional-build.txt",
+          "examples/jolt/parity/jcch/transactional-comparison.edn",
+          "examples/jolt/parity/jcch/transactional-rows.ednl.gz",
+          "examples/jolt/parity/jcch/transactional-tables.ednl"
+        ],
+        "check": "Apple Clang 21 -std=c++20 -O3, transactional dylib built with -DDTLV_TRANSACTIONAL -dynamiclib and unmodified cached DLMDB. Native Jolt v0.8.33 parity/{jcch,dsb}/transactional.clj seed, verify, and mutate, plus parity/jcch/transactional-test.clj against archive f10c61d568ca665ce84422c924455a95bc80f5bc; original JCC-H verify-jolt.clj via pinned JVM fc56446e29e0384e4ce5e373c29b6c524c263255. Reproduction, flags and binary/form digests in TRANSACTIONAL.md and transactional-build.txt.",
+        "result": "JCC-H 8 public fill-db commits and 123,370,115 facts, admission 21.60s / 2,601,172,992 B max RSS; fresh Jolt public d/q 44/44 against both JVM and unlimited SQLite, six checked boundaries with zero crossing ties, 112.10s / 3,334,963,200 B. DSB 24 commits and 139,693,211 facts, admission 14.38s / 1,247,313,920 B; reopened public d/q matched all 480 published seed42 rows, 92.80s / 1,108,475,904 B. Real full-store mutations verified pinned/prepared/closed/latest/reopened views; tiny regression verified duplicate and malformed tuple rejection plus atomic conflicting transaction. Pinned JVM captures original table Datom streams, then Jolt commits them through public fill-db; complete raw results in bedf2c55."
+      },
+      "verification": "Original transactional data and capture, Jolt f10c61d568ca665ce84422c924455a95bc80f5bc vs JVM fc56446e29e0384e4ce5e373c29b6c524c263255: 44/44 original JCC-H two streams with 6 tie boundaries, 480/480 DSB, eight and 24 public fill revisions. Reopened full stores, prepared/retained/mutated views and clean derived key rollback independently checked in bedf2c55."
     },
     {
       "id": "JOLT-64",
       "role": "sol",
-      "state": "ready",
+      "state": "active",
       "title": "Provide genuine native loopback client/server transport and public Datalog and KV dispatch for the benchmark URI",
       "requires": [
         "JOLT-52",
@@ -1567,7 +1593,23 @@
         "src/datalevin/client.jolt",
         "examples/jolt/parity/remote/**"
       ],
-      "accept": "Start a genuine separate native server process owning its database and separate native client process operating via dtlv://. Verify authentication/session isolation, named store lifecycle, reconnect/reopen, Datalog queries/transactions and prepared reads, named-DBI puts/gets/ranges and commit/error propagation. Exercise with original remote benchmark entry points. Check original JVM wire compatibility with a real pair where supported; specify protocol/version/limitations. JOLT-62 retains actual full IDoc/TPC-C/YCSB remote matrices versus pinned JVM."
+      "accept": "Start a genuine separate native server process owning its database and separate native client process operating via dtlv://. Verify authentication/session isolation, named store lifecycle, reconnect/reopen, Datalog queries/transactions and prepared reads, named-DBI puts/gets/ranges and commit/error propagation. Exercise with original remote benchmark entry points. Check original JVM wire compatibility with a real pair where supported; specify protocol/version/limitations. JOLT-62 retains actual full IDoc/TPC-C/YCSB remote matrices versus pinned JVM.",
+      "claim": "bd8c2ead19444ee7b287207b47163ebc"
+    },
+    {
+      "id": "JOLT-65",
+      "role": "sol",
+      "state": "backlog",
+      "title": "Run DSB and JCC-H preparation and original benchmark CLI natively from published SQL, bindings and source tables",
+      "requires": [
+        "JOLT-63"
+      ],
+      "paths": [
+        "benchmarks/tpcds-bench/**",
+        "benchmarks/tpch-bench/**",
+        "examples/jolt/parity/{dsb,jcch}/**"
+      ],
+      "accept": "Run from the frozen SF1 raw tables and generated SQL/parameters. Compare prepared schemas, native table input and query forms to original JVM fc56446e before comparing all 480 DSB / 44 JCC-H public results and LIMIT ties after fresh reopen. JOLT-63 already proves native execution of the exported original forms plus transactional store integrity. A required external SQL generator or parse tool must have explicit version and scope."
     }
   ]
 }
