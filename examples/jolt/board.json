@@ -2006,7 +2006,7 @@
     {
       "id": "JOLT-74",
       "role": "coordinator",
-      "state": "active",
+      "state": "done",
       "title": "Run eleven remaining original eight-worker separate-server YCSB configurations",
       "requires": [
         "JOLT-73"
@@ -2019,7 +2019,14 @@
       "sources": [
         "benchmarks/ycsb-bench"
       ],
-      "checkpoint": "49ccecfd: ten of eleven additional eight-worker separate-server cases compared with actual JVM and independently reopened on both engines. Jolt 109f5945a0cca1ed9e09d940d3bdceaa67969cba vs JVM fc56446e29e0384e4ce5e373c29b6c524c263255: two exact C digests and eight legal concurrent schedules. Including separate one-worker results and JOLT-73, 22/24 published remote square cells verified. Both Datalog/E cases (one/eight workers) remain."
+      "verification": "Complete 11/11 original eight-worker cases in scope. Independent native/JVM fresh reopens and full measured/warmup checks in 49ccecfd and 8de43082. For eight-worker Datalog E, native 109f5945a0cca1ed9e09d940d3bdceaa67969cba had 5027 inserts, 94973 scans and 15027 final entities in 247.839051s; JVM fc56446e29e0384e4ce5e373c29b6c524c263255 had 4989 inserts, 95011 scans and 14989 final entities in 11.296903041s. Each actual final count and original concurrent invariants verified, not identical schedules. JOLT-79 owns the remaining one-worker remote Datalog/E cell.",
+      "evidence": {
+        "paths": [
+          "examples/jolt/parity/ycsb/remote-datalog-e-8t-109f5945-fc56446e.tar.gz",
+          "examples/jolt/parity/ycsb/README.md"
+        ],
+        "check": "Independent verification of paired resource and state receipts, including exact deterministic C hashes in both phases and all original concurrent workload invariants."
+      }
     },
     {
       "id": "JOLT-75",
