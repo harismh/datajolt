@@ -16,6 +16,14 @@ The upstream tables contain 84 distinct Datalevin configurations. The matrix inc
 
 All 19 published pure-write configurations at batch size 1,000 passed on Jolt `bd49ca67be48f02ead76cfd67bdf131074da5148` and JVM `fc56446e29e0384e4ce5e373c29b6c524c263255`. Each case wrote one million records, completed its 1,000 requests and matched all 48 reopened sample slots. Across those 19 cases the measured phases summed to 5,600.69 seconds on Jolt and 336.16 seconds on the JVM. Other correctness runs shared the host. [Per-case elapsed time, peak RSS, original reports and reopen samples](pure-b1000-bd49ca67-fc56446e.tar.gz)
 
+At batch size one, the same revisions completed all three explicit LMDB flag settings in the upstream synchronous KV comparison. Each engine submitted one million individual puts per setting, verified the record count and reopened the store. All 48 sampled slots and the effective flags matched in each pair. These timings are from single passes on the shared host. Peak RSS includes verification. [Six original reports, reopened values and process measurements](kv-policies-b1-bd49ca67-fc56446e.tar.gz)
+
+| KV setting | Jolt `bd49ca67` seconds | JVM `fc56446e` seconds | Jolt peak MiB | JVM peak MiB |
+|---|---:|---:|---:|---:|
+| `nometasync` | 475.90 | 389.91 | 277 | 658 |
+| `nosync` | 52.60 | 29.34 | 294 | 800 |
+| `writemap` + `mapasync` | 31.87 | 6.25 | 301 | 1,091 |
+
 `matrix.py` runs the JVM and native REPLs against fresh databases for each configuration. The original driver verifies full record counts, completed requests and callbacks. The replay reopens the databases, checks projected fields against the original generator, compares the sampled fields between engines after mixed writes, and compares the effective KV flags. Mixed workloads use independent copies of each engine's closed batch-1,000 seed. Completed cases retain the raw benchmark reports and process time and memory measurements. Rerun the same command to resume.
 
 ```sh
