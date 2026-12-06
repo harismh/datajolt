@@ -70,3 +70,17 @@ In a Jolt REPL started from `examples/jolt`, query the immutable snapshot direct
 ```
 
 Run `python3 examples/jolt/full/test_bulk.py` for a small independent cross-check. It rebuilds the native code and compares 17 queries against the ordinary Jolt DLMDB evaluator, including a cycle whose pairwise support admits a false witness, disconnected joins, UTF-16 minima, duplicate input rejection, malformed storage, and close/reopen ownership.
+
+## Jolt native regions for fact decoding and candidate filtering
+
+To inspect a bounded buffer of canonical fact records directly in Jolt, use the [big-endian fact decoder](FACT-DECODE.md). Its static region reads numeric fields from a managed byte array. An in-memory scan of the first 128 exported IMDb records measured 7.263 ms for the region and 13.658 ms for an equivalent hinted Jolt loop, taking the median of five warmed samples of 500 passes. Each sample decoded 128,000 entity/length fields and produced checksum 44,862,000. String construction, file access and snapshot writes were outside this measurement.
+
+Board card JOLT-20 records a microbenchmark of the membership and compaction step in `Plan::filter`. Each sample made 32 passes over 32,768 permuted IDs. Every implementation retained the same 11,264 IDs in order on each pass, with checksum 184,534,016.
+
+| Implementation on macOS arm64 | Median of five warmed samples |
+| --- | ---: |
+| Ordinary Jolt with hinted arrays, REPL / release build | 30.883 ms / 30.284 ms |
+| Jolt static native region, REPL JIT / linked release build | 1.057 ms / 1.098 ms |
+| Clang `-O3` with the port's C++ `Bits::has` | 0.398 ms |
+
+The Jolt loop used a packed byte mask and a preallocated long array. C++ used its existing unsigned 64-bit word mask. Both started with runtime-owned buffers. The immutable query API crosses FFI once per query and its C++ columns point directly at mapped files. The current operator stays in C++. Reconsider the boundary if a Jolt operator already owns the input batches or if a full query improves after charging buffer transfers and snapshot ownership. [Jolt native regions](https://jolt-lang.net/docs/native-regions.html) · [Jolt numeric performance](https://jolt-lang.net/docs/numeric-performance.html)

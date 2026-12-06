@@ -1,6 +1,7 @@
 (ns datalevin.jolt.expressions
   "Allowlisted scalar expressions for the embedded query evaluator."
   (:require [datalevin.jolt.ave :as ave]
+            #?(:jolt [datalevin.jolt.like :as native-like])
             [datalevin.parser :as p]))
 
 (defn- invalid [message data]
@@ -88,7 +89,38 @@
             (some? checkpoint) (recur (inc retry) (inc checkpoint) checkpoint (inc retry))
             :else false))))))
 
-(defn- compile-like [pattern options]
+(defn- compile-segments [tokens lead? tail?]
+  (when-not (some #{:one} tokens)
+    (let [parts (->> tokens
+                     (partition-by #(= :many %))
+                     (remove #(= :many (first %)))
+                     (mapv #(apply str %)))
+          ^String prefix (when-not lead? (first parts))
+          ^String suffix (when-not tail? (peek parts))
+          start (if prefix (.length prefix) 0)
+          tail-size (if suffix (.length suffix) 0)
+          middle (subvec parts (if prefix 1 0) (if suffix (dec (count parts)) (count parts)))
+          lengths (mapv (fn [^String s] (.length s)) middle)
+          n (count middle)]
+      (fn [^String text]
+        (let [end (- (.length text) tail-size)]
+          (and (<= start end)
+               (or (nil? prefix) (.startsWith text prefix))
+               (or (nil? suffix) (.endsWith text suffix))
+               (loop [i 0 from start]
+                 (if (= i n)
+                   true
+                   (let [^String segment (nth middle i)
+                         found (.indexOf text segment from)
+                         next-from (+ found (nth lengths i))]
+                     (and (not (neg? found)) (<= next-from end)
+                          (recur (inc i) next-from)))))))))))
+
+(defn- compile-compound [tokens lead? tail?]
+  (or (compile-segments tokens lead? tail?)
+      #?(:jolt (native-like/compile-ascii-compound tokens) :clj nil)))
+
+(defn- compile-like [pattern options compile-compound]
   (let [escape (:escape options \!)]
     (when-not (and (string? pattern) (char? escape))
       (invalid "LIKE expects a string pattern and a character escape"
@@ -106,7 +138,8 @@
                      lead? #(.endsWith ^String % literal)
                      tail? #(.startsWith ^String % literal)
                      :else #(= literal %))
-                   (partial wildcard-match? tokens))]
+                   (or (when compile-compound (compile-compound tokens lead? tail?))
+                       (partial wildcard-match? tokens)))]
       (fn [text]
         (when-not (string? text)
           (invalid "LIKE expects a string input" {:input text}))
@@ -114,7 +147,7 @@
 
 (defn- like
   ([text pattern] (like text pattern nil))
-  ([text pattern options] ((compile-like pattern options) text)))
+  ([text pattern options] ((compile-like pattern options nil) text)))
 
 (defn- not-like
   ([text pattern] (not (like text pattern)))
@@ -188,7 +221,7 @@
   (cond
     (and (#{"like" "not-like"} op) (contains? (second args) :literal)
          (or (= 2 (count args)) (contains? (nth args 2) :literal)))
-    (let [matcher (compile-like (:literal (second args)) (:literal (get args 2)))]
+    (let [matcher (compile-like (:literal (second args)) (:literal (get args 2)) compile-compound)]
       (if (= "not-like" op)
         (fn [text & _] (not (matcher text)))
         (fn [text & _] (matcher text))))

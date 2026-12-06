@@ -44,6 +44,15 @@ jolt
 
 ## Verify
 
+Prepared transactional `like` and `not-like` with several literal segments search those segments in order. An ASCII-literal pattern containing the single-character wildcard `_` can use a static Jolt native region that advances by one Unicode code point. Dynamic patterns retain the managed matcher. The original JOB forms contain 23 multi-segment occurrences across 17 queries, and none contain `_`.
+
+The matcher probe checks the prepared paths against the original matcher, then exercises public queries after closing and reopening the database. To measure the matcher in a REPL from this directory, run `(load-file "test/native_like.clj")` followed by `(native-like/timing)`. On the tested arm64 host, five warmed samples of 7,000 evaluations gave the following medians. The native column includes UTF-8 conversion for every input string. The measurements exclude query execution.
+
+| Pattern | Original matcher | Prepared matcher | Native region control |
+| --- | ---: | ---: | ---: |
+| `%Downey%Robert%` | 3.173 ms | 0.422 ms using string segments | 2.272 ms |
+| `%Downey%Rober_%` | 3.211 ms | 2.353 ms using the native region | 2.299 ms |
+
 From the repository root run `script/test-jolt`. Set `JOLT` to an absolute executable path if needed. Each run uses fresh directories. One process commits the 17-sale dataset in batches, exits, and a second reopens it and compares the 2026 join with `test/sales17.edn`. That fixture came from a separate JVM reopen on Datalevin `fc56446e29e0384e4ce5e373c29b6c524c263255`. The transaction checks cover rollback/retry, ownership, replacement and retraction, unresolved tempids, Unicode, embedded NULs and snapshot isolation. A second-process writer also checks that the original connection sees newly committed state while its existing snapshot stays readable. Run `python3 examples/jolt/test/compare-parity.py` in a JVM checkout with compiled Java classes to compare mixed transactions and queries on both hosts; `--jvm-root` can point at a separate prepared checkout.
 
 The cold cursor fixture uses 512 facts in 511 entity records. It counts native operations from reopening the store through the first query. Reopen reads the header and opens one DBI; capturing the view reads the header again. The join reads one matching AVE entry, one boundary entry and one entity by key. Replacing that view or closing its still-native successor each reads 511 entity records to preserve the old view. The fixture counts visited records. End-to-end throughput remains unmeasured.

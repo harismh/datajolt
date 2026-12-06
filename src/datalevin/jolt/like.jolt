@@ -1,0 +1,39 @@
+(ns datalevin.jolt.like
+  "Native matching for validated LIKE tokens with ASCII literals and Unicode wildcards."
+  (:require [jolt.native :as native]))
+
+(native/defnative next-character [text offset]
+  (let [lead (bit-and 255 (aget text offset))
+        width (if (< lead 128) 1 (if (< lead 224) 2 (if (< lead 240) 3 4)))]
+    (+ offset width)))
+
+(defn- match-bytes [^longs tokens ^bytes text]
+  (native/native [^longs tokens ^bytes text]
+    (let [pattern-size (alength tokens)
+          text-size (alength text)]
+      (loop [i 0 j 0 checkpoint -1 retry 0]
+        (if (= i text-size)
+          (loop [tail j]
+            (if (= tail pattern-size)
+              true
+              (if (= -1 (aget tokens tail)) (recur (inc tail)) false)))
+          (let [token (if (< j pattern-size) (aget tokens j) -3)
+                byte (bit-and 255 (aget text i))]
+            (if (= -1 token)
+              (recur i (inc j) j i)
+              (if (= -2 token)
+                (recur (next-character text i) (inc j) checkpoint retry)
+                (if (= token byte)
+                  (recur (inc i) (inc j) checkpoint retry)
+                  (if (>= checkpoint 0)
+                    (let [next-retry (next-character text retry)]
+                      (recur next-retry (inc checkpoint) checkpoint next-retry))
+                    false))))))))))
+
+(defn compile-ascii-compound [tokens]
+  (when (every? #(or (= :many %) (= :one %) (and (char? %) (<= (int %) 127))) tokens)
+    ;; The input is valid UTF-8 from a host string. ASCII literals consume one
+    ;; byte and both wildcard operations advance by whole code points.
+    (let [encoded (long-array (map #(case % :many -1 :one -2 (int %)) tokens))]
+      (fn [^String text]
+        (match-bytes encoded (.getBytes text "UTF-8"))))))

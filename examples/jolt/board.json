@@ -402,6 +402,74 @@
         "result": "Added examples/jolt/full/extract.clj and full/extract.py; fact generation reuses the upstream 21 table add functions, schema, and validate-ids! directly, with no database or query calls. Fact and manifest outputs stage in a fresh sibling directory and publish by atomic rename. Also factored shared JVM classpath/launch helpers in full/oracle.py under integrator scope, preserving its CLI and fresh output protections. Tiny probe: 21 one-row CSVs produced 81 facts/1,383 bytes; exact independent big-endian typed EAV bytes matched; Jolt full/schema.clj accepted all 81 attributes; real upstream validator rejected an out-of-range title ID and no output/stage remained. Full command: python3 full/extract.py /private/tmp/sol-bench-sources.vDKIua/job-csv /private/tmp/dtlv-jolt-dec06-PhW4cA/qualified-export --jvm-root /private/tmp/dtlv-dec06-bench-3o9oai1g/upstream --jvm-cp /private/tmp/dtlv-jolt-dec06-PhW4cA/jvm.cp (from examples/jolt). Completed in 1m50.70s: 277,878,454 facts, 81 attributes, 5,991,691,152 bytes. Full stream SHA-256 dafe600fad3b950bcdfc22a0d514df03d81fdbe7e592df76ed547e51cfa5b52c exactly matches job-facts.bin, byte-for-byte; schema.edn SHA-256 09330392b5bfe88d6c2a11fb95103804981e70f7a84d84d2b1cd3191cfb017e5 exactly matches job-schema.edn."
       },
       "verification": "Astra replayed the standalone 21-table self-test and compared the regenerated full stream and schema against their independent predecessors byte for byte; all matched. The final JVM runner also checked every public result against original upstream test assertions."
+    },
+    {
+      "id": "JOLT-18",
+      "role": "sol",
+      "state": "done",
+      "title": "Accelerate compound LIKE in transactional queries",
+      "requires": [
+        "JOLT-13"
+      ],
+      "paths": [
+        "src/datalevin/jolt/expressions.cljc",
+        "src/datalevin/jolt/like.jolt",
+        "examples/jolt/test/native_like.clj"
+      ],
+      "accept": "Use a static native kernel where beneficial for compiled compound percent patterns, use existing matcher for remaining cases; preserve escape handling, newline, supplementary Unicode, invalid-input exceptions and ordinary JVM loading. Check the native public query after reopen, differential cases against unoptimized behavior, and a warmed small kernel including all per-input conversions. Original measured %Downey%Robert%: current 3.201 ms, region including encode 2.334 ms, already-encoded 0.824 ms per 7000 evaluations. Promote only after positive boundary-inclusive evidence. Compare the general ordered substring implementation used by upstream against UTF-8 conversion for literal segments. Use the faster implementation on ordinary strings and evaluate a static region separately for true single-character wildcards. The original forms contain 23 compound occurrences across 17 queries and no underscore wildcard. Keep dynamic pattern construction on the existing path unless measured.",
+      "evidence": {
+        "paths": [
+          "src/datalevin/jolt/expressions.cljc",
+          "src/datalevin/jolt/like.jolt",
+          "examples/jolt/test/native_like.clj"
+        ],
+        "check": "Using Jolt v0.8.33 with DATALEVIN_DLMDB_LIBRARY set, from examples/jolt run jolt run test/native_like.clj <fresh-db>, jolt run test/expressions.clj <fresh-db>, and jolt run test/predicates.clj <fresh-db>. Actual REPL loaded test/native_like.clj then evaluated (native-like/timing) and (merge (native-like/differential!) (native-like/reopened-query! <fresh-db>)).",
+        "result": "All targeted checks pass. Reopened public d/q exercised eight native underscore matches; static percent-only patterns used prepared segments and dynamic patterns stayed on the original matcher. 246642 comparisons against the original covered anchored overlap, Unicode UTF-8 widths, escapes, newline, NUL, and invalid pattern/input exceptions. Five warm 7000-evaluation samples per lane, each 3000 matches. %Downey%Robert% medians original 3.337 ms, prepared segments 0.446 ms, native with UTF-8 conversion 2.288 ms. %Downey%Rober_% medians original 3.231 ms, prepared native with conversion 2.286 ms, direct native conversion control 2.217 ms. Chose segments for prepared literal percent-only compounds and the width-aware native kernel for prepared ASCII compounds with underscore. No native namespace loading on the JVM path via reader conditional. This is a bounded kernel test, not a database throughput benchmark."
+      },
+      "verification": "Astra independently checked 28 public LIKE/complement query result sets against JVM on reopened stores, 246642 direct comparisons, the embedded suite, and 113 original JOB forms on empty and reopened fixture with 26 nonempty. A standalone AOT build of the production matcher reported :linked and matched astral/newline cases. Final shared UTF-8 width helper was replayed in the REPL: 7000 evaluations, final medians original / chosen / direct native with encoding were 3.173 / 0.422 / 2.272 ms for %Downey%Robert% and 3.211 / 2.353 / 2.299 ms for %Downey%Rober_%."
+    },
+    {
+      "id": "JOLT-19",
+      "role": "luna",
+      "state": "done",
+      "title": "Decode canonical fact headers in Jolt static native regions",
+      "requires": [
+        "JOLT-17"
+      ],
+      "paths": [
+        "examples/jolt/full/fact_decode.jolt",
+        "examples/jolt/full/test_fact_decode.clj",
+        "examples/jolt/full/check-fact-decode",
+        "examples/jolt/full/FACT-DECODE.md"
+      ],
+      "accept": "Produce an actually usable bounded Jolt fact decoder/verification path for canonical big-endian records, including variable UTF-8 payload boundaries, truncation, high-bit unsigned lengths, signed long extrema and distinction between input and on-disk endianness. Exercise it on independent encoded records and a small actual fixture in the v0.8.33 REPL and an AOT executable using static regions. Compare with current C++ import behavior; leave its direct mmap bulk path in place absent end-to-end evidence. Focus on existing Jolt and robust standalone replay; avoid whole IMDb runs.",
+      "evidence": {
+        "paths": [
+          "examples/jolt/full/fact_decode.jolt",
+          "examples/jolt/full/test_fact_decode.clj",
+          "examples/jolt/full/check-fact-decode",
+          "examples/jolt/full/FACT-DECODE.md"
+        ],
+        "check": "JOLT=/private/tmp/dtlv-jolt-dec06-PhW4cA/jolt-v0.8.33-aarch64-macos/jolt JOLT_FACT_FIXTURE=/private/tmp/dtlv-jolt-integration-18-19/facts.bin examples/jolt/full/check-fact-decode",
+        "result": "v0.8.33 REPL/JIT passed independent edge cases and 128-row genuine fixture; optimized self-contained AOT compiled 1 native region and passed 19 assertions. Fixture size guard rejected 3286-byte probe before read. Current C++ importer accepted the same fixture: 128 facts, DTLV-JOLT-BULK-LE64-V1. Jolt UTF-8 replacement vs C++ raw-byte preservation and BE stream vs native little-endian mapped columns are documented."
+      },
+      "verification": "Astra matched all 128 genuine records and all 3285 bytes of the input slice against independent Python/canonical C++ controls, and replayed the standalone JIT and linked-AOT checks. Every truncated prefix of string/long/ref rows, invalid entity/attribute/ref cases, signed extrema and mixed rows passed separate checks. Oversized fixture was rejected before file read. In 5 warmed 500-pass samples the static BE scalar reader took 7.263ms median vs 13.658ms hinted managed (128000 fields, checksum 44862000); excludes UTF-8, I/O and mmap. Confirmed malformed C3 28 produces replacement in Jolt, while the C++ importer retained the original bytes."
+    },
+    {
+      "id": "JOLT-20",
+      "role": "sol",
+      "state": "backlog",
+      "title": "Evaluate ownership and end-to-end cost before migrating the immutable candidate filter",
+      "requires": [
+        "JOLT-16"
+      ],
+      "paths": [
+        "examples/jolt/full/query.cpp",
+        "examples/jolt/full/columns.hpp",
+        "src/datalevin/jolt/columns.jolt",
+        "examples/jolt/full/README.md"
+      ],
+      "accept": "Gate migration on same input/output, result-order/empty/bounds checks, equivalent mmap and bitmap ownership and end-to-end query improvement including all conversion/transfer. Initial 1048576-candidate-access kernel median: hinted Jolt REPL 30.883 ms / AOT 30.284 ms; static region REPL 1.057 ms / AOT 1.098 ms; current C++ Bits::has 0.398 ms. C++ owns immutable mapped columns and uint64 bit words, Jolt regions require compatible managed arrays; include copy bytes/time, presence bits, unsigned word/high-bit behavior and retained snapshot lifetime. Keep current C++ path until this gate passes."
     }
   ]
 }
