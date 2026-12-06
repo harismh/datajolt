@@ -1,0 +1,113 @@
+{:name q-10a, :rows (["Actor" "12 Rounds"]), :milliseconds 674.558, :matches? true}
+{:name q-10b, :rows (), :milliseconds 66.596, :matches? true}
+{:name q-10c, :rows (["Himself" "Evil Eyes: Behind the Scenes"]), :milliseconds 347.107, :matches? true}
+{:name q-11a, :rows (["Churchill Films" "followed by" "Batman Beyond"]), :milliseconds 55.2, :matches? true}
+{:name q-11b, :rows (["Filmlance International AB" "follows" "The Money Man"]), :milliseconds 20.638, :matches? true}
+{:name q-11c, :rows (["20th Century Fox Home Entertainment" "(1997-2002) (worldwide) (all media)" "24"]), :milliseconds 22.939, :matches? true}
+{:name q-11d, :rows (["13th Street" "(1954) (UK) (TV)" "...denn sie wissen nicht, was sie tun"]), :milliseconds 29.571, :matches? true}
+{:name q-12a, :rows (["10th Grade Reunion Films" "8.1" "3:20"]), :milliseconds 163.634, :matches? true}
+{:name q-12b, :rows (["$10,000" "Birdemic: Shock and Terror"]), :milliseconds 36.521, :matches? true}
+{:name q-12c, :rows (["\"Oh That Gus!\"" "7.1" "$1.11"]), :milliseconds 178.746, :matches? true}
+{:name q-13a, :rows (["Afghanistan:24 June 2012" "1.0" "&Me"]), :milliseconds 262.881, :matches? true}
+{:name q-13b, :rows (["501audio" "1.8" "5 Time Champion"]), :milliseconds 98.257, :matches? true}
+{:name q-13c, :rows (["DL Sites" "1.8" "Champion"]), :milliseconds 91.167, :matches? true}
+{:name q-13d, :rows (["\"O\" Films" "1.0" "#54 Meets #47"]), :milliseconds 134.26, :matches? true}
+{:name q-14a, :rows (["1.0" "$lowdown"]), :milliseconds 73.318, :matches? true}
+{:name q-14b, :rows (["6.4" "Of Dolls and Murder"]), :milliseconds 49.121, :matches? true}
+{:name q-14c, :rows (["1.0" "$lowdown"]), :milliseconds 114.14, :matches? true}
+{:name q-15a, :rows (["USA:1 June 2007" "Battlestar Galactica: The Resistance"]), :milliseconds 122.573, :matches? true}
+{:name q-15b, :rows (["USA:27 April 2007" "RoboCop vs Terminator"]), :milliseconds 78.085, :matches? true}
+{:name q-15c, :rows (["USA:1 April 2003" "24: Day Six - Debrief"]), :milliseconds 61.791, :matches? true}
+{:name q-15d, :rows (["(Not So) Instant Photo" "06/05"]), :milliseconds 66.106, :matches? true}
+{:name q-16a, :rows (["Adams, Stan" "Carol Burnett vs. Anthony Perkins"]), :milliseconds 267.839, :matches? true}
+{:name q-16b, :rows (["!!!, Toy" "& Teller"]), :milliseconds 521.026, :matches? true}
+{:name q-16c, :rows (["\"Brooklyn\" Tony Danza" "(#1.5)"]), :milliseconds 104.085, :matches? true}
+{:name q-16d, :rows (["\"Brooklyn\" Tony Danza" "(#1.5)"]), :milliseconds 59.096, :matches? true}
+{:name q-17a, :rows (["B, Khaz"]), :milliseconds 766.414, :matches? true}
+{:name q-17b, :rows (["Z'Dar, Robert"]), :milliseconds 318.899, :matches? true}
+{:name q-17c, :rows (["X'Volaitis, John"]), :milliseconds 113.493, :matches? true}
+{:name q-17d, :rows (["Abrahamsson, Bertil"]), :milliseconds 344.981, :matches? true}
+{:name q-17e, :rows (["$hort, Too"]), :milliseconds 323.197, :matches? true}
+{:name q-17f, :rows (["'El Galgo PornoStar', Blanquito"]), :milliseconds 413.629, :matches? true}
+{:name q-18a, :rows (["$1,000" "10" "40 Days and 40 Nights"]), :milliseconds 374.994, :matches? true}
+{:name q-18b, :rows (["Horror" "8.1" "Agorable"]), :milliseconds 265.749, :matches? true}
+{:name q-18c, :rows (["Action" "10" "#PostModem"]), :milliseconds 791.367, :matches? true}
+{:name q-19a, :rows (["Angeline, Moriah" "Blue Harvest"]), :milliseconds 345.675, :matches? true}
+{:name q-19b, :rows (["Jolie, Angelina" "Kung Fu Panda"]), :milliseconds 181.795, :matches? true}
+{:name q-19c, :rows (["Alborg, Ana Esther" ".hack//Akusei heni vol. 2"]), :milliseconds 236.339, :matches? true}
+{:name q-19d, :rows (["Aaron, Caroline" "$9.99"]), :milliseconds 200.588, :matches? true}
+{:name q-1a, :rows (["(A Warner Bros.-First National Picture) (presents)" "A Clockwork Orange" 1934]), :milliseconds 7.345, :matches? true}
+{:name q-1b, :rows (["(Set Decoration Rentals) (uncredited)" "Disaster Movie" 2008]), :milliseconds 5.515, :matches? true}
+{:name q-1c, :rows (["(co-production)" "Intouchables" 2011]), :milliseconds 5.389, :matches? true}
+{:name q-1d, :rows (["(Set Decoration Rentals) (uncredited)" "Disaster Movie" 2004]), :milliseconds 5.301, :matches? true}
+{:name q-20a, :rows (["Disaster Movie"]), :milliseconds 990.036, :matches? true}
+{:name q-20b, :rows (["Iron Man"]), :milliseconds 78.143, :matches? true}
+{:name q-20c, :rows (["Abell, Alistair" "...And Then I..."]), :milliseconds 71.852, :matches? true}
+{:name q-21a, :rows (["Det Danske Filminstitut" "followed by" "Der Serienkiller - Klinge des Todes"]), :milliseconds 64.362, :matches? true}
+{:name q-21b, :rows (["Filmlance International AB" "followed by" "Hämndens pris"]), :milliseconds 20.546, :matches? true}
+{:name q-21c, :rows (["Churchill Films" "followed by" "Batman Beyond"]), :milliseconds 20.193, :matches? true}
+{:name q-22a, :rows (["01 Distribution" "2.1" "12 Rounds"]), :milliseconds 97.79, :matches? true}
+{:name q-22b, :rows (["Boll Kino Beteiligungs GmbH & Co. KG" "3.0" "A Small Act"]), :milliseconds 75.056, :matches? true}
+{:name q-22c, :rows (["01 Distribution" "1.9" "(#1.1)"]), :milliseconds 104.629, :matches? true}
+{:name q-22d, :rows (["01 Distribution" "1.6" "(#1.1)"]), :milliseconds 91.52, :matches? true}
+{:name q-23a, :rows (["movie" "The Analysts"]), :milliseconds 28.891, :matches? true}
+{:name q-23b, :rows (["movie" "The Big Mope"]), :milliseconds 25.722, :matches? true}
+{:name q-23c, :rows (["movie" "Dirt Merchant"]), :milliseconds 27.073, :matches? true}
+{:name q-24a, :rows (["Additional Voices" "Baker, Andrea" "Baiohazâdo 6"]), :milliseconds 68.468, :matches? true}
+{:name q-24b, :rows (["Tigress" "Jolie, Angelina" "Kung Fu Panda 2"]), :milliseconds 67.42, :matches? true}
+{:name q-25a, :rows (["10" "Abdallah, Damon" "-- And Now the Screaming Starts!"]), :milliseconds 279.349, :matches? true}
+{:name q-25b, :rows (["138" "Campbell, Jeremiah" "Vampire Boys"]), :milliseconds 165.143, :matches? true}
+{:name q-25c, :rows (["Action" "10" "Aakeson, Kim Fupz" "$"]), :milliseconds 299.218, :matches? true}
+{:name q-26a, :rows (["'Agua' Man" "7.1" "Acereda, Hermie" "3:10 to Yuma"]), :milliseconds 33.93, :matches? true}
+{:name q-26b, :rows (["Bank Manager" "8.2" "Inception"]), :milliseconds 24.112, :matches? true}
+{:name q-26c, :rows (["'Agua' Man" "1.9" "12 Rounds"]), :milliseconds 40.739, :matches? true}
+{:name q-27a, :rows (["Det Danske Filminstitut" "followed by" "Spår i mörker"]), :milliseconds 20.51, :matches? true}
+{:name q-27b, :rows (["Filmlance International AB" "followed by" "Vita nätter"]), :milliseconds 20.776, :matches? true}
+{:name q-27c, :rows (["Det Danske Filminstitut" "followed by" "Spår i mörker"]), :milliseconds 19.706, :matches? true}
+{:name q-28a, :rows (["01 Distribuzione" "2.9" "(#1.1)"]), :milliseconds 43.3, :matches? true}
+{:name q-28b, :rows (["20th Century Fox" "6.6" "(#1.1)"]), :milliseconds 47.965, :matches? true}
+{:name q-28c, :rows (["01 Distribuzione" "1.9" "(#1.1)"]), :milliseconds 40.91, :matches? true}
+{:name q-29a, :rows (["Andrews, Julie"]), :milliseconds 126.632, :matches? true}
+{:name q-29b, :rows (["Andrews, Julie"]), :milliseconds 92.926, :matches? true}
+{:name q-29c, :rows (["Lola" "Andrews, Julie" "Hoodwinked!"]), :milliseconds 106.366, :matches? true}
+{:name q-2a, :rows (["'Doc'"]), :milliseconds 29.459, :matches? true}
+{:name q-2b, :rows (["'Doc'"]), :milliseconds 16.01, :matches? true}
+{:name q-2c, :rows (), :milliseconds 9.209, :matches? true}
+{:name q-2d, :rows (["& Teller"]), :milliseconds 37.061, :matches? true}
+{:name q-30a, :rows (["Horror" "100356" "Abrams, J.J." "16 Blocks"]), :milliseconds 91.701, :matches? true}
+{:name q-30b, :rows (["Horror" "194782" "Shannon, Damian" "Freddy vs. Jason"]), :milliseconds 37.821, :matches? true}
+{:name q-30c, :rows (["Action" "100356" "Abernathy, Lewis" "$"]), :milliseconds 255.666, :matches? true}
+{:name q-31a, :rows (["Horror" "1040" "Agnew, Jim" "2001 Maniacs"]), :milliseconds 236.817, :matches? true}
+{:name q-31b, :rows (["Horror" "129755" "Bousman, Darren Lynn" "Saw"]), :milliseconds 50.626, :matches? true}
+{:name q-31c, :rows (["Action" "1008" "Abraham, Brad" "11:14"]), :milliseconds 232.768, :matches? true}
+{:name q-32a, :rows (), :milliseconds 5.169, :matches? true}
+{:name q-32b, :rows (["alternate language version of" "12 oz. Mouse" "'Angel': Season 2 Overview"]), :milliseconds 6.595, :matches? true}
+{:name q-33a, :rows (["495 Productions" "495 Productions" "3.3" "2.7" "A Double Shot at Love" "A Shot at Love with Tila Tequila"]), :milliseconds 24.163, :matches? true}
+{:name q-33b, :rows (["MTV Netherlands" "495 Productions" "3.3" "2.7" "A Double Shot at Love" "A Shot at Love with Tila Tequila"]), :milliseconds 23.461, :matches? true}
+{:name q-33c, :rows (["2BE" "495 Productions" "1.3" "1.0" "A Double Shot at Love" "A Double Shot at Love"]), :milliseconds 25.714, :matches? true}
+{:name q-3a, :rows (["2 Days in New York"]), :milliseconds 459.423, :matches? true}
+{:name q-3b, :rows (["300: Rise of an Empire"]), :milliseconds 10.445, :matches? true}
+{:name q-3c, :rows (["& Teller 2"]), :milliseconds 533.34, :matches? true}
+{:name q-4a, :rows (["5.1" "& Teller 2"]), :milliseconds 33.227, :matches? true}
+{:name q-4b, :rows (["9.1" "Batman: Arkham City"]), :milliseconds 21.598, :matches? true}
+{:name q-4c, :rows (["2.1" "& Teller 2"]), :milliseconds 32.604, :matches? true}
+{:name q-5a, :rows (), :milliseconds 10.477, :matches? true}
+{:name q-5b, :rows (), :milliseconds 9.023, :matches? true}
+{:name q-5c, :rows (["11,830,420"]), :milliseconds 140.818, :matches? true}
+{:name q-6a, :rows (["Downey Jr., Robert" "Iron Man 3"]), :milliseconds 16.658, :matches? true}
+{:name q-6b, :rows (["based-on-comic" "Downey Jr., Robert" "The Avengers 2"]), :milliseconds 22.208, :matches? true}
+{:name q-6c, :rows (["Downey Jr., Robert" "The Avengers 2"]), :milliseconds 3.815, :matches? true}
+{:name q-6d, :rows (["based-on-comic" "Downey Jr., Robert" "2008 MTV Movie Awards"]), :milliseconds 268.512, :matches? true}
+{:name q-6e, :rows (["Downey Jr., Robert" "Iron Man 3"]), :milliseconds 8.044, :matches? true}
+{:name q-6f, :rows (["based-on-comic" "\"Steff\", Stefanie Oxmann Mcgaha" "& Teller 2"]), :milliseconds 289.491, :matches? true}
+{:name q-7a, :rows (["Antonioni, Michelangelo" "Dressed to Kill"]), :milliseconds 898.905, :matches? true}
+{:name q-7b, :rows (["De Palma, Brian" "Dressed to Kill"]), :milliseconds 29.582, :matches? true}
+{:name q-7c, :rows (["50 Cent" "\"Boo\" Arnold was born Earl Arnold in Hattiesburg, Mississippi in 1966. His father gave him the nickname 'Boo' early in life and it stuck through grade school, high school, and college. He is still known as \"Boo\" to family and friends.  Raised in central Texas, Arnold played baseball at Texas Tech University where he graduated with a BA in Advertising and Marketing. While at Texas Tech he was also a member of the Texas Epsilon chapter of Phi Delta Theta fraternity. After college he worked with Young Life, an outreach to high school students, in San Antonio, Texas.  While with Young Life Arnold began taking extension courses through Fuller Theological Seminary and ultimately went full-time to Gordon-Conwell Theological Seminary in Boston, Massachusetts. At Gordon-Conwell he completed a Master's Degree in Divinity studying Theology, Philosophy, Church History, Biblical Languages (Hebrew & Greek), and Exegetical Methods. Following seminary he was involved with reconciliation efforts in the former Yugoslavia shortly after the war ended there in1995.  Arnold started acting in his early thirties in Texas. After an encouraging visit to Los Angeles where he spent time with childhood friend George Eads (of CSI Las Vegas) he decided to move to Los Angeles in 2001 to pursue acting full-time. While in Los Angeles he has studied acting with Judith Weston at Judith Weston Studio for Actors and Directors.  Arnold's acting career has been one of steady development, booking co-star and guest-star roles in nighttime television. He guest-starred opposite of Jane Seymour on the night time television drama Justice. He played the lead, Michael Hollister, in the film The Seer, written and directed by Patrick Masset (Friday Night Lights).  He was nominated Best Actor in the168 Film Festival for the role of Phil Stevens in the short-film Useless. In Useless he played a US Marshal who must choose between mercy and justice as he confronts the man who murdered his father. Arnold's performance in Useless confirmed his ability to carry lead roles, and he continues to work toward solidifying himself as a male lead in film and television.  Arnold married fellow Texan Stacy Rudd of San Antonio in 2003 and they are now raising their three children in the Los Angeles area."]), :milliseconds 288.049, :matches? true}
+{:name q-8a, :rows (["Chambers, Linda" ".hack//Quantum"]), :milliseconds 110.707, :matches? true}
+{:name q-8b, :rows (["Chambers, Linda" "Dragon Ball Z: Shin Budokai"]), :milliseconds 106.001, :matches? true}
+{:name q-8c, :rows (["\"A.J.\"" "#1 Cheerleader Camp"]), :milliseconds 195.826, :matches? true}
+{:name q-8d, :rows (["\"Jenny from the Block\"" "#1 Cheerleader Camp"]), :milliseconds 71.179, :matches? true}
+{:name q-9a, :rows (["AJ" "Airport Announcer" "Blue Harvest"]), :milliseconds 102.058, :matches? true}
+{:name q-9b, :rows (["AJ" "Airport Announcer" "Bassett, Angela" "Blue Harvest"]), :milliseconds 76.894, :matches? true}
+{:name q-9c, :rows (["'Annette'" "2nd Balladeer" "Alborg, Ana Esther" "(1975-01-20)"]), :milliseconds 102.748, :matches? true}
+{:name q-9d, :rows (["!!!, Toy" "\"Cockamamie's\" Salesgirl" "Aaron, Caroline" "$15,000.00 Error"]), :milliseconds 106.743, :matches? true}

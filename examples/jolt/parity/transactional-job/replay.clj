@@ -42,6 +42,7 @@
 (defn verify []
   (let [forms (edn/read-string (slurp (str source "/replayed-queries.edn")))
         jvm (edn/read-string (slurp (str source "/replayed-jvm.edn")))
+        expected-revision (some-> (System/getenv "DATALEVIN_JOB_EXPECTED_REVISION") parse-long)
         conn (d/get-conn dbpath)]
     (try
       (assert (= 113 (count forms) (count jvm)))
@@ -49,8 +50,13 @@
         (d/with-db conn
           (fn [db]
             (assert (d/db? db))
-            (assert (pos? (:revision db)))
-            (assert (= facts (d/count-datoms db nil nil nil)))
+            (let [revision (:revision db)
+                  persisted (d/count-datoms db nil nil nil)]
+              (assert (pos? revision))
+              (when expected-revision (assert (= expected-revision revision)))
+              (assert (= facts persisted))
+              (spit (str root "/reopened-stats.edn")
+                    (str (pr-str {:facts persisted :revision revision :high-id (:high-id db)}) "\n")))
             (doseq [[name form] forms]
               (let [start (System/nanoTime)
                     rows (d/q form db)
