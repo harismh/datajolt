@@ -1,6 +1,7 @@
 (ns datalevin.jolt.query
   "Positive Datalog patterns over an immutable entity and attribute/value snapshot."
   (:require [datalevin.jolt.expressions :as expr]
+            [datalevin.jolt.query.rules :as rule-engine]
             [datalevin.jolt.window :as window]
             [datalevin.jolt.aggregate :as agg]
             [datalevin.parser :as p]))
@@ -67,6 +68,13 @@
     (instance? datalevin.parser.Pattern clause)
     {:kind :pattern :terms (pattern clause)}
 
+    (instance? datalevin.parser.RuleExpr clause)
+    (do
+      (when-not (instance? datalevin.parser.DefaultSrc (:source clause))
+        (unsupported "rule source" clause))
+      {:kind :rule :name (:symbol (:name clause))
+       :terms (mapv term (:args clause))})
+
     (instance? datalevin.parser.Predicate clause)
     (assoc (expr/compile-call (:fn clause) (:args clause)) :kind :expression)
 
@@ -123,15 +131,31 @@
 (defn- lookup-for [row terms]
   (mapv #(value-of row %) terms))
 
+(defn- pattern-estimate [estimate row clause]
+  (let [terms (:terms clause)
+        lookup (lookup-for row terms)]
+    (case (:kind clause)
+      :pattern (estimate (into lookup (repeat (- 3 (count lookup)) nil)))
+      :rule (count (filter #(match-row row terms %) (:tuples clause)))
+      0)))
+
+(defn- pattern-candidates [probe row clause]
+  (let [terms (:terms clause)
+        lookup (lookup-for row terms)]
+    (case (:kind clause)
+      :pattern (let [[e a v] (into lookup (repeat (- 3 (count lookup)) nil))]
+                 (probe e a v))
+      :rule (:tuples clause)
+      [])))
+
 (defn- choose-pattern [estimate row patterns]
   (if (= 1 (count patterns))
-    [0 (lookup-for row (first patterns))]
+    [0 (first patterns)]
     (reduce-kv (fn [[_ _ best-count :as best] i terms]
-                 (let [lookup (lookup-for row terms)
-                       n (estimate lookup)]
+                 (let [n (pattern-estimate estimate row terms)]
                    (cond
                      (zero? n) (reduced nil)
-                     (or (nil? best-count) (< n best-count)) [i lookup n]
+                     (or (nil? best-count) (< n best-count)) [i terms n]
                      :else best)))
                nil patterns)))
 
@@ -165,25 +189,41 @@
       result)
     (if (empty? patterns)
       (accumulate result row)
-      (if-let [[i [e a v]] (choose-pattern estimate row patterns)]
-        (let [terms (nth patterns i)
+      (if-let [[i clause] (choose-pattern estimate row patterns)]
+        (let [terms (:terms clause)
               remaining (into (subvec patterns 0 i) (subvec patterns (inc i)))]
           (reduce (fn [result fact]
                     (if-let [bindings (match-row row terms fact)]
                       (join-results probe estimate accumulate result bindings remaining expressions)
                       result))
-                  result (probe e a v)))
+                  result (pattern-candidates probe row clause)))
         result))))
 
 (defn- inputs [qin args]
-  (let [vars (mapv (fn [input]
-                     (when-not (instance? datalevin.parser.BindScalar input)
-                       (unsupported "input binding" input))
-                     (:symbol (:variable input))) qin)]
-    (when-not (and (= '$ (first vars)) (= (count vars) (inc (count args)))
-                   (every? #(instance? datalevin.parser.Variable (:variable %)) (rest qin)))
-      (unsupported "inputs (expected one default database followed by scalar arguments)" vars))
-    (zipmap (rest vars) args)))
+  (let [db-input (first qin)
+        rest-inputs (subvec (vec qin) 1)
+        rules? (and (seq rest-inputs)
+                    (instance? datalevin.parser.BindScalar (first rest-inputs))
+                    (instance? datalevin.parser.RulesVar
+                               (:variable (first rest-inputs))))
+        scalar-inputs (if rules? (subvec rest-inputs 1) rest-inputs)
+        variables (mapv (fn [input]
+                          (when-not (and (instance? datalevin.parser.BindScalar input)
+                                         (instance? datalevin.parser.Variable (:variable input)))
+                            (unsupported "input binding" input))
+                          (:symbol (:variable input))) scalar-inputs)
+        scalar-args (if rules?
+                      (if (seq args) (subvec (vec args) 1) [])
+                      (vec args))]
+    (when-not (and (instance? datalevin.parser.BindScalar db-input)
+                   (instance? datalevin.parser.SrcVar (:variable db-input))
+                   (= '$ (:symbol (:variable db-input)))
+                   (= (count variables) (count scalar-args))
+                   (= (count args) (+ (count scalar-args) (if rules? 1 0))))
+      (unsupported "inputs (expected $ followed by optional %, then scalar arguments)"
+                   (mapv p/source qin)))
+    {:values (zipmap variables scalar-args)
+     :rules (when rules? (first args))}))
 
 (defn- minimum [initialized? current candidate]
   ;; Aggregate MIN uses Clojure compare, unlike ordered query predicates.
@@ -240,12 +280,24 @@
       (unsupported "section" (keys qm)))
     (let [{:keys [qfind qin qwhere] :as parsed} (p/parse-query qm)
           clauses (mapv compile-clause qwhere)
-          patterns (mapv :terms (filter #(= :pattern (:kind %)) clauses))
+          compiled-rule-calls (filterv #(= :rule (:kind %)) clauses)
+          {:keys [values rules]} (inputs qin args)
+          rule-relations (when (seq compiled-rule-calls)
+                           (when-not rules
+                             (unsupported "rules input (expected % and a rule program)" query))
+                           (rule-engine/evaluate rules probe))
+          patterns (mapv (fn [clause]
+                           (if (= :rule (:kind clause))
+                             (assoc clause :tuples
+                                    (rule-engine/rule-tuples rule-relations (:name clause)))
+                             clause))
+                         (filter #(contains? #{:pattern :rule} (:kind %)) clauses))
           expressions (filterv #(= :expression (:kind %)) clauses)
-          initial (inputs qin args)
+          initial values
           select-window (window/prepare parsed initial)
-          pattern-vars (into #{} (mapcat (fn [terms]
-                                           (keep (fn [[kind x]] (when (= kind :var) x)) terms))
+          pattern-vars (into #{} (mapcat (fn [clause]
+                                           (keep (fn [[kind x]] (when (= kind :var) x))
+                                                 (:terms clause)))
                                          patterns))
           _ (check-expression-vars (into pattern-vars (keys initial)) expressions)
           [kind columns] (projection qfind (mapv :symbol (:qwith parsed)))
