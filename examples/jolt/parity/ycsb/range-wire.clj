@@ -24,7 +24,10 @@
   (wire/read! {:in (DataInputStream. (ByteArrayInputStream. bytes))}
               wire/max-frame-bytes allow-page?))
 
-(let [shape {:value [["🧪" ["" "a\u0000b" "quoted\";#_\\" "漢字" "𝄞"]]]}
+(let [shape {:value [["🧪" ["" "a\u0000b" "quoted\";#_\\" "漢字" "𝄞"
+                                       (apply str (repeat 300 "x"))
+                                       (apply str (repeat 33000 "x"))]]
+                     ["empty" []]]}
       page (response-buffer wire/write-page! (encoded-response shape))
       generic {:value [["x" [17 :keyword (byte-array [0 -1])]]]}
       fallback (parse-buffer (response-buffer wire/write-page! (encoded-response generic)) false)
@@ -42,6 +45,15 @@
   (let [deep (reduce (fn [x _] [x]) nil (range 129))]
     (assert (rejected? :remote/frame
                        #(parse-buffer (response-buffer wire/write! deep) true)))))
+
+(let [shape {:value (mapv (fn [n] [(str n) []]) (range 100))}
+      ordinary (response-buffer wire/write! shape)
+      encoded (response-buffer wire/write-page! (encoded-response shape))
+      quota (- (alength ordinary) 8)]
+  (assert (> (alength encoded) (alength ordinary)))
+  (with-redefs [wire/max-frame-bytes quota]
+    (assert (= shape (parse-buffer (response-buffer wire/write-page! (encoded-response shape))
+                                   false)))))
 
 (when-let [uri (first *command-line-args*)]
   (with-open [a (d/open-kv uri)

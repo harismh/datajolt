@@ -1,0 +1,17 @@
+{:rt "Jolt v0.8.33"
+ :shape {:seed-records 10000 :requests 300 :requests-by-limit {1 100 20 100 100 100}
+         :exact-returned-rows 12100 :fields-per-row 10 :bytes-per-field 100
+         :separate-native-server true}
+ :jlt1 {:revision "336d40d18ac4eee09e81651c29fad28fb0bfd2c2"
+        :public-ms 2594.735 :cursor-and-decode-ms 459.671 :encode-and-write-ms 350.331
+        :client-receive-and-parse-ms 2499.344 :client-depth-ms 771.622
+        :response-frames 300 :response-payload-characters 12828052}
+ :jlp1 {:revision "655b7e7b5e8313564a506d2c5c4a60f6d1b5b1a1"
+        :profile-preceded-client-buffer-slice true
+        :public-ms 1701.973 :cursor-and-decode-ms 475.406 :encode-and-write-ms 301.535
+        :client-receive-and-parse-ms 1607.922 :response-frames 300}
+ :jlp2 {:revision "693aff025fb1a601b4f5874ac6e2780041b7a0db"
+        :profile-preceded-magic-revision true
+        :public-ms 1197.266 :cursor-and-copy-ms 63.497 :validate-and-write-ms 281.488
+        :client-receive-and-parse-ms 1136.471 :response-frames 300
+        :response-bytes-with-headers 12756052 :max-page 100}}

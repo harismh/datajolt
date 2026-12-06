@@ -63,38 +63,41 @@
 (defn write! [{:keys [out]} value]
   (write-frame! out magic (.getBytes ^String (pr-str (encode value)) "UTF-8")))
 
-(defn- check-page-size! [size]
-  (when (> size max-frame-bytes)
-    (throw (ex-info "Remote frame exceeds the size limit" {:error :remote/frame}))))
+(defn- page-size [rows]
+  (reduce (fn [size [^bytes key ^bytes bytes]]
+            (let [key-size (alength key)
+                  value-size (alength bytes)
+                  next-size (+ size 8 key-size value-size)]
+              (if (and (<= next-size max-frame-bytes) (pos? key-size)
+                       (codec/read-string-vector bytes 0 value-size false))
+                next-size
+                (reduced nil))))
+          4 rows))
 
 (defn- write-page-field! [^DataOutputStream out ^bytes bytes]
-  (let [size (alength bytes)]
-    (check-page-size! (+ (.size out) 4 size))
-    (.writeInt out size)
-    (.write out bytes)))
+  (.writeInt out (alength bytes))
+  (.write out bytes))
 
 (declare failure)
 
 (defn write-page! [{:keys [out] :as streams} {:keys [value] :as response}]
-  (cond
-    (:failed response) (write! streams response)
-    (every? (fn [[^bytes key ^bytes bytes]]
-              (and (pos? (alength key))
-                   (codec/read-string-vector bytes 0 (alength bytes) false)))
-            value)
-    (let [buffer (ByteArrayOutputStream.)
-          payload (DataOutputStream. buffer)]
-      (.writeInt payload (count value))
-      (doseq [[key bytes] value]
-        (write-page-field! payload key)
-        (write-page-field! payload bytes))
-      (write-frame! out page-magic (.toByteArray buffer)))
-    :else
-    (write! streams
-      (try {:value (mapv (fn [[key bytes]]
-                          [(codec/decode :string key) (codec/decode :data bytes)])
-                        value)}
-           (catch Exception e (failure e))))))
+  (if (:failed response)
+    (write! streams response)
+    (if-let [size (page-size value)]
+      (let [buffer (ByteArrayOutputStream. (int size))
+            payload (DataOutputStream. buffer)]
+        (.writeInt payload (count value))
+        (doseq [[key bytes] value]
+          (write-page-field! payload key)
+          (write-page-field! payload bytes))
+        (write-frame! out page-magic (.toByteArray buffer)))
+      ;; Keep the ordinary framing and value semantics for mixed values or
+      ;; a page that cannot fit the encoded frame quota.
+      (write! streams
+        (try {:value (mapv (fn [[key bytes]]
+                            [(codec/decode :string key) (codec/decode :data bytes)])
+                          value)}
+             (catch Exception e (failure e)))))))
 
 (defn- page-count [^DataInputStream in bytes-per-entry]
   (let [n (.readInt in)]

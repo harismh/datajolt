@@ -333,7 +333,9 @@
       (let [value (when-not (= vt :ignore) (codec/decode vt v))]
         (if ignore-key? value [(codec/decode kt k) value])))))
 
-(defn copy-string-page [db name n r]
+(defn copy-string-page
+  "Copy the raw bytes before advancing the cursor and releasing its read transaction."
+  [db name n r]
   (scan-with db name n r :string vector))
 
 (defn get-first-n
