@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -26,6 +27,8 @@ p.add_argument("--batch", type=int, default=1000)
 p.add_argument("--threads", type=int, default=1)
 p.add_argument("--records", type=int, default=1000000)
 p.add_argument("--mixed", type=int, default=0)
+p.add_argument("--jvm-image", type=Path, help="Clone an original pure-write target and replay mixed against the copy")
+p.add_argument("--jolt-image", type=Path, help="Clone a native pure-write target and replay mixed against the copy")
 p.add_argument("--profile", choices=["strict","relaxed","extra"])
 a = p.parse_args()
 up = a.jvm_root.resolve()
@@ -52,7 +55,18 @@ else:
     d.mkdir()
     rev = jvm_sha if a.engine == "jvm" else a.jolt_revision
     cmd = jvm if a.engine == "jvm" else [str(a.jolt.resolve()),"repl"]
+    image = a.jvm_image if a.engine == "jvm" else a.jolt_image
+    clone = None
+    if image is not None:
+        if not a.mixed or not (image / "data.mdb").is_file():
+            sys.exit("A mixed replay requires a populated image and a positive operation count")
+        clone = d / "initial-db"
+        copy = ["cp","-cR"] if sys.platform == "darwin" else ["cp","-R","--reflink=auto"]
+        subprocess.run([*copy,str(image.resolve()),str(clone)],check=True)
+        shutil.copyfile(image.parent / "results.edn", d / "results.edn")
     phase = json.dumps(a.task)+" "+str(a.batch)+" "+str(a.threads)+" "+str(a.records)+" "+(":"+a.profile if a.profile else "nil")+" "+str(a.mixed)
+    if clone is not None:
+        phase += " " + json.dumps(str(clone))
     form = '(load-file '+json.dumps(str(here/"workload.clj"))+')\n(write-parity/run! '+json.dumps(str(d))+' '+phase+')\n(shutdown-agents)\n'
     env = dict(os.environ, WRITE_REVISION=rev, WRITE_ENGINE=a.engine, DATALEVIN_JOLT_REVISION=a.jolt_revision)
     with (d/"process.log").open("w") as log:

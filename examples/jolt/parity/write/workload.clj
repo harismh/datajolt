@@ -20,14 +20,14 @@
                                                 [:person/id :person/first-name :person/last-name :person/age]))]))
                 slots))))))
 
-(defn run! [out task batch threads n profile mixed]
+(defn run! [out task batch threads n profile mixed & [image]]
   (let [opts (cond-> {:base-dir out :f task :batch batch :threads threads :total n :report 0 :seed 42}
                profile (assoc :durability-profile profile))
         mixed-options (cond-> {:f task :initial-total n :total mixed :report 0 :seed 42}
                         profile (assoc :durability-profile profile))]
-    (w/write opts)
+    (when-not image (w/write opts))
     (let [measurement (:measurement (edn/read-string (slurp (str out "/results.edn"))))
-          target (:target measurement)
+          target (or image (:target measurement))
           kind (if (.startsWith task "kv") :kv :datalog)
           read-state #(samples kind target n)
           after-write (read-state)
