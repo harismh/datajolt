@@ -1,0 +1,40 @@
+{
+  "pinned_jvm_commit": "fc56446e29e0384e4ce5e373c29b6c524c263255",
+  "jolt_worktree_base_at_gate": "12c7e8aa21d20959a61c46bdf5a38e3658bc5e4d",
+  "jolt_runtime": "0.8.33",
+  "jvm_storage": "original strict WAL handlers",
+  "jolt_storage": "synchronous DLMDB, WAL disabled",
+  "totals": {
+    "operations": 33000,
+    "query_id_sets": 7736,
+    "read_operations": 12640,
+    "updates": 4189,
+    "read_modify_writes": 8435,
+    "reopened_documents": 30000,
+    "reopened_queries": 60
+  },
+  "capture_sha256": {
+    "A-final.ednl": "c66885d3f97c9b28d184f6dcd687affc0e0b2ce54af34e95ac9384b1fa427f82",
+    "A-jolt.edn": "5fbeed15d72ac1d0343dee8531564b13ddf44bfbc491278c020ad647fdc26a9e",
+    "A-metadata.edn": "0486926d72b0e1367e21398f0155423d3920fff64e6475d2d5001e079d3ad459",
+    "A-reopen.edn": "01e789379069519dcba868fffc8a0dda29fadb891bebc6eb2d0c8e554a620e03",
+    "A.ednl": "f7c70c4565a5ed57ef5e789824f513993783209decf9a6fe4a8be65195246d02",
+    "C-final.ednl": "f9cead0f77fd35f3675fd1fb005ff528dfffc846e33d4bfe569f2e2b0276f6c0",
+    "C-jolt.edn": "b8d1089b31158d653e11ef1723128ae3bd16eb795f2c8ad804119af158d23f75",
+    "C-metadata.edn": "d6138320e4b759fedf5399b5c1648b7ed7d9e8955060739ff21b7f7ad0a1936b",
+    "C-reopen.edn": "93208ad754acf39b6e6ab18567e5b010cf005abb35aba7b32cd63b57b24acbe9",
+    "C.ednl": "539743aa31bec295794f3f8078e2bbaa1637c39a46d457ac66c06e98d3998ffd",
+    "F-final.ednl": "76532624d70a3ab1b51f52d2d5daa2b551fb136f2e31d6f2c6de45e9e7528201",
+    "F-jolt.edn": "c00c781ff7d254fda12239d2249e5adda62d9b7918c1fa4efb7ffafc5a899690",
+    "F-metadata.edn": "0a994f04de9f45e4571211d31e61379016f9b334fba47661a8f9b9e3d5f11b5e",
+    "F-reopen.edn": "c4d44cb2e1425bad901092b736ca0da869a2c25c26e290fc5deff08cd4ed793d",
+    "F.ednl": "f675b079cef0c5f3134dab6d2645a71a56524fc64e1f8e22b8dad2cc9dfe6032",
+    "docs.ednl": "f9cead0f77fd35f3675fd1fb005ff528dfffc846e33d4bfe569f2e2b0276f6c0"
+  },
+  "idoc_implementation_sha256": {
+    "src/datalevin/jolt/idoc.cljc": "0ea7e2ca21b9d6a4ec8cde0c142cdfeb0628fd4eb06369f2173306ee5135f083",
+    "src/datalevin/jolt/idoc_index.jolt": "8786ef54b0211c636f42b64fd2f4f897610717efc893b2fb394f6ce9658248d4"
+  },
+  "jolt_verified_commit": "768a204860f4d7384903ea31b27750a3a0c0778a",
+  "clean_git_archive_replay": "A/C/F all checked; three Jolt result receipts byte-identical to the initial run"
+}

@@ -1,43 +1,81 @@
-# IDoc workload parity investigation
+# Jolt IDoc parity
 
-This folder contains a tiny independent probe of the original `benchmarks/idoc-bench` behavior against pinned Datalevin JVM `fc56446e29e0384e4ce5e373c29b6c524c263255` and the live Jolt public API. It uses fresh database directories, one document, and no benchmark timing.
+The embedded store supports EDN maps and vectors on cardinality-one
+`:db.type/idoc` attributes. The original
+`[(idoc-match $ :mem/doc ?q nil) [[?e _ _]]]` query returns all matching entity
+IDs. The relation can also bind the matched attribute and document. Public
+`d/entity` exposes the stored document. `:db.fn/patchIdoc` updates document data
+and postings in the same write transaction.
 
-## Original runner inventory
+Current snapshots use native scalar postings. Each posting retains the paths
+where that typed value appears. Equality and the original wildcard and array
+queries can establish matches from postings without reading documents.
+Numeric ranges on fixed paths have their own bounded native range keys, with
+strict endpoint checks. Oversized keys and multi-condition map patterns
+receive document verification. Stale and closed immutable snapshots evaluate
+the same predicate over the saved document values.
 
-The runner in `benchmarks/idoc-bench/src/idoc_bench/core.clj` creates `:db.type/idoc` attribute `:mem/doc` in domain `"memory"`. It generates a deterministic vector of records with `java.util.Random(seed)`, IDs `1..records`, then independently generates warmup and operation schedules from the same seed. Each operation carries a schedule index. A workload's base weights are A `{read 50, update 50}`, C `{read 100}`, or F `{rmw 100}`; positive `--idoc` appends that query weight to the base selector.
+## Five query shapes and reopen
 
-Each generated document includes nested profile and stats maps, a string-keyed facts map, memory fields, a tag vector and an events vector. Every event includes timestamp, kind, tags, nested entity name and score. Update patches set `[:stats :score]` and `[:stats :last_seen]`; RMW reads the current document, adds `0.01` to score, and sets last-seen.
-
-The operation/API matrix is:
-
-| Operation | Datalevin API | Behavior |
-| --- | --- | --- |
-| `:read` | `(d/entity (d/db conn) id)` | Point read `:mem/doc` |
-| `:update` | `d/transact!` with `:db.fn/patchIdoc` and `:set` paths | Write new stats score and last-seen |
-| `:rmw` | entity read, then `:db.fn/patchIdoc` | Increment current score and write last-seen |
-| `:idoc` | `d/q` plus `idoc-match` | Return matching entity IDs |
-
-The query generator covers five cases: nested `:profile/:lang` equality; strict numeric range over `:stats/:score`; one-segment wildcard over values in `:facts`; arbitrary-depth wildcard for `:events/*/:entity/:name`; and array membership at `:events/:tags`. The verification oracle independently samples up to eight documents, takes up to three distinct values per shape, adds missing sentinels, checks range boundaries, verifies point reads, performs update and RMW checks, and compares complete query ID sets. The repository's runner tests additionally cover seeded schedule repeatability, strict range bounds, latency summaries, option validation, projected IDs, and warmup/measurement pairing.
-
-These are benchmark workload APIs and verification cases, not evidence that arbitrary EDN map serialization alone gives a database IDoc index.
-
-## Replay
-
-Use the pinned upstream checkout and its prepared JVM classpath file. Classpath entries are interpreted relative to the upstream checkout. Set `JOLT` and `DATALEVIN_DLMDB_LIBRARY` for the local Jolt executable/native library as needed:
+The shared original probe uses nested equality, one-segment and recursive
+wildcards, array membership, and a strict numeric range. It patches the nested
+language and score, reopens, and checks old hits are gone and new hits remain.
+The additional Jolt probe checks that the five ID-only queries perform no
+entity fetches, path false positives are excluded, oversized scalar fallback
+works, invalid patches roll back, stale snapshots stay stable, and retracted
+documents disappear after reopening.
 
 ```sh
+export DATALEVIN_DLMDB_LIBRARY=/path/to/libdlmdb
 python3 examples/jolt/parity/idoc/run.py \
   --jvm-root /path/to/upstream-fc56446e \
-  --jvm-cp /path/to/prepared/jvm.cp \
+  --jvm-cp /path/to/jvm-classpath.txt \
   --jolt /path/to/jolt-v0.8.33
 ```
 
-The harness uses separate fresh paths for Jolt and JVM. `jvm.clj` stores a populated nested document, asserts nonempty results for nested equality, one-segment wildcard, deep wildcard, array membership and range queries, patches nested language and score, closes the connection, reopens the persisted database, and asserts the old index hits disappeared while the new ones appear.
+The original pre-support probe remains available as
+[historical observations](observations.ednl). [Input document](fixture.edn)
 
-[Shared input document](fixture.edn) · [Raw observed values](observations.ednl)
+## Seeded original traces
 
-## Observed result
+`trace-jvm.clj` invokes the unmodified original generator, schedule/digest
+functions, query reference, patch functions and strict-WAL Datalevin handlers
+from pinned JVM `fc56446e29e0384e4ce5e373c29b6c524c263255`. It compares the
+complete JVM query ID sets, point reads and post-mutation documents with the
+original independent reference, and writes one expected value per scheduled
+operation. Jolt executes the same stream through public APIs, checks complete
+results, and validates every final document plus the original verification
+queries after close/reopen.
 
-Pinned JVM `fc56446e29e0384e4ce5e373c29b6c524c263255` passed all five initial queries with result `#{1}`. After patch and close/reopen, the old language and score queries returned `#{}`, and new values returned `#{1}`; the entity read returned the patched nested document.
+The default command uses the upstream 10,000 documents, 1,000 warmup operations
+and 10,000 measured-phase operations per A/C/F workload, seed 42, and
+`:idoc-ratio 30`. The labels are schedule phases. This replay is a correctness
+check and does not compare latency.
 
-Jolt v0.8.33's `datalevin.core` rejects `:db.type/idoc` during schema validation with `Unsupported attribute schema`. A separate ordinary `:db.type/string` attribute transaction carrying a nested map fails with `Unknown attribute or invalid value`; it is not accepted as a successful ordinary map write and does not silently establish indexed-document support. A standalone `pr-str`/`clojure.edn/read-string` round trip of the same nested Clojure value succeeds, which demonstrates only data serialization. The live Jolt REPL independently returned the same IDoc schema rejection. No Jolt IDoc query or patch/index behavior can run through the public API until IDoc schema/value support exists.
+```sh
+python3 examples/jolt/parity/idoc/trace.py \
+  --jvm-root /path/to/upstream-fc56446e \
+  --jvm-cp /path/to/jvm-classpath-with-idoc-bench-dependencies.txt \
+  --jolt /path/to/jolt-v0.8.33 \
+  --output /path/to/fresh-capture
+```
+
+The capture directory contains raw operations and reference rows, exact
+dataset and schedule digests, final documents, closed/reopened query
+expectations and per-workload comparison summaries.
+
+The full replay matched all **33,000** operations, including **7,736** complete
+query ID sets, 12,640 point reads, 4,189 updates and 8,435 read-modify-writes.
+After reopening, it matched 30,000 final documents and 60 verification queries.
+[Per-workload reports](full-trace-summary.edn) · [Capture hashes and revisions](full-verified.json)
+
+## Durability and scope
+
+The JVM runs the original strict-WAL handlers. Jolt uses synchronous DLMDB
+commits with `:wal? false`. The Jolt connection layer explicitly rejects
+`:wal? true` and its durability profile options. The original strict- and
+relaxed-WAL benchmark modes still require shared Jolt WAL support, so this
+replay does not claim equivalent WAL durability or multi-threaded throughput.
+The Jolt document query entry point here requires an attribute, the default
+source, EDN documents, and the map or numeric-range predicates exercised by
+the original workload.

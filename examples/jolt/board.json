@@ -1013,11 +1013,13 @@
     },
     {
       "id": "JOLT-41",
-      "role": "sol",
+      "role": "astra",
       "state": "active",
       "title": "Close IDoc workload parity gaps",
       "requires": [
-        "JOLT-33"
+        "JOLT-33",
+        "JOLT-52",
+        "JOLT-54"
       ],
       "paths": [
         "src/datalevin/**",
@@ -1027,7 +1029,8 @@
       "sources": [
         "benchmarks/idoc-bench"
       ],
-      "claim": "e0cbe6db242b43ebbf1ce7d52651015b"
+      "prior-claim": "e0cbe6db242b43ebbf1ce7d52651015b",
+      "verification-pending": "Full document values and reference matches handled by JOLT-54; strict/relaxed WAL gate awaits JOLT-52 and fresh durability/recovery checks."
     },
     {
       "id": "JOLT-42",
@@ -1054,7 +1057,8 @@
       "state": "ready",
       "title": "Close search workload parity gaps",
       "requires": [
-        "JOLT-33"
+        "JOLT-33",
+        "JOLT-52"
       ],
       "paths": [
         "src/datalevin/**",
@@ -1085,7 +1089,7 @@
     {
       "id": "JOLT-45",
       "role": "sol",
-      "state": "ready",
+      "state": "active",
       "title": "Close DSB and JCC-H workload parity gaps",
       "requires": [
         "JOLT-33"
@@ -1098,7 +1102,8 @@
       "sources": [
         "benchmarks/tpcds-bench",
         "benchmarks/tpch-bench"
-      ]
+      ],
+      "claim": "bbc2cad9185d42ab8b5194cb37ee3df7"
     },
     {
       "id": "JOLT-46",
@@ -1106,7 +1111,8 @@
       "state": "ready",
       "title": "Close write and YCSB workload parity gaps",
       "requires": [
-        "JOLT-33"
+        "JOLT-33",
+        "JOLT-52"
       ],
       "paths": [
         "src/datalevin/**",
@@ -1143,7 +1149,8 @@
         "benchmarks/math-bench",
         "benchmarks/openrulebench"
       ],
-      "claim": "Astra assumed full gates after Sol delivered canonical primitives"
+      "claim": "Astra assumed full gates after Sol delivered canonical primitives",
+      "verification-pending": "Full canonical STATS transactional ingestion at Jolt 12c7e8aa21d20959a61c46bdf5a38e3658bc5e4d and upstream source/JVM fc56446e29e0384e4ce5e373c29b6c524c263255: 1,029,842 rows and 4,945,922 facts after close/reopen. See parity/loader/stats-full-observed.edn. Remaining large loaders, bounded ingestion, full JOB and transactional count execution are separate gates."
     },
     {
       "id": "JOLT-48",
@@ -1211,6 +1218,71 @@
       ],
       "accept": "Independent real JVM/Jolt compare for 21 original tiny base datasets, actual STATS canonical bulk code across two batches and reopen, string and implicit tempid allocation, retractEntity, memory/instant APIs.",
       "verification": "Jolt 77f7535bb018719544f26d7a85de6980b8d68972 and JVM fc56446e29e0384e4ce5e373c29b6c524c263255 matched all original tiny base tuples. STATS 24/123 and 10,225/31,148 remain readable after reopen. The full loader remains active on JOLT-47."
+    },
+    {
+      "id": "JOLT-52",
+      "role": "coordinator",
+      "state": "active",
+      "title": "Build public native KV operations and verify durability and recovery for write, YCSB and search",
+      "requires": [
+        "JOLT-51"
+      ],
+      "paths": [
+        "src/datalevin/jolt/kv.jolt",
+        "src/datalevin/jolt/lmdb.jolt",
+        "src/datalevin/core.jolt"
+      ],
+      "accept": "Coordinator (/root) owns a real named-DBI KV reader/writer, atomic batches, range/ordered scans, prepared operations, cross-process reopen and rollback; run original write/YCSB/search API shapes on the JVM and Jolt. Keep strict/relaxed WAL modes open until crash/recovery is observed, then capture seed, modes, final rows and both source SHAs."
+    },
+    {
+      "id": "JOLT-53",
+      "role": "astra",
+      "state": "done",
+      "title": "Implement original typed double, value uniqueness and unindexed attribute semantics",
+      "requires": [
+        "JOLT-51"
+      ],
+      "paths": [
+        "src/datalevin/jolt/transaction.cljc",
+        "src/datalevin/jolt/ave.jolt",
+        "src/datalevin/jolt/query.cljc",
+        "src/datalevin/core.jolt",
+        "examples/jolt/test/schema_types.clj"
+      ],
+      "accept": "Compare declared doubles including signed zero, infinities and NaN rollback, unique value insert collision versus lookup, and unindexed point/ordered attribute reads against the pinned JVM before and after reopen. Replay original YCSB, DSB and JCC-H controls. Keep full workloads and composite tuple support separate.",
+      "verification": "Jolt 768a204860f4d7384903ea31b27750a3a0c0778a and JVM fc56446e29e0384e4ce5e373c29b6c524c263255 independently passed test/schema_types.clj before/after reopen. Both original YCSB lookups/windows, all ten DSB queries and original JCC-H Q6 control returned actual JVM values. Full workloads remain on JOLT-44–46."
+    },
+    {
+      "id": "JOLT-54",
+      "role": "sol",
+      "state": "done",
+      "title": "Check IDoc indexes and every operation in the full seeded A/C/F functional replay",
+      "paths": [
+        "src/datalevin/jolt/idoc.cljc",
+        "src/datalevin/jolt/idoc_index.jolt",
+        "examples/jolt/parity/idoc/**"
+      ],
+      "requires": [
+        "JOLT-51"
+      ],
+      "accept": "Run original five indexed predicates, patch/RMW on 10,000 docs per A/C/F, 1,000 warmup and 10,000 measured operations per workload. Compare all read/query IDs, updated and final documents and reopen controls with actual strict-WAL JVM and independent reference matcher. Pin both SHA labels. Native WAL remains tracked on JOLT-41 and JOLT-52.",
+      "evidence": {
+        "paths": [
+          "src/datalevin/jolt/idoc.cljc",
+          "src/datalevin/jolt/idoc_index.jolt",
+          "examples/jolt/parity/idoc/README.md",
+          "examples/jolt/parity/idoc/jolt.clj",
+          "examples/jolt/parity/idoc/run.py",
+          "examples/jolt/parity/idoc/trace-jvm.clj",
+          "examples/jolt/parity/idoc/trace-jolt.clj",
+          "examples/jolt/parity/idoc/trace.py",
+          "examples/jolt/parity/idoc/full-trace-summary.edn",
+          "examples/jolt/parity/idoc/full-verified.json"
+        ],
+        "check": "parity/idoc/run.py five-shape paired fixtures; trace-jvm.clj /private/tmp/dtlv-jolt41-idoc-full 10000 1000 10000 A,C,F strict-jvm; trace-jolt.clj for all three full workload captures; trace.py smoke 96/15/150",
+        "result": "All exit 0. Jolt v0.8.33 on 12c7e8aa21d20959a61c46bdf5a38e3658bc5e4d plus recorded IDoc blobs matches actual JVM fc56446e29e0384e4ce5e373c29b6c524c263255 original strict-WAL and independent matcher on all 33,000 operations, 7,736 complete returned ID sets, 30,000 final reopened documents and 60 reopened query controls. Exact ID-only fixture incurs 10 posting scans and zero entity reads. Jolt ran synchronous DLMDB without WAL. Native strict/relaxed WAL remains JOLT-41/JOLT-52."
+      },
+      "verification": "Checked SHA-256 from all sixteen raw JVM/Jolt artifacts, verified totals and reviewed the complete-operation assertions. Jolt's three clean 768a204860f4d7384903ea31b27750a3a0c0778a run receipts match original fc56446e29e0384e4ce5e373c29b6c524c263255 golden operation rows and reference matcher after close/reopen. JOLT-41 remains open for durability modes."
     }
   ]
 }

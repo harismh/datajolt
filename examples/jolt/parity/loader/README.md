@@ -53,12 +53,7 @@ one transaction from the caller's input. The original STATS caller limits
 each batch to 10,000 rows. The full corpus has 1,029,842 rows and 4,945,922
 facts. The bounded prefix produced a 7,110,656-byte DLMDB data file and macOS
 reported 401,408,000 bytes peak RSS for import and reopen in one Jolt process.
-At the same file bytes per fact, the full corpus would occupy roughly 1.13 GB.
-Table mix and page occupancy can change that estimate. The prefix does not
-establish the full corpus peak memory.
-The current DLMDB map defaults to 256 MiB, with an explicit initial size
-supported through `:kv-opts {:mapsize n}`. Automatic resizing, full
-transactional ingestion and the 146 query answers remain separate gates.
+The full original STATS input subsequently passed on Jolt `12c7e8aa21d20959a61c46bdf5a38e3658bc5e4d` with the original loader definitions at JVM revision `fc56446e29e0384e4ce5e373c29b6c524c263255`. Across all eight tables, 1,029,842 rows and 4,945,922 datoms survived close and reopen. The store occupied 1,391,476,736 bytes. The single correctness run used 5,446,238,208 bytes maximum resident memory and took 141.18 seconds including reopen. A native write that exhausts the map now retries after doubling it when there are no active scoped readers. Use the full prepared TSV directory as `STATS_PREPARED` in the command above to repeat this check. The 146 full count queries have separate immutable-store evidence. [Full transactional receipt](stats-full-observed.edn) · [Full immutable count comparison](../stats/full/README.md)
 
 Jolt accepts local persisted options and anonymous memory, with no background
 sampler or WAL. `analyze` realizes exact AVE counts in the snapshot planner.

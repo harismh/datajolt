@@ -1,0 +1,4 @@
+{:row-counts {"badges" 79851, "comments" 174305, "postHistory" 303187, "postLinks" 11102, "posts" 91976, "tags" 1032, "users" 40325, "votes" 328064}, :facts 4945922
+ :jolt "12c7e8aa21d20959a61c46bdf5a38e3658bc5e4d"
+ :upstream-jvm "fc56446e29e0384e4ce5e373c29b6c524c263255"
+ :source-rows 1029842 :data-mdb-bytes 1391476736 :process-wall-seconds 141.18 :maximum-resident-bytes 5446238208}

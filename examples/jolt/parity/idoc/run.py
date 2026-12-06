@@ -28,7 +28,9 @@ def main():
         tmp = Path(tmp)
         env = os.environ.copy()
         env["IDOC_PARITY_FIXTURE"] = str(HERE / "fixture.edn")
-        subprocess.run([args.jolt, "parity/idoc/jolt.clj", str(tmp / "jolt")],
+        subprocess.run([args.jolt, "parity/idoc/jolt.clj", str(tmp / "jolt-index")],
+                       cwd=PROJECT, env=env, check=True)
+        subprocess.run([args.jolt, "parity/idoc/jvm.clj", str(tmp / "jolt-common")],
                        cwd=PROJECT, env=env, check=True)
         java = ["java", "-Xmx700m", "-XX:ActiveProcessorCount=2",
                 "--add-opens=java.base/java.lang=ALL-UNNAMED",
