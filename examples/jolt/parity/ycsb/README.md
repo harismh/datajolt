@@ -1,0 +1,21 @@
+# YCSB parity
+
+The Jolt and JVM drivers use the original workload generator and Datalevin KV and Datalog handlers. Each case loads its own database for warmup and a separate database for measurement. After each phase, both drivers read every application key through the public store and hash all ten fields. The original driver also checks the final record count, the shape of every field, and the complete ordered pages in workload E.
+
+The published configuration uses seed 17, 10,000 initial records, 20,000 warmup operations, 100,000 measured operations, one and eight workers, batch size one, and strict durability. The second capture uses seed 42. Each seed and connection mode has 24 cases from six workloads, two worker counts and two APIs. [Upstream YCSB benchmark](../../../../benchmarks/ycsb-bench/README.md)
+
+## Generate and compare
+
+Use a Jolt v0.8.33 project with the Jolt checkout's `src` and `benchmarks/ycsb-bench/src` on its classpath and set `DATALEVIN_DLMDB_LIBRARY`. For the JVM use the pinned upstream checkout and its benchmark classpath, including `benchmarks/host-control/src` and compiled Datalevin classes. Set `parity` to the absolute path of this directory. Use full 40-character engine commit SHAs and fresh output directories.
+
+```sh
+jolt "$parity/embedded/native.jolt" "$out/jolt" "$jolt_sha" 17 10000 100000 20000 1,8
+clojure -M:jvm "$parity/reference.clj" "$out/jvm" "$jvm_sha" embedded 17 10000 100000 20000 1,8
+bb "$parity/compare.clj" "$out/jolt" "$out/jvm" "$jolt_sha" "$jvm_sha" embedded 17 "$out/compared.edn"
+```
+
+The JVM driver also accepts `remote` to start the original separate Datalevin server on loopback. It records the server's connection topology and uses independent remote Datalog handles by default.
+
+For each phase the verifier checks the exact configuration, the original runner's validation, the completed operation totals, the expected record count including inserts, and acknowledged strict WAL durability. It compares complete field hashes for every single-worker workload and for read-only workload C at eight workers. Eight-worker write workloads can legally interleave updates to the same key. The report retains both observed field hashes and both operation counts for these cases. For workloads without inserts it also checks the deterministic operation mix.
+
+The hash input iterates application keys in generator ordinal order. Each key is followed by the number of fields and the field values in storage order. Strings are UTF-8 with a four-byte big-endian byte length prefix. The field count is a four-byte big-endian integer.
