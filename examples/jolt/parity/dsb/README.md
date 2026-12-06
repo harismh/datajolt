@@ -52,4 +52,24 @@ jolt parity/dsb/replay.clj /path/to/DSB-forms.edn /path/to/DSB-v2 /path/to/obser
 The driver writes every raw row and status, and exits unsuccessfully if
 any binding raises or differs from the published answer.
 
+The Jolt-native SQL compiler also recompiles all 480 original `.sql` files
+from the raw generated workload. Its normalized Datalog forms and their
+projection/null/filter metadata match the pinned JVM compiler for all 480
+cases. The public `d/q` replay against the reopened transactional store
+matched all 480 published rows; the machine-readable results are in
+[sf1-seed42-compiled-observed.ednl](sf1-seed42-compiled-observed.ednl).
+
+To compile the original SQL files inside Jolt and verify them with public
+`d/q` against a transactional database:
+
+```sh
+jolt parity/dsb/verify-compiler.clj "$DSB_PREPARED" DSB-forms.edn "$DSB_DB" compiled-observed.ednl
+```
+
+`DSB-forms.edn` is produced by the pinned JVM `manifest.clj` step above and
+contains the published answers and independent JVM compilation oracle; the
+Jolt process reads the original SQL files from `DSB_PREPARED` and compiles
+them itself. The verified run used Jolt v0.8.33 and compiler source commit
+`b37e15163b6198e45a2ecd7a98ad614e50351477`.
+
 The original native loader also completed all 24 SF1 raw tables. A fresh process verified all 139,693,211 facts, and every serialized column matched the original JVM-fed native store. [Native raw admission and reproduction](RAW.md)
