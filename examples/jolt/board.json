@@ -842,6 +842,290 @@
         "result": "Complete capability investigation. Only JOB has a full-data Jolt replay; materialized STATS matches all 146 bindings on its new fixture. No new throughput claims."
       },
       "verification": "Compared all 16 names with git ls-tree, checked every local report link, reviewed checked-in observations, independently reran worker Jolt/IDoc fixtures and protected previously matched core results."
+    },
+    {
+      "id": "JOLT-34",
+      "role": "sol",
+      "state": "done",
+      "title": "Stream all original prepared STATS tables into a persistent native bulk snapshot",
+      "requires": [],
+      "paths": [
+        "examples/jolt/stats/import*",
+        "examples/jolt/stats/test_import*",
+        "examples/jolt/stats/loader*"
+      ],
+      "accept": "Use tables.json and eight original TSVs, preserve nullable field presence, signed longs and >32-bit eids/refs including dangling targets; atomic publish, abort on malformed input, bounded memory, row/fact validation per table; ensure compatibility with V2 immutable columns and real Jolt reopen. No core or query sources.",
+      "evidence": {
+        "paths": [
+          "examples/jolt/stats/import.py",
+          "examples/jolt/stats/loader.md",
+          "examples/jolt/stats/test_import.py",
+          "examples/jolt/stats/test_import.clj"
+        ],
+        "check": "python3 examples/jolt/stats/test_import.py /private/tmp/dtlv-jolt-stats-loader/import /private/tmp/dtlv-jolt-dec06-PhW4cA/jolt-v0.8.33-aarch64-macos/jolt; import.py on translated small and original prepared tables; load-file stats/test_import.clj in Jolt with full snapshot",
+        "result": "Tiny binary facts verify signed minimum, wide/dangling references, missing versus zero; eight malformed cases and concurrent no-overwrite publication pass. Official translated small fixture validates 24 rows/123 facts. Eight original tables verify 1,029,842 rows / 4,945,922 facts; full and tiny reopen twice in actual Jolt V2. Untimed. Converter is existing full/import.cpp; no query engine changes."
+      },
+      "verification": "Astra independently reran the wide-ID importer, eight malformed cases and concurrent no-replace publication; loaded two independently generated edge fixtures. The 24-row upstream projection imports 123 datoms and the full eight TSVs import 4,945,922 facts. Real v0.8.33 REPL store reopened twice; JOLT-36 covers joined counts."
+    },
+    {
+      "id": "JOLT-35",
+      "role": "luna",
+      "state": "done",
+      "title": "Implement count-only execution of STATS joins over native immutable columns",
+      "requires": [],
+      "paths": [
+        "src/datalevin/jolt/stats_count.jolt",
+        "examples/jolt/full/stats_count*",
+        "examples/jolt/stats/test_count*"
+      ],
+      "accept": "Real Jolt REPL to native operator, all projected source rows preserved with exact multiway multiplicities, primary-key witness including dangling references, signed range/nullable fields, many-to-many, empty and overflow. No output tuple materialization or use of expected counts/query IDs. Reject unsupported forms. Own new files exclusively; coordinator wires core, shared FFI and build.",
+      "evidence": {
+        "paths": [
+          "src/datalevin/jolt/stats_count.jolt",
+          "examples/jolt/full/stats_count.hpp",
+          "examples/jolt/stats/test_count.clj"
+        ],
+        "check": "Pinned-JVM fixture and full-snapshot native check via persistent real Jolt REPL; native build `CXX=clang++ examples/jolt/full/build <fresh-build-dir>`; planner test `jolt stats/test_count.clj <fixture.edn>`.",
+        "result": "Plan/build verified; all 146 original forms lower. Independent final REPL check verified exact count parity 146/146 on full and 146/146 on 24-row fixture; aggregate totals 51,990,639,331 and 440. Edge REPL checks passed n=3 and n=216 covering dangling-key witnesses, weighted joins, empty component and overflow."
+      },
+      "verification": "Independently built Jolt 26048467677f1a92821d3dff8c06b78f57db9d57; materialized JVM fc56446e29e0384e4ce5e373c29b6c524c263255 fixture: 146/146, 91 nonempty, 440 sum. All 146 published full counts matched, 51,990,639,331 sum. Checked signed filters, dangling/existing targets, composite keys, duplicate supports, distinctness restrictions, Cartesian product, zero/representable after intermediate overflow and true signed overflow on separate Jolt and JVM REPLs."
+    },
+    {
+      "id": "JOLT-36",
+      "role": "astra",
+      "state": "done",
+      "title": "Differentially verify STATS public loader and count-only execution",
+      "requires": [
+        "JOLT-34",
+        "JOLT-35"
+      ],
+      "paths": [
+        "examples/jolt/stats/**",
+        "src/datalevin/core.jolt",
+        "src/datalevin/jolt/columns.jolt",
+        "examples/jolt/full/query.cpp",
+        "examples/jolt/full/build"
+      ],
+      "accept": "Cross original 146 inputs with independent counts on the 24-row fixture, edge-case and full-data controls; explicit source SHAs for every report. Commit production source before formal timing.",
+      "evidence": {
+        "paths": [
+          "examples/jolt/stats/README.md",
+          "examples/jolt/stats/check.py",
+          "examples/jolt/stats/edge_cases.py",
+          "examples/jolt/stats/verification.json"
+        ],
+        "check": "Two independent public Jolt REPLs plus original JVM fc56446e29e0384e4ce5e373c29b6c524c263255. Checked all 146 counts on fresh 24-row and complete 1,029,842-row snapshots. JOB bulk/spill/rollback/reopen, competing native publication and all nine small edge query results remained correct.",
+        "result": "Production Jolt 26048467677f1a92821d3dff8c06b78f57db9d57 committed before formal timings. Full original 146/146 with 51,990,639,331 total; 24-row fixture 146/146 with 440 tuples. Official timing/memory reported separately on JOLT-37."
+      },
+      "verification": "Cross-checked the production build on full/fixture and signed-64 overflowing skew; Jolt and JVM SHAs are recorded in the outputs. datasets use unchanged original query EDN."
+    },
+    {
+      "id": "JOLT-37",
+      "role": "coordinator",
+      "state": "active",
+      "title": "Measure all 146 published STATS counts on Jolt and upstream JVM",
+      "requires": [
+        "JOLT-36"
+      ],
+      "paths": [
+        "examples/jolt/parity/stats/full/**"
+      ],
+      "accept": "Parent owns the full published data, original JVM runs and cross-host timing/memory controls. Verify every published answer, identify Jolt and JVM by full commit SHA, preserve warmup/retained per-binding timing and memory protocol."
+    },
+    {
+      "id": "JOLT-38",
+      "role": "luna",
+      "state": "backlog",
+      "title": "Close LDBC-SNB workload parity gaps",
+      "requires": [
+        "JOLT-33"
+      ],
+      "paths": [
+        "src/datalevin/**",
+        "examples/jolt/**"
+      ],
+      "accept": "Implement typed instant storage; bulk loader, ordered limit, recursive graph rules, or-join, grouping and pull. Verify all IC1–IC14 and IS1–IS7, exact original typed SF1 values, with Neo4j and updates clearly scoped.",
+      "sources": [
+        "benchmarks/LDBC-SNB-bench"
+      ]
+    },
+    {
+      "id": "JOLT-39",
+      "role": "sol",
+      "state": "backlog",
+      "title": "Close access-path workload parity gaps",
+      "requires": [
+        "JOLT-33"
+      ],
+      "paths": [
+        "src/datalevin/**",
+        "examples/jolt/**"
+      ],
+      "accept": "Support ordered and unordered limit over AVE plus IDoc/full-text/vector sources and inspectable adaptive plans. Match all five original conventional/adaptive windows and validate early stopping.",
+      "sources": [
+        "benchmarks/access-path-bench"
+      ]
+    },
+    {
+      "id": "JOLT-40",
+      "role": "luna",
+      "state": "backlog",
+      "title": "Close datascript workload parity gaps",
+      "requires": [
+        "JOLT-33"
+      ],
+      "paths": [
+        "src/datalevin/**",
+        "examples/jolt/**"
+      ],
+      "accept": "In-memory loading, db-with/init-db, wide/deep rule execution and original writes. Verify eight simple queries, all wide/deep variants and generated 20K people /100K datoms.",
+      "sources": [
+        "benchmarks/datascript-bench"
+      ]
+    },
+    {
+      "id": "JOLT-41",
+      "role": "sol",
+      "state": "backlog",
+      "title": "Close IDoc workload parity gaps",
+      "requires": [
+        "JOLT-33"
+      ],
+      "paths": [
+        "src/datalevin/**",
+        "examples/jolt/**"
+      ],
+      "accept": "Implement typed nested document persistence, entity reads, five path predicates, patch-index updates and RMW. Require old hits disappear on reopen, then replay seeded A/C/F traces with original oracles.",
+      "sources": [
+        "benchmarks/idoc-bench"
+      ]
+    },
+    {
+      "id": "JOLT-42",
+      "role": "luna",
+      "state": "backlog",
+      "title": "Close math and OpenRuleBench workload parity gaps",
+      "requires": [
+        "JOLT-33"
+      ],
+      "paths": [
+        "src/datalevin/**",
+        "examples/jolt/**"
+      ],
+      "accept": "Support original entity zero, parameterized rules, nonlinear/linear recursion and nonrecursive DAGs. Exact 21 tiny and 42 published OpenRuleBench tasks with independent counts; four math genealogy queries on official data; compare nonempty witnesses.",
+      "sources": [
+        "benchmarks/openrulebench",
+        "benchmarks/math-bench"
+      ]
+    },
+    {
+      "id": "JOLT-43",
+      "role": "sol",
+      "state": "backlog",
+      "title": "Close search workload parity gaps",
+      "requires": [
+        "JOLT-33"
+      ],
+      "paths": [
+        "src/datalevin/**",
+        "examples/jolt/**"
+      ],
+      "accept": "Expose persistent KV/index writer, reopen, search and ranking. Validate known hits, then original Wikipedia/TREC corpus and Lucene comparison.",
+      "sources": [
+        "benchmarks/search-bench"
+      ]
+    },
+    {
+      "id": "JOLT-44",
+      "role": "luna",
+      "state": "backlog",
+      "title": "Close TPC-C workload parity gaps",
+      "requires": [
+        "JOLT-33"
+      ],
+      "paths": [
+        "src/datalevin/**",
+        "examples/jolt/**"
+      ],
+      "accept": "Support doubles, unique-value, composite tuples, strict WAL and atomic read/write transaction, remote modes. Check all five original transactions and contention/rollback on deterministic warehouse data.",
+      "sources": [
+        "benchmarks/tpcc-bench"
+      ]
+    },
+    {
+      "id": "JOLT-45",
+      "role": "sol",
+      "state": "backlog",
+      "title": "Close DSB and JCC-H workload parity gaps",
+      "requires": [
+        "JOLT-33"
+      ],
+      "paths": [
+        "src/datalevin/**",
+        "examples/jolt/**"
+      ],
+      "accept": "Support doubles and numeric expressions/aggregates, SQL null, group/order/limit and correlated plans. Verify 480 DSB bindings and 22 skewed JCC-H queries using original parameter streams and comparators.",
+      "sources": [
+        "benchmarks/tpcds-bench",
+        "benchmarks/tpch-bench"
+      ]
+    },
+    {
+      "id": "JOLT-46",
+      "role": "luna",
+      "state": "backlog",
+      "title": "Close write and YCSB workload parity gaps",
+      "requires": [
+        "JOLT-33"
+      ],
+      "paths": [
+        "src/datalevin/**",
+        "examples/jolt/**"
+      ],
+      "accept": "Public KV and prepared queries, Datalog ordered scans/counts, unique-value, strict/relaxed WAL, concurrency and remote mode. Run the original checked 1M-person batches and seeded YCSB A–F for both APIs/deployment modes.",
+      "sources": [
+        "benchmarks/write-bench",
+        "benchmarks/ycsb-bench"
+      ]
+    },
+    {
+      "id": "JOLT-47",
+      "role": "sol",
+      "state": "backlog",
+      "title": "Run canonical transactional loader/API and close/reopen workloads",
+      "requires": [
+        "JOLT-33"
+      ],
+      "paths": [
+        "src/datalevin/core.jolt",
+        "examples/jolt/parity"
+      ],
+      "accept": "Trace shared harness gaps for STATS, LDBC, DataScript, math and OpenRuleBench: create-conn options, datom, fill-db, empty-db/init-db, conn-from-datoms, schema/opts and analyze. Reuse original loaders and options, prove persisted base counts with the original schemas and run native transaction reads and updates. Immutable STATS/JOB imports cover distinct paths.",
+      "sources": [
+        "benchmarks/stats-ceb",
+        "benchmarks/LDBC-SNB-bench",
+        "benchmarks/datascript-bench",
+        "benchmarks/math-bench",
+        "benchmarks/openrulebench"
+      ]
+    },
+    {
+      "id": "JOLT-48",
+      "role": "luna",
+      "state": "backlog",
+      "title": "Validate full transactional IMDb JOB separately from immutable JOB",
+      "requires": [
+        "JOLT-33",
+        "JOLT-47"
+      ],
+      "paths": [
+        "examples/jolt/full",
+        "src/datalevin/core.jolt"
+      ],
+      "accept": "Load all 277,878,454 original facts into transactional Jolt, run public scoped reads after close/reopen and compare all 113 outputs against pinned JVM. Label scale and transaction versus immutable path explicitly.",
+      "sources": [
+        "benchmarks/JOB-bench"
+      ]
     }
   ]
 }

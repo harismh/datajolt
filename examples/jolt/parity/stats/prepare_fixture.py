@@ -50,10 +50,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("sql", type=Path, help="pinned upstream stats_CEB.sql")
     parser.add_argument("output", type=Path, help="output fixture EDN")
+    parser.add_argument("--prepared", type=Path, help="keep the generated TSVs in a fresh directory for the native importer")
     args = parser.parse_args()
     sql = args.sql.read_bytes()
     if hashlib.sha256(sql).hexdigest() != SQL_SHA256:
         parser.error("SQL differs from the workload pinned by the upstream verifier")
+    if args.prepared is not None:
+        args.prepared.mkdir()
+        prepare(sql, args.prepared)
+        args.output.write_text(fixture_edn(args.prepared))
+        return
     with tempfile.TemporaryDirectory() as temporary:
         root = Path(temporary)
         prepare(sql, root)
