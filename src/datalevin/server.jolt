@@ -4,6 +4,7 @@
             [clojure.java.io :as io]
             [datalevin.core :as d]
             [datalevin.jolt.idoc :as idoc]
+            [datalevin.jolt.kv :as kv]
             [datalevin.jolt.remote-wire :as wire])
   (:import [java.io EOFException]
            [java.net InetAddress ServerSocket Socket]))
@@ -346,10 +347,15 @@
           (let [{:keys [op args] :as message} (wire/read! streams)]
             (if (= :close op)
               (response! streams release!)
-              (do
-                (response! streams
-                  (and (= :kv (:kind session)) (= :get-first-n op) (true? (:string-page message)))
+              (let [page? (and (= :kv (:kind session)) (= :get-first-n op)
+                               (= :nippy-v1 (:string-page message))
+                               (= :string (nth args 3 nil)) (= :data (nth args 4 nil))
+                               (not (nth args 5 nil)) (<= 5 (count args) 6))]
+                (response! streams page?
                   #(case op
+                     :get-first-n (if page?
+                                    (let [[name n bounds] args] (kv/copy-string-page (:handle session) name n bounds))
+                                    (dispatch! session message))
                      :with-db (if (= :datalog (:kind session))
                                 (scope! session op args)
                                 (fail :remote/operation "Read scope requires a Datalog store"))

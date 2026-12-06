@@ -314,7 +314,7 @@
       [(not back?) ab (#{:closed :closed-open} kind) bb (#{:closed :open-closed} kind)]
       (throw (ex-info "Unknown KV range" {:range r})))))
 
-(defn- scan [db name n r kt vt ignore-key?]
+(defn- scan-with [db name n r kt decode-row]
   (let [[forward? start start? stop stop?] (range-args r kt)]
     (with-access [db :read]
       (lmdb/transact (live db) false
@@ -323,10 +323,18 @@
             (if (and n (not (pos? n))) []
                 (lmdb/reduce-bytes t forward? start start? stop stop?
                   (fn [rows k v]
-                    (let [value (when-not (= vt :ignore) (codec/decode vt v))
-                          rows (conj rows (if ignore-key? value [(codec/decode kt k) value]))]
+                    (let [rows (conj rows (decode-row k v))]
                       (if (= n (count rows)) (reduced rows) rows)))
                   []))))))))
+
+(defn- scan [db name n r kt vt ignore-key?]
+  (scan-with db name n r kt
+    (fn [k v]
+      (let [value (when-not (= vt :ignore) (codec/decode vt v))]
+        (if ignore-key? value [(codec/decode kt k) value])))))
+
+(defn copy-string-page [db name n r]
+  (scan-with db name n r :string vector))
 
 (defn get-first-n
   ([db name n r] (get-first-n db name n r :data :data false))

@@ -164,3 +164,36 @@
             (throw (ex-info "Unsupported KV decoding" {:type typ})))]
       (when-not (zero? (.available in)) (throw (ex-info "Trailing bytes in KV value" {:type typ})))
       value)))
+
+
+(defn- scalar-length [^DataInputStream in tag [empty-tag small medium large]]
+  (cond
+    (= tag empty-tag) 0
+    (= tag small) (when (>= (.available in) 1) (bit-xor (.readUnsignedByte in) 128))
+    (= tag medium) (when (>= (.available in) 2) (.readUnsignedShort in))
+    (= tag large) (when (>= (.available in) 4) (.readInt in))))
+
+(defn read-string-vector
+  "Read or validate a bounded slice containing only a vector of Nippy strings.
+   Validation returns true for a complete match. Other Nippy types return nil."
+  [^bytes bytes offset length materialize?]
+  (when (pos? length)
+    (let [in (DataInputStream. (ByteArrayInputStream. bytes (int offset) (int length)))
+          vector-tags (sizes :vector)
+          string-tags (sizes :string)
+          n (scalar-length in (.readUnsignedByte in) vector-tags)
+          end (+ offset length)]
+      (when (and n (<= 0 n (.available in)))
+        (loop [left n values (when materialize? (transient []))]
+          (if (zero? left)
+            (when (zero? (.available in))
+              (if materialize? (persistent! values) true))
+            (when (pos? (.available in))
+              (let [size (scalar-length in (.readUnsignedByte in) string-tags)
+                    remaining (.available in)]
+                (when (and size (<= 0 size remaining))
+                  (.skipBytes in size)
+                  (recur (dec left)
+                         (if materialize?
+                           (conj! values (String. bytes (int (- end remaining)) (int size) "UTF-8"))
+                           values)))))))))))

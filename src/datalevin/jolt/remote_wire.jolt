@@ -1,7 +1,8 @@
 (ns datalevin.jolt.remote-wire
   "Framed loopback protocol shared by the native client and server."
   (:require [clojure.edn :as edn]
-            [clojure.walk :as walk])
+            [clojure.walk :as walk]
+            [datalevin.jolt.kv-codec :as codec])
   (:import [java.io ByteArrayInputStream ByteArrayOutputStream DataInputStream DataOutputStream]
            [java.net Socket]))
 
@@ -10,7 +11,7 @@
 (def max-frame-bytes (* 16 1024 1024))
 (def ^:private magic 0x4a4c5431)
 (def ^:private max-depth 128)
-(def ^:private page-magic 0x4a4c5031)
+(def ^:private page-magic 0x4a4c5032)
 
 (defn streams [^Socket socket]
   (.setTcpNoDelay socket true)
@@ -62,36 +63,38 @@
 (defn write! [{:keys [out]} value]
   (write-frame! out magic (.getBytes ^String (pr-str (encode value)) "UTF-8")))
 
-(defn- string-page? [page]
-  (and (vector? page)
-       (every? (fn [row]
-                 (and (vector? row) (= 2 (count row)) (string? (nth row 0))
-                      (vector? (nth row 1)) (every? string? (nth row 1))))
-               page)))
-
 (defn- check-page-size! [size]
   (when (> size max-frame-bytes)
     (throw (ex-info "Remote frame exceeds the size limit" {:error :remote/frame}))))
 
-(defn- write-page-string! [^DataOutputStream out ^String text]
-  (let [encoded (.getBytes text "UTF-8")
-        size (alength ^bytes encoded)]
+(defn- write-page-field! [^DataOutputStream out ^bytes bytes]
+  (let [size (alength bytes)]
     (check-page-size! (+ (.size out) 4 size))
     (.writeInt out size)
-    (.write out ^bytes encoded)))
+    (.write out bytes)))
+
+(declare failure)
 
 (defn write-page! [{:keys [out] :as streams} {:keys [value] :as response}]
-  (if (and (not (:failed response)) (string-page? value))
+  (cond
+    (:failed response) (write! streams response)
+    (every? (fn [[^bytes key ^bytes bytes]]
+              (and (pos? (alength key))
+                   (codec/read-string-vector bytes 0 (alength bytes) false)))
+            value)
     (let [buffer (ByteArrayOutputStream.)
           payload (DataOutputStream. buffer)]
       (.writeInt payload (count value))
-      (doseq [[key fields] value]
-        (write-page-string! payload key)
-        (check-page-size! (+ (.size payload) 4))
-        (.writeInt payload (count fields))
-        (doseq [field fields] (write-page-string! payload field)))
+      (doseq [[key bytes] value]
+        (write-page-field! payload key)
+        (write-page-field! payload bytes))
       (write-frame! out page-magic (.toByteArray buffer)))
-    (write! streams response)))
+    :else
+    (write! streams
+      (try {:value (mapv (fn [[key bytes]]
+                          [(codec/decode :string key) (codec/decode :data bytes)])
+                        value)}
+           (catch Exception e (failure e))))))
 
 (defn- page-count [^DataInputStream in bytes-per-entry]
   (let [n (.readInt in)]
@@ -99,25 +102,25 @@
       (throw (ex-info "Invalid remote page count" {:error :remote/frame})))
     n))
 
-(defn- read-page-string [^DataInputStream in ^bytes frame]
-  (let [n (page-count in 1)
-        start (- (alength frame) (.available in))]
-    (.skipBytes in n)
-    (String. frame (int start) (int n) "UTF-8")))
-
 (defn- read-string-page [^bytes frame]
   (let [in (DataInputStream. (ByteArrayInputStream. frame))
         rows (page-count in 8)
+        end (alength frame)
         page (loop [i 0 page (transient [])]
                (if (= i rows)
                  (persistent! page)
-                 (let [key (read-page-string in frame)
-                       fields (page-count in 4)
-                       values (loop [j 0 values (transient [])]
-                                (if (= j fields)
-                                  (persistent! values)
-                                  (recur (inc j) (conj! values (read-page-string in frame)))))]
-                   (recur (inc i) (conj! page [key values])))))]
+                 (let [key-size (page-count in 1)
+                       key-start (- end (.available in))
+                       _ (.skipBytes in key-size)
+                       value-size (page-count in 1)
+                       value-start (- end (.available in))
+                       values (codec/read-string-vector frame value-start value-size true)]
+                   (when-not (and (pos? key-size) values)
+                     (throw (ex-info "Invalid remote string page value" {:error :remote/frame})))
+                   (.skipBytes in value-size)
+                   (recur (inc i)
+                          (conj! page [(String. frame (inc (int key-start)) (dec (int key-size)) "UTF-8")
+                                       values])))))]
     (when-not (zero? (.available in))
       (throw (ex-info "Unexpected bytes after remote page" {:error :remote/frame})))
     {:value page}))

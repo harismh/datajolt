@@ -76,7 +76,7 @@
             (and (= op :get-first-n) (handle? target) (= :kv (.-kind ^Handle target))
                  (= :string (nth args 3 nil)) (= :data (nth args 4 nil))
                  (not (nth args 5 nil)))
-            (assoc :string-page true)))))))
+            (assoc :string-page :nippy-v1)))))))
 
 (defn- uri-options [s]
   (let [uri (try (URI. s)
