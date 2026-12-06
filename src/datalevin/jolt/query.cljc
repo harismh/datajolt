@@ -4,6 +4,7 @@
             [datalevin.jolt.query.rules :as rule-engine]
             [datalevin.jolt.query.branches :as branches]
             [datalevin.jolt.query.projection :as projected]
+            [datalevin.jolt.query.reachability :as reach]
             [datalevin.jolt.inputs :as inputs]
             [datalevin.jolt.window :as window]
             [datalevin.jolt.aggregate :as agg]
@@ -217,6 +218,7 @@
 
 (defn- expression-rows [probe row clause]
   (cond
+    (:reach clause) (keep #(match-row row (:terms clause) %) ((:reach clause) probe row))
     (:logical clause) (*nested-evaluator* clause row)
     (:output clause) (when-some [value ((:run clause) row probe)]
                        (inputs/expand row (:output clause) value))
@@ -432,8 +434,9 @@
                   (probe e a v)))
         {:keys [parsed clauses] :as compiled} (if (instance? PreparedQuery query) query (prepare query))]
     (let [{:keys [qfind qin]} parsed
-          compiled-rule-calls (filterv #(= :rule (:kind %)) clauses)
           {:keys [rows scalars variables rules]} (inputs/prepare qin args)
+          clauses (reach/specialize clauses variables rules)
+          compiled-rule-calls (filterv #(= :rule (:kind %)) clauses)
           rule-goals (vec (for [{:keys [name terms]} compiled-rule-calls
                                 row rows]
                             {:name name

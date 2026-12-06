@@ -1184,11 +1184,11 @@
     {
       "id": "JOLT-48",
       "role": "luna",
-      "state": "ready",
+      "state": "done",
       "title": "Validate full transactional IMDb JOB separately from immutable JOB",
       "requires": [
         "JOLT-33",
-        "JOLT-47"
+        "JOLT-59"
       ],
       "paths": [
         "examples/jolt/full",
@@ -1197,7 +1197,8 @@
       "accept": "Load all 277,878,454 original facts into transactional Jolt, run public scoped reads after close/reopen and compare all 113 outputs against pinned JVM. Label scale and transaction versus immutable path explicitly.",
       "sources": [
         "benchmarks/JOB-bench"
-      ]
+      ],
+      "verification": "Full original 21 CSV table job/db admissions plus analyze and close at Jolt 8b0f9d0e521161305c6df539607e2860ac28b35a, transactional synchronous DLMDB. Two clean reader processes at b28b50858fcad227cb276cddd945d7a77f943539 verified revision 21, all 277878454 facts and 113/113 exact pinned JVM fc56446e29e0384e4ce5e373c29b6c524c263255 rows. All 81 attribute counts match independent admission. Independent replay 20.79 s and 2845278208 B max RSS. See examples/jolt/parity/transactional-job/original-verified.edn. The general loader card separately tracks non-JOB workloads."
     },
     {
       "id": "JOLT-49",
@@ -1413,7 +1414,7 @@
     {
       "id": "JOLT-59",
       "role": "sol",
-      "state": "active",
+      "state": "done",
       "title": "Implement a bounded native transactional bulk path and recover the full IMDb JOB at scale",
       "requires": [
         "JOLT-39",
@@ -1429,13 +1430,34 @@
         "src/datalevin/jolt/columns.jolt"
       ],
       "accept": "Use the real public Datalog transaction store with its actual write and read transactions; full original 277878454 facts, close, new process, all 113 unchanged public d/q rows vs JVM fc56446e. Account for partial failure/retry, revision, later writes, old views, native ownership, disk and RSS. Reuse mapped native planning when warranted without substituting immutable snapshots. Record true progress if full storage still pending. Coordinates JOLT-47 and JOLT-48.",
-      "claim": "39ed89cdb7ac4252835e0f67c1362059",
-      "checkpoint": "Native one-batch d/fill-db of all 277878454 canonical JOB Datoms passed analysis and new-process 113/113; b28b5085 separately supports later writes, stale reads and bounded attribute probes. Original 21-table CSV loader is running."
+      "checkpoint": "Native one-batch d/fill-db of all 277878454 canonical JOB Datoms passed analysis and new-process 113/113; b28b5085 separately supports later writes, stale reads and bounded attribute probes. Original 21-table CSV loader is running.",
+      "evidence": {
+        "paths": [
+          "examples/jolt/full/columns.hpp",
+          "examples/jolt/full/query.cpp",
+          "src/datalevin/jolt/columns.jolt",
+          "src/datalevin/jolt/lmdb.jolt",
+          "src/datalevin/jolt/transactional_columns.jolt",
+          "src/datalevin/jolt/transactional_ingest.jolt",
+          "src/datalevin/core.jolt",
+          "examples/jolt/parity/transactional-job/README.md",
+          "examples/jolt/parity/transactional-job/original-verified.edn",
+          "examples/jolt/parity/transactional-job/original-csv-rows.ednl",
+          "examples/jolt/parity/transactional-job/original-attribute-counts.edn",
+          "examples/jolt/parity/transactional-job/verify-counts.clj",
+          "examples/jolt/parity/transactional-job/replay.clj",
+          "examples/jolt/parity/transactional-job/tiny.clj",
+          "examples/jolt/parity/transactional-job/retained-full.clj"
+        ],
+        "check": "Real original job/db with typed public fill-db binding on all 21 CSVs (8b0f9d0e with ad73f6f8 compatibility); new process replay.clj verify at 21 on clean b28b5085; verify-counts.clj; actual Jolt tiny interrupt/seed/verify, full cloned-store retained-full, and clean test-jolt",
+        "result": "Original CSV job/db committed all 21 tables, analyzed and closed 277878454 facts. New process reopened revision 21 and matched 113/113 exact pinned JVM public query relations; all 81 attribute counts also match independent one-batch canonical Datom admission. Original loader 1288.11s, 3530162176-byte data.mdb; reopened read 19.74s, max RSS 2856468480 bytes. Interruption/retry, explicit rollback, disjoint-group publication, full point write and retained/closed/reopened views passed. Large typed ingestion uses synchronous native DLMDB; broad explicit write transactions retain existing materialized fallback."
+      },
+      "verification": "Independent new Jolt REPL opened the completed 21-table original JOB store with reader b28b50858fcad227cb276cddd945d7a77f943539, verified revision 21, all 277878454 facts and all 113 JVM fc56446e original rows; 20.79 s whole process, 2845278208 B max RSS. Checked worker receipt, 81 attribute counts, old and new snapshots, later writes, atomic final cast fill and independent crash/retry."
     },
     {
       "id": "JOLT-60",
       "role": "sol",
-      "state": "ready",
+      "state": "active",
       "title": "Admit the full typed LDBC SF1 corpus with bounded sparse transactional storage and original public fill-db",
       "requires": [
         "JOLT-59"
@@ -1445,7 +1467,8 @@
         "src/datalevin/core.jolt",
         "examples/jolt/parity/ldbc/**"
       ],
-      "accept": "Run all 18 original SF1 CSV constructors through public d/fill-db with sparse 64-bit IDs, dates, identities, cardinality-many, duplicates and overlapping batches. Verify atomic retry, stale views and selective native EAV/AVE reads after reopen without materializing all entities. Record 55085334 source facts, 55076359 unique EAVs and compare representative typed values with pinned JVM fc56446e. The full 21-query and harness gate stays on JOLT-38."
+      "accept": "Run all 18 original SF1 CSV constructors through public d/fill-db with sparse 64-bit IDs, dates, identities, cardinality-many, duplicates and overlapping batches. Verify atomic retry, stale views and selective native EAV/AVE reads after reopen without materializing all entities. Record 55085334 source facts, 55076359 unique EAVs and compare representative typed values with pinned JVM fc56446e. The full 21-query and harness gate stays on JOLT-38.",
+      "claim": "5e2c327e50a04b488a6c6d24cabc01af"
     },
     {
       "id": "JOLT-61",
