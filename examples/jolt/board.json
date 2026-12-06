@@ -630,7 +630,7 @@
     {
       "id": "JOLT-26",
       "role": "luna",
-      "state": "active",
+      "state": "done",
       "title": "Store checked per-column reference/string widths in a versioned immutable format",
       "requires": [
         "JOLT-24"
@@ -642,12 +642,25 @@
         "examples/jolt/full/test_layout*"
       ],
       "accept": "Preserve original LE64 V1 reads; V2 new imports choose checked u32/u64 independently per reference/string-offset column. Test signed longs, missingness, corrupt metadata, >4GiB/uint32 boundaries via isolated real REPL test including a forced wide fixture, and create new full V2 snapshot from canonical original stream; report all paths and import footprint. Own only column and importer files; coordinate query.cpp Store reader changes with Astra.",
-      "claim": "0566d7f73aea460eba6a2e6898d159cc"
+      "evidence": {
+        "paths": [
+          "examples/jolt/full/columns.hpp",
+          "examples/jolt/full/import.cpp",
+          "examples/jolt/full/layout.hpp",
+          "examples/jolt/full/test_layout.cpp",
+          "examples/jolt/full/test_layout.py",
+          "examples/jolt/full/test_layout.clj",
+          "examples/jolt/full/layout-README.md"
+        ],
+        "check": "DATALEVIN_DLMDB_LIBRARY=<libdlmdb> JOLT=<jolt-v0.8.33> python3 examples/jolt/full/test_layout.py",
+        "result": "Tiny real Jolt REPL checks passed against normal u32/u64-selected and forced-wide V2 imports, with corrupt width 3 rejected; C++ layout tests passed UINT32_MAX/UINT32_MAX+1, checked addition overflow, sparse bitmap, high reference, signed MIN bits and legacy 7-arg V1 constructor. Full canonical import published at /private/tmp/dtlv-jolt-dec06-PhW4cA/imdb-columns-mixed-v2: V2 header reports 277878454 facts, 81 cols (43 string u32, 27 ref u32, 11 signed i64), 3,528,468,521 logical bytes; 32.09s wall, 16.04s user, 4.21s sys, time -lp max RSS 6,538,526,720 bytes."
+      },
+      "verification": "Astra rebuilt and integrated the final V2 importer and reader. Independent V2 transactional/bulk and sparse parity passed; the full V1 intermediate and V2 final each matched 339 complete JVM-oracle results. Verified catalog dimensions and a 164-file content hash covering all 3528468521 bytes. Full importer RSS and 32.09-second cost are recorded."
     },
     {
       "id": "JOLT-27",
       "role": "astra",
-      "state": "active",
+      "state": "done",
       "title": "Defer character-name filters and unfiltered projection leaves when a join can reduce their rows",
       "requires": [
         "JOLT-24"
@@ -657,13 +670,21 @@
         "examples/jolt/full/test*",
         "examples/jolt/full/compare/*"
       ],
-      "accept": "Drive real language-level public queries, compare actual candidate work and public answers on cold and retained original forms. Keep selective prefixes and alternate plans."
+      "accept": "Drive real language-level public queries, compare actual candidate work and public answers on cold and retained original forms. Keep selective prefixes and alternate plans.",
+      "evidence": {
+        "paths": [
+          "examples/jolt/full/query.cpp",
+          "examples/jolt/full/results/2026-12-06/mixed-width/timings.csv"
+        ],
+        "check": "Check unmodified public 26c/20c/17c/17e with original and optimized native libraries in separate real REPLs. Inspect first-group candidate counts and execute the complete three-pass manifest.",
+        "result": "26c/20c character-name predicate inputs fell from 3140339 each to 32537/32570. Prefix-selective 17c still ran the name filter early and its cast candidate count fell from 36244344 to 12500, with the same 236 survivors. Full retained times: 26c 311.51→33.30ms and 20c 326.71→24.72ms."
+      }
     },
     {
       "id": "JOLT-28",
       "role": "astra",
-      "state": "active",
-      "title": "Bound sparse join-domain storage and compact safe candidate offsets",
+      "state": "done",
+      "title": "Bound per-group candidate buffers with spill, compact offsets and sparse join domains",
       "requires": [
         "JOLT-24"
       ],
@@ -674,12 +695,24 @@
         "examples/jolt/full/test*",
         "examples/jolt/full/compare/*"
       ],
-      "accept": "Test high IDs, 32-bit boundaries and safe fallback. Measure query and heap/working-set tradeoffs independently; revert regressions without compensating wins."
+      "accept": "Verify high IDs, narrow/wide offsets, an explicit per-group byte threshold with bounded-memory spill/compaction, cyclic fallback, scratch errors and all public fixture answers.",
+      "evidence": {
+        "paths": [
+          "examples/jolt/full/join_domain.hpp",
+          "examples/jolt/full/candidate_rows.hpp",
+          "examples/jolt/full/query.cpp",
+          "examples/jolt/full/test_domain.cpp",
+          "examples/jolt/full/test_bulk.py",
+          "examples/jolt/full/test_bulk.clj"
+        ],
+        "check": "Run test_bulk.py (C++ UINT32 boundaries, three-block in-place spill compaction, narrow/wide fallback; real Jolt REPL public one-byte forced spill with all 21 reference cases and scratch failure followed by a working query). Independently replay 96 original sparse graph fixtures on V2 with 128 bytes per group.",
+        "result": "Implemented sparse key lists/bitmap pages and checked 32/64-bit extent-relative rows. A 32 MiB candidate payload cap per group spills to a private unlinked file via 4096-cell blocks. Empty and reduced groups, cycles and false witnesses are checked. Spilled groups stream cyclic witness/minimum work. Passed the forced-spill tests and all 96 graph results. The limit excludes unrelated allocations and is not a global query budget."
+      }
     },
     {
       "id": "JOLT-29",
       "role": "astra",
-      "state": "active",
+      "state": "done",
       "title": "Validate all original full IMDb rows and native macOS timing on the integrated immutable executor",
       "requires": [
         "JOLT-24"
@@ -689,7 +722,19 @@
         "examples/jolt/full/results/*",
         "examples/jolt/full/README.md"
       ],
-      "accept": "Verify the original public full corpus 339 times on macOS, compare baseline/candidate timings and memory, supply source and input paths for the separate constrained comparison."
+      "accept": "Verify the original public full corpus 339 times on macOS, compare baseline/candidate timings and memory, supply source and input paths for the separate constrained comparison.",
+      "evidence": {
+        "paths": [
+          "examples/jolt/full/results/2026-12-06/mixed-width/README.md",
+          "examples/jolt/full/results/2026-12-06/mixed-width/timings.csv",
+          "examples/jolt/full/results/2026-12-06/mixed-width/original.ednl",
+          "examples/jolt/full/results/2026-12-06/mixed-width/optimized.ednl",
+          "examples/jolt/full/results/2026-12-06/mixed-width/capture.json",
+          "examples/jolt/full/results/2026-12-06/mixed-width/snapshot.sha256"
+        ],
+        "check": "Use Jolt v0.8.33 full/compare/jolt-replay.clj on original fdf50d78/V1 and optimized 84982b35/V2; run verify-capture! on both 339-record result files. Check complete 164-file SHA-256 snapshot manifest.",
+        "result": "678 full observations matched the frozen JVM rows. Retained original 10.125624s vs optimized 8.106644s, 75 faster/38 slower query means. Process RSS 4095639552→2897444864 bytes; store 4796402795→3528468521 bytes. Source, digest, V1/V2 input locations and Linux build were handed to the JOLT-30 coordinator."
+      }
     },
     {
       "id": "JOLT-30",

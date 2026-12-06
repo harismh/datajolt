@@ -28,3 +28,24 @@ The test uses only a 10-record synthetic stream. It checks string and narrow
 reference width 4, reference width 8 above `UINT32_MAX`, signed extrema,
 sparse presence, forced width 8, and rejection of width 3 without scanning any
 full-corpus input.
+
+## Full canonical import evidence
+
+The original 5,991,691,152-byte canonical input
+`/private/tmp/sol-bench-sources.vDKIua/job-facts.bin` was imported to the fresh
+published directory
+`/private/tmp/dtlv-jolt-dec06-PhW4cA/imdb-columns-mixed-v2`. The V2 header
+records 277,878,454 facts across 81 columns: 43 string columns and 27 reference
+columns use 4-byte cells, while 11 signed-long columns use 8-byte cells. No
+canonical reference or string offset needed a wide column.
+
+The two-pass import took 32.09 seconds wall time (16.04 user, 4.21 system); its
+`time -lp` maximum RSS field was 6,538,526,720 bytes. The snapshot has
+3,528,468,521 logical bytes (3.3 GiB allocated):
+
+| Files | Bytes |
+| --- | ---: |
+| `strings.bin` | 1,862,438,746 |
+| `.v` value files | 1,620,888,104 |
+| `.b` presence files | 45,137,879 |
+| `catalog.tsv` | 3,792 |

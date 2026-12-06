@@ -4,6 +4,8 @@ All 113 unchanged Datalevin JOB forms returned the same rows as a separate JVM r
 
 The [full query-by-query Jolt versus upstream JVM comparison](compare/README.md) records all 113 results from both engines, individual timings, win counts and the scoped transactional fixture check.
 
+The [mixed-width and bounded-candidate comparison](results/2026-12-06/mixed-width/README.md) reports the subsequent 8.107-second retained suite, all 339 result checks per build, and memory limits.
+
 ## Selective immutable joins
 
 A new process ran all 113 original public `d/q` calls three times on the same 277,878,454-fact snapshot for each build. Every pass matched the independently generated JVM rows: 108 nonempty relations and five empty. The old and new series used the same query order, arm64 host and Jolt v0.8.33. OS pages could be warm from earlier runs. [Per-query timings for both builds](results/2026-12-06/native-perf.csv)
