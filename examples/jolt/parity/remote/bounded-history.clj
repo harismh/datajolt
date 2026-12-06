@@ -1,4 +1,5 @@
-(require '[datalevin.core :as d])
+(require '[datalevin.core :as d]
+         '[datalevin.jolt.remote-history :as history])
 
 (def schema
   {:item/id {:db/valueType :db.type/long :db/unique :db.unique/value}
@@ -87,6 +88,47 @@
     (assert (probe #(d/fill-transactional-columns! conn "unused" 0)
                    "Typed Datom admission requires a supported single-valued schema without ordinary writes or WAL"))
     (assert (zero? (:revision @conn)))))
+
+(defn historical-reads [database]
+  (let [triples (fn [rows] (mapv (juxt :e :a :v) rows))]
+    [(d/entid database [:item/id 1])
+     (d/q '[:find ?e :in $ ?v :where [?e :item/code ?v]] database 12)
+     (triples (d/index-range database :item/code 10 14))
+     (triples (d/seek-datoms database :ave :item/code 11 nil 3))
+     (triples (d/rseek-datoms database :ave :item/code 14 nil 3))]))
+
+(with-open [c (d/get-conn (str (first *command-line-args*) "-ranges") schema)]
+  (d/enable-bounded-remote-writes! c)
+  (d/transact! c (mapv (fn [e] {:db/id e :item/id e :item/code (+ 10 e)}) (range 1 9)))
+  (let [rng (java.util.Random. 42)
+        snapshots
+        (mapv (fn [_]
+                (let [db @c
+                      expected (historical-reads db)
+                      e (inc (.nextInt rng 8))]
+                  (d/transact! c [[:db/add e :item/code (+ 10 (.nextInt rng 7))]])
+                  [db expected]))
+              (range 24))]
+    (d/transact! c [[:db/retractEntity 1] {:db/id 11 :item/id 1 :item/code 12}])
+    (with-redefs [history/visit-eav (fn [& _] (throw (ex-info "Unexpected entity scan" {})))]
+      (doseq [[db expected] snapshots]
+        (assert (= expected (historical-reads db))))))
+  ;; Compare an older store's history across a period without a retraction index.
+  (let [old @c
+        expected (historical-reads old)]
+    (with-redefs [history/record-retractions! (fn [& _] nil)]
+      (d/transact! c [[:db/add 11 :item/code 90]]))
+    (d/transact! c [[:db/add 11 :item/code 91]])
+    (assert (= expected (historical-reads old)))))
+
+(with-open [c (d/get-conn (str (first *command-line-args*) "-overflow")
+                          {:tag {:db/valueType :db.type/string}})]
+  (d/enable-bounded-remote-writes! c)
+  (let [long-value (apply str (repeat 600 "x"))]
+    (d/transact! c [{:db/id 1 :tag long-value}])
+    (let [old @c]
+      (d/transact! c [[:db/add 1 :tag "small"]])
+      (assert (= [[1 long-value]] (mapv (juxt :e :v) (d/index-range old :tag nil nil)))))))
 
 (println "BOUNDED-TRANSACTIONAL-HISTORY-VERIFIED")
 (shutdown-agents)

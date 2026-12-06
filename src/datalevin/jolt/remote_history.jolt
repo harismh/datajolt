@@ -28,6 +28,53 @@
   (when-let [raw (lmdb/lookup native (str "e/" eid))]
     (not-empty (record-at native eid revision (edn/read-string raw)))))
 
+(defn- retired-key [ave-key]
+  ;; Keep the same length and ordering as the live "a/" keys.
+  (str "r/" (subs ave-key (count ave/prefix))))
+
+(defn record-retractions! [native h schema changes revision]
+  (let [head (:revision h)
+        previous (:remote-ave-history h)
+        ;; A store written by an earlier runtime can have a gap. Only the
+        ;; subsequent interval has complete indexed retractions.
+        index (if (= head (:through previous)) previous {:from head :overflow #{}})]
+    (assoc
+      (reduce
+        (fn [index {:keys [e a v added]}]
+          (if (or added (get-in schema [a :db/noindex]))
+            index
+            (let [key (ave/fact-key (get-in schema [a :db/valueType]) e a v)]
+              (if (and key (<= (count key) (nth native 2)))
+                (do (lmdb/store! native (retired-key key) (sparse/encode [e a v])) index)
+                (update index :overflow conj a)))))
+        index changes)
+      :through revision)))
+
+(defn indexed-range [native h attr forward? start end limit]
+  (let [{:keys [from through overflow]} (:remote-ave-history h)
+        revision (:revision h)]
+    (when (and from (:head-revision h) (= through (:head-revision h))
+               (<= from revision)
+               (if attr (not (contains? overflow attr)) (empty? overflow)))
+      (let [read-range
+            (fn [lower upper]
+              (lmdb/reduce-bytes native forward? (.getBytes ^String lower "UTF-8") true
+                                 (.getBytes ^String upper "UTF-8") true
+                (fn [found k raw]
+                  (let [[e a v :as triple] (edn/read-string (String. ^bytes raw "UTF-8"))]
+                    (if (contains? (get (entity native e revision) a) v)
+                      (let [key (subs (String. ^bytes k "UTF-8") (count ave/prefix))
+                            found (assoc found key triple)]
+                        (if (= (count found) limit) (reduced found) found))
+                      found)))
+                (sorted-map)))
+            ;; Each source's first N visible keys suffice for the first N
+            ;; distinct keys of the union, even when the two sources overlap.
+            candidates (into (read-range start end)
+                             (read-range (retired-key start) (retired-key end)))
+            ordered (map val (if forward? (seq candidates) (rseq candidates)))]
+        (vec (if limit (take limit ordered) ordered))))))
+
 (defn put-entity! [native eid previous-revision revision attrs]
   (let [key (str "e/" eid)]
     (when-let [raw (lmdb/lookup native key)]

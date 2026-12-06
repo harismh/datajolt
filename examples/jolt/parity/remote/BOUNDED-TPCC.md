@@ -15,8 +15,13 @@ the database revision in the same native transaction. Indexable writes
 gather their touched entities and existing identity owners with exact
 probes. The existing materialized transaction path handles mutations
 whose required index probes cannot be bounded. Old entity point reads
-use revision history. Historical attribute scans can stream the entity
-records. History increases disk usage with each modified entity revision.
+use revision history. For historical AVE reads, the transaction records
+the keys of retracted indexed facts. An exact lookup, range or seek
+combines matching live and retired keys and checks each candidate against
+the requested entity revision. The database records the revision interval
+covered by this index. Earlier snapshots and attributes with unencodable
+keys use the entity scan. Storage grows with modified entity revisions
+and distinct retracted index keys.
 
 The server enables this route when opening supported ordinary stores.
 Existing sparse and typed-column stores keep their own formats.

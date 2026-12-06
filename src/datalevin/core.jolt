@@ -667,6 +667,12 @@
   (reduce (fn [counts {:keys [a added]}]
             (update counts a (fnil + 0) (if added 1 -1))) counts changes))
 
+(defn- index-changes! [txn h schema changes revision]
+  (cond-> (assoc h :ave-overflow
+                 (reduce (partial maintain-index! txn schema) (:ave-overflow h) changes))
+    (:remote-history h)
+    (assoc :remote-ave-history (history/record-retractions! txn h schema changes revision))))
+
 (defn- write-materialized-forms! [source-conn txn h prior forms revision]
   (let [before (if (and prior (= (:revision h) (:revision prior)))
                  prior
@@ -677,9 +683,9 @@
         (tx/apply-tx schema (:entities before-data) (:high-id h)
                      forms (:identity-index before-data) (:ave before-data))
         changes (remove :report-only tx-data)
-        overflow (reduce (partial maintain-index! txn schema) (:ave-overflow h) changes)
-        after-h (cond-> (assoc h :schema schema :revision (or revision (inc (:revision h)))
-                               :high-id high-id :ave-overflow overflow)
+        revision (or revision (inc (:revision h)))
+        after-h (cond-> (assoc (index-changes! txn h schema changes revision)
+                               :schema schema :revision revision :high-id high-id)
                   (:sparse-base h) (update :fact-counts update-fact-counts changes))
         text-index (update-ranked-index txn schema (:opts h) (:entities before-data) entities
                                         changes (:text-index before-data))]
@@ -708,8 +714,8 @@
                                (when-not (get-in schema [attr :db/noindex])
                                  (ava-scan txn (assoc h :schema schema) attr value))))]
       (let [changes (remove :report-only tx-data)
-            overflow (reduce (partial maintain-index! txn schema) (:ave-overflow h) changes)
-            next-h (assoc h :schema schema :revision revision :high-id high-id :ave-overflow overflow)
+            next-h (assoc (index-changes! txn h schema changes revision)
+                          :schema schema :revision revision :high-id high-id)
             scope (when prior (.-scope ^Database prior))
             before (if (and prior (= (:revision prior) (:revision h))) prior (snapshot source-conn h nil))
             after (Database. source-conn schema (database-options next-h) revision high-id (atom nil) scope)]
@@ -1137,11 +1143,13 @@
          (<= (count lower) (nth txn 2)))))
 
 (defn- scan-ave [txn h attr lower upper]
-  (when (native-ave-range? txn h attr lower)
-    (if (neg? (compare lower upper))
-      (lmdb/reduce-entries txn lower upper
-                           (fn [triples _ raw] (conj triples (edn/read-string raw))) [])
-      [])))
+  (when (native-ave-range? txn (dissoc h :head-revision) attr lower)
+    (cond
+      (not (neg? (compare lower upper))) []
+      (:head-revision h) (when (:remote-history h)
+                           (history/indexed-range txn h attr true lower upper nil))
+      :else (lmdb/reduce-entries txn lower upper
+              (fn [triples _ raw] (conj triples (edn/read-string raw))) []))))
 
 (defn- ava-scan [txn h attr value]
   (when-let [prefix (ave/attribute-prefix attr)]
@@ -1740,13 +1748,16 @@
           (check-indexed! db x)
           (with-snapshot-txn db
             (fn [txn h]
-              (when (native-ave-range? txn h nil bound)
+              (when (native-ave-range? txn (dissoc h :head-revision) nil bound)
                 (let [stop (if forward? (ave/upper-bound ave/prefix) ave/prefix)]
-                  (lmdb/reduce-bytes txn forward? (.getBytes ^String bound "UTF-8") true
-                                     (.getBytes ^String stop "UTF-8") true
-                                     (fn [out _ value]
-                                       (let [out (conj out (edn/read-string (String. ^bytes value "UTF-8")))]
-                                         (if (= (count out) limit) (reduced out) out))) []))))))]
+                  (if (:head-revision h)
+                    (when (:remote-history h)
+                      (history/indexed-range txn h nil forward? bound stop limit))
+                    (lmdb/reduce-bytes txn forward? (.getBytes ^String bound "UTF-8") true
+                                       (.getBytes ^String stop "UTF-8") true
+                                       (fn [out _ value]
+                                         (let [out (conj out (edn/read-string (String. ^bytes value "UTF-8")))]
+                                           (if (= (count out) limit) (reduced out) out))) [])))))))]
     (if native (as-datoms native)
       (let [key-of (fn [d]
                      (seek-prefix db index (if (= :ave index) [(:a d) (:v d) (:e d)]
