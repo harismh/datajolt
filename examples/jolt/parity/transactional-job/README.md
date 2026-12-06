@@ -89,3 +89,15 @@ For the full-size point write, run `retained-full.clj` with
 The test forces whole-snapshot materialization to fail, commits a point
 change, and checks old and new reads, the live prepared query, and a
 post-write scan spanning multiple pages.
+
+## Verified full run
+
+The original 21-table CSV loader admitted 277,878,454 facts, completed
+`analyze`, and closed revision 21. A fresh process matched all 113 pinned
+JVM result relations in 19.74 seconds and matched the independently
+admitted typed corpus for all 81 per-attribute counts. The original load
+process took 1,288.11 seconds including upfront source validation, and its
+DLMDB data file was 3,530,162,176 bytes. See [full provenance](original-verified.edn),
+[all result rows](original-csv-rows.ednl), and [per-attribute counts](original-attribute-counts.edn).
+The direct preparation control and single-batch public Datom replay have
+[separate receipts](canonical-verified.edn).
