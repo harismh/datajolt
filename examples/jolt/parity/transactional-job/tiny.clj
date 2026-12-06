@@ -1,4 +1,4 @@
-(require '[datalevin.core :as d])
+(require '[datalevin.core :as d] '[datalevin.jolt.transactional-columns :as native])
 
 (def root (System/getenv "DATALEVIN_TRANSACTIONAL_JOB_TEST"))
 (def dbpath (str root "/store"))
@@ -13,7 +13,7 @@
 (def override [["Second" 2001]])
 
 (defn seed []
-  (let [conn (d/create-conn dbpath schema {:wal? false})]
+  (let [conn (d/get-conn dbpath schema {:wal? false})]
     (try
       (try
         (d/fill-transactional-columns! conn (str root "/columns") 9)
@@ -22,9 +22,19 @@
           (assert (= 9 (:expected-facts (ex-data e))))))
       (assert (= 0 (:revision (d/db conn))))
       (assert (empty? (d/datoms (d/db conn) :eav)))
-      (let [receipt (d/fill-transactional-columns! conn (str root "/columns") 8)]
-        (assert (= {:facts 8 :high-id 52 :revision 1}
-                   (select-keys receipt [:facts :high-id :revision]))))
+      (let [as-datoms (fn [rows] (map (fn [[e a v]] (d/datom e a v)) rows))
+            first-group [[1 :film/name "Second"] [1 :film/year 2002] [2 :film/name "First"] [2 :film/year 2001]
+                         [3 :film/name "Uncredited"]]
+            second-group [[50 :credit/film 1] [51 :credit/film 2] [52 :credit/film 2]]
+            [prior after] (binding [d/*transactional-column-fill* true]
+                            (let [prior (d/fill-db (d/db conn) (as-datoms first-group))]
+                              [prior (d/fill-db prior (as-datoms second-group))]))]
+        (assert (= [52 2] ((juxt :high-id :revision) after)))
+        (assert (= 5 (d/count-datoms prior nil nil nil)))
+        (assert (nil? (d/entity prior 50)))
+        (assert (empty? (d/q films prior)))
+        (assert (= 3 (d/count-datoms after nil :credit/film nil)))
+        (assert (= 8 (count (d/datoms after :eav)))))
       (finally (d/close conn)))))
 
 (defn verify []
@@ -60,5 +70,11 @@
       (finally (d/close conn)))))
 
 (case (System/getenv "DATALEVIN_TRANSACTIONAL_JOB_PHASE")
+  "interrupt" (let [conn (d/create-conn (str root "/store") schema {:wal? false})
+                    stage! native/stage!]
+                (with-redefs [native/stage! (fn [txn dir group]
+                                             (stage! txn dir group)
+                                             (.halt (Runtime/getRuntime) 77))]
+                  (d/fill-transactional-columns! conn (str root "/columns") 8)))
   "seed" (do (seed) (println "TRANSACTIONAL-JOB-TINY-SEED-OK"))
   "verify" (do (verify) (println "TRANSACTIONAL-JOB-TINY-REOPEN-OK")))

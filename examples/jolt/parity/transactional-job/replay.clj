@@ -23,6 +23,22 @@
         (println "TRANSACTIONAL-JOB-ADMITTED" (:facts receipt) (:revision receipt)))
       (finally (d/close conn)))))
 
+(defn seed-canonical []
+  (let [manifest (str source "/schema.tsv")
+        file (System/getenv "DATALEVIN_JOB_FACTS")
+        schema (read-manifest manifest)
+        initial (d/empty-db dbpath schema {:closed-schema? true :kv-opts {:mapsize 100000}})]
+    (try
+      (let [stream (d/canonical-datoms file manifest facts)
+            after (binding [d/*transactional-column-fill* true] (d/fill-db initial stream))]
+        (assert (= :done (d/analyze after)))
+        (assert (= facts (d/count-datoms after nil nil nil)))
+        (spit (str root "/admission.edn")
+              (str (pr-str {:facts facts :revision (:revision after) :high-id (:high-id after)
+                            :api 'datalevin.core/fill-db}) "\n"))
+        (println "TRANSACTIONAL-JOB-CANONICAL-ADMITTED" facts (:revision after)))
+      (finally (d/close-db initial)))))
+
 (defn verify []
   (let [forms (edn/read-string (slurp (str source "/replayed-queries.edn")))
         jvm (edn/read-string (slurp (str source "/replayed-jvm.edn")))
@@ -33,7 +49,8 @@
         (d/with-db conn
           (fn [db]
             (assert (d/db? db))
-            (assert (= 1 (:revision db)))
+            (assert (pos? (:revision db)))
+            (assert (= facts (d/count-datoms db nil nil nil)))
             (doseq [[name form] forms]
               (let [start (System/nanoTime)
                     rows (d/q form db)
@@ -51,4 +68,5 @@
 
 (case (System/getenv "DATALEVIN_TRANSACTIONAL_JOB_PHASE")
   "seed" (seed)
+  "seed-canonical" (seed-canonical)
   "verify" (verify))

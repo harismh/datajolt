@@ -28,10 +28,13 @@ namespace {
 struct Store {
   const size_t candidate_bytes = candidate_budget();
   RefAccess references;
-  Mapping strings;
+  std::vector<std::unique_ptr<Mapping>> pools;
   std::map<std::string, std::unique_ptr<Column>> columns;
-  explicit Store(const fs::path &dir) : Store(BlobSource(dir)) {}
-  explicit Store(const BlobSource &source) : strings(source, "strings.bin") {
+  Store() = default;
+  explicit Store(const fs::path &dir) { add(BlobSource(dir)); }
+  explicit Store(const BlobSource &source) { add(source); }
+  void add(const BlobSource &source) {
+    pools.push_back(std::make_unique<Mapping>(source, "strings.bin"));
     Mapping catalog(source, "catalog.tsv");
     require(catalog.size != 0, "Empty bulk catalog");
     std::istringstream f(std::string(catalog.data, catalog.size));
@@ -44,6 +47,7 @@ struct Store {
     const bool mixed = version == v2_magic;
     require(mixed || version == v1_magic, "Invalid bulk catalog");
     int a = 0;
+    std::set<std::string> seen;
     while (std::getline(f, line)) {
       std::istringstream fields(line);
       std::string name;
@@ -60,12 +64,21 @@ struct Store {
       require(hi <= INT64_MAX && lo <= hi &&
                   (n ? lo > 0 && n <= hi - lo + 1 : lo == 0 && hi == 0),
               "Invalid attribute range");
-      require(!columns.count(name) &&
+      require(seen.insert(name).second &&
                   std::string(mixed ? "slrd" : "slr").find(type) != std::string::npos,
               "Invalid attribute");
       require(n <= facts - total, "Incomplete bulk catalog");
-      columns[name] =
-          std::make_unique<Column>(source, a++, name, type, width, lo, hi, n);
+      auto next = std::make_unique<Column>(source, a++, name, type, width, lo, hi, n);
+      next->strings = pools.back().get();
+      auto existing = columns.find(name);
+      if (existing == columns.end()) {
+        columns.emplace(name, std::move(next));
+      } else {
+        require(existing->second->type == type && !(n && existing->second->count),
+                "Overlapping attribute groups " + name);
+        if (n)
+          existing->second = std::move(next);
+      }
       total += n;
     }
     require(f.eof() && total == facts && !columns.empty(),
@@ -99,11 +112,12 @@ Val cell(const Store &store, const Column *c, uint64_t e) {
   }
   if (c->type != 's')
     return num(static_cast<int64_t>(raw));
-  if (raw > store.strings.size || store.strings.size - raw < 4)
+  const auto &strings = *c->strings;
+  if (raw > strings.size || strings.size - raw < 4)
     throw std::runtime_error("Invalid string offset");
-  const char *p = store.strings.data + raw;
+  const char *p = strings.data + raw;
   uint32_t n = be32(p);
-  if (n > store.strings.size - raw - 4)
+  if (n > strings.size - raw - 4)
     throw std::runtime_error("Invalid string length");
   return {String, 0, {p + 4, n}};
 }
@@ -1439,16 +1453,29 @@ extern "C" const char *dtlv_bulk_query(void *ptr, const char *wire) {
 }
 
 #ifdef DTLV_TRANSACTIONAL
-extern "C" void *dtlv_bulk_open_txn(MDB_txn *txn, MDB_dbi dbi) {
+extern "C" void *dtlv_bulk_open_txn(MDB_txn *txn, MDB_dbi dbi, const char *groups) {
   try {
-    return new Store(BlobSource([txn, dbi](std::string_view name) {
-      std::string key = "column/" + std::string(name);
-      MDB_val k{key.size(), key.data()}, v{};
-      int rc = mdb_get(txn, dbi, &k, &v);
-      require(rc == 0, "Cannot borrow column " + std::string(name) + ": " +
-                           mdb_strerror(rc));
-      return std::string_view(static_cast<const char *>(v.mv_data), v.mv_size);
-    }));
+    auto store = std::make_unique<Store>();
+    std::istringstream ids(groups);
+    std::string group;
+    auto add_group = [&](const std::string &prefix) {
+      store->add(BlobSource([txn, dbi, prefix](std::string_view name) {
+        std::string key = prefix + std::string(name);
+        MDB_val k{key.size(), key.data()}, v{};
+        int rc = mdb_get(txn, dbi, &k, &v);
+        require(rc == 0, "Cannot borrow column " + std::string(name) + ": " +
+                             mdb_strerror(rc));
+        return std::string_view(static_cast<const char *>(v.mv_data), v.mv_size);
+      }));
+    };
+    if (!*groups)
+      add_group("column/");
+    while (ids >> group) {
+      require(group.find_first_not_of("0123456789") == std::string::npos,
+              "Invalid column group");
+      add_group("column/" + group + "/");
+    }
+    return store.release();
   } catch (const std::exception &e) {
     result = e.what();
     return nullptr;
@@ -1459,7 +1486,7 @@ extern "C" const char *dtlv_bulk_summary(void *ptr) {
   try {
     const auto &store = *static_cast<Store *>(ptr);
     uint64_t facts = 0, highest = 0;
-    std::string schema = "{";
+    std::string schema = "{", counts = "{";
     for (const auto &[name, c] : store.columns) {
       uint64_t occupied = 0;
       for (size_t i = 0; i < c->present.size; ++i)
@@ -1471,6 +1498,8 @@ extern "C" const char *dtlv_bulk_summary(void *ptr) {
                 "Invalid occupancy tail in " + name);
       }
       facts += occupied;
+      if (occupied)
+        counts += name + " " + std::to_string(occupied) + " ";
       highest = std::max(highest, c->hi);
       schema += name + " ";
       switch (c->type) {
@@ -1482,7 +1511,7 @@ extern "C" const char *dtlv_bulk_summary(void *ptr) {
       }
     }
     result = "{:facts " + std::to_string(facts) + " :high-id " +
-             std::to_string(highest) + " :schema " + schema + "}}";
+             std::to_string(highest) + " :schema " + schema + "} :attributes " + counts + "}}";
   } catch (const std::exception &e) {
     result = "!" + std::string(e.what());
   }

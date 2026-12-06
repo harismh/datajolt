@@ -84,6 +84,7 @@ struct Column {
   uint8_t value_bytes;
   uint64_t lo, hi, count;
   Mapping values, present;
+  const Mapping *strings = nullptr;
   Column(const fs::path &dir, int a, std::string n, char t, uint64_t l,
          uint64_t h, uint64_t c)
       : Column(dir, a, std::move(n), t, 8, l, h, c) {}

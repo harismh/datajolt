@@ -2,12 +2,13 @@
   "Borrow and publish typed columns inside the caller's native transaction."
   (:require [clojure.edn :as edn]
             [clojure.java.io :as io]
+            [clojure.string :as str]
             [datalevin.jolt.columns :as columns]
             [datalevin.jolt.lmdb :as lmdb]
             [jolt.ffi :as ffi]))
 
 (ffi/load-library (System/getenv "DATALEVIN_JOLT_COLUMNS_LIBRARY"))
-(ffi/defcfn open-txn "dtlv_bulk_open_txn" [:pointer :uint] :pointer)
+(ffi/defcfn open-txn "dtlv_bulk_open_txn" [:pointer :uint :string] :pointer)
 (ffi/defcfn put-file "dtlv_bulk_write_file" [:pointer :uint :string :string] :int)
 (ffi/defcfn summarize "dtlv_bulk_summary" [:pointer] :string)
 (ffi/defcfn read-entity "dtlv_bulk_entity" [:pointer :uint64] :string)
@@ -20,21 +21,21 @@
 
 (def ^:dynamic *borrowed-columns* nil)
 
-(defn with-columns [[txn dbi :as native] run]
-  (let [[owner view] *borrowed-columns*]
-    (if (identical? owner native)
+(defn with-columns [[txn dbi :as native] groups run]
+  (let [[owner active-groups view] *borrowed-columns*]
+    (if (and (identical? owner native) (= groups active-groups))
       (run view)
-      (let [view (open-txn txn dbi)]
+      (let [view (open-txn txn dbi (str/join " " groups))]
         (when (ffi/null? view)
           (throw (ex-info (columns/last-error) {:source :transactional-columns})))
         (try
           (run view)
           (finally (columns/close-handle view)))))))
 
-(defn with-reader [native run]
-  (with-columns native
+(defn with-reader [native groups run]
+  (with-columns native groups
     (fn [view]
-      (binding [*borrowed-columns* [native view]] (run)))))
+      (binding [*borrowed-columns* [native groups view]] (run)))))
 
 (defn execute [handle form args]
   (try
@@ -42,13 +43,16 @@
     (catch clojure.lang.ExceptionInfo e
       (when-not (contains? (ex-data e) :form) (throw e)))))
 
-(defn entity [txn eid]
-  (with-columns txn #(checked-edn (read-entity % eid))))
+(defn entity [txn groups eid]
+  (with-columns txn groups #(checked-edn (read-entity % eid))))
 
-(defn entities [txn]
-  (with-columns txn #(checked-edn (read-entities %))))
+(defn entities [txn groups]
+  (with-columns txn groups #(checked-edn (read-entities %))))
 
-(defn stage! [[txn dbi :as native] dir]
+(defn summary [txn groups]
+  (with-columns txn groups #(checked-edn (summarize %))))
+
+(defn stage! [[txn dbi :as native] dir group]
   (let [directory (io/file dir)
         files (filter (fn [file]
                         (and (.isFile file)
@@ -58,5 +62,5 @@
       (throw (ex-info "Missing staged column files" {:directory dir})))
     (doseq [file (sort-by #(- (.length %)) files)]
       (lmdb/check :put-transactional-column
-                  (put-file txn dbi (.getName file) (.getCanonicalPath file))))
-    (with-columns native #(checked-edn (summarize %)))))
+                  (put-file txn dbi (str group "/" (.getName file)) (.getCanonicalPath file))))
+    (summary native [group])))
