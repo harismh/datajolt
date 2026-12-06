@@ -15,6 +15,8 @@ Jolt `bb8e7cc580ae8b82313cf9a345ae232be3c94942` and JVM `fc56446e29e0384e4ce5e37
 
 The CLI measured each public `d/q` through its return and wrote the captured result after the query timer stopped. Its native CSV contains total query wall time. Other parity work shared the host.
 
+A second run started from the eight original SF1 `.tbl` files. Jolt `bb8e7cc580ae8b82313cf9a345ae232be3c94942` ran the native loader and closed its store. The two query processes reopened a copy and passed all 44 comparisons against JVM `fc56446e29e0384e4ce5e373c29b6c524c263255` and SQLite. The normal process took 81.93 s with 1,925,431,296 B peak RSS. The skew process took 225.57 s with 1,561,657,344 B peak RSS. Other parity jobs shared the host. [Native load and reopened column checks](RAW.md) · [Raw-input CLI results, timings and comparisons](raw-cli-bb8e7cc5-fc56446e.tar.gz)
+
 Use a Jolt project with the checkout's `src`, `benchmarks/tpch-bench/src` and `benchmarks/host-control/src` on the classpath. For the native store, set `DATALEVIN_DLMDB_LIBRARY` and `DATALEVIN_JOLT_COLUMNS_LIBRARY` to the libraries described in the transactional replay. Set `parity` to this directory. Use the original JVM classpath from the reference setup to compare with the previously captured answers.
 
 ```sh
