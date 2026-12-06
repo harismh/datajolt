@@ -19,21 +19,23 @@
      :clj (upstream/index-wiki-json directory wiki)))
 
 (defn queries! [directory queries output threads]
-  (with-open [db (d/open-kv directory)
-              r (io/reader queries)
+  (with-open [r (io/reader queries)
               out (io/writer output)]
-    (let [e (d/new-search-engine db)
-          n (Long/parseLong threads)
-          pool (if (zero? n) (Executors/newWorkStealingPool) (Executors/newFixedThreadPool (int n)))]
+    (let [db (d/open-kv directory)]
       (try
-        (binding [*print-length* nil *print-level* nil]
-          (doseq [batch (partition-all 128 (line-seq r))]
-            (let [jobs (mapv (fn [q] (.submit pool ^Callable (fn [] (vec (d/search e q))))) batch)]
-              (doseq [job jobs]
-                (.write out (pr-str (.get job)))
-                (.write out "\n")))))
-        (println "Reopened documents" (d/doc-count e))
-        (finally (.shutdownNow pool) (.awaitTermination pool 1 TimeUnit/MINUTES))))))
+        (let [e (d/new-search-engine db)
+              n (Long/parseLong threads)
+              pool (if (zero? n) (Executors/newWorkStealingPool) (Executors/newFixedThreadPool (int n)))]
+          (try
+            (binding [*print-length* nil *print-level* nil]
+              (doseq [batch (partition-all 128 (line-seq r))]
+                (let [jobs (mapv (fn [q] (.submit pool ^Callable (fn [] (vec (d/search e q))))) batch)]
+                  (doseq [job jobs]
+                    (.write out (pr-str (.get job)))
+                    (.write out "\n")))))
+            (println "Reopened documents" (d/doc-count e))
+            (finally (.shutdownNow pool) (.awaitTermination pool 1 TimeUnit/MINUTES))))
+        (finally (d/close-kv db))))))
 
 (when (seq *command-line-args*)
   (let [[op & args] *command-line-args*]
