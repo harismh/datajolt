@@ -6,6 +6,7 @@
             [clojure.java.io :as io]
             [datalevin.csv :as csv]
             [datalevin.jolt.ave :as ave]
+            [datalevin.jolt.async-writer :as writer]
             [datalevin.jolt.bulk :as bulk]
             [datalevin.jolt.idoc :as idoc]
             [datalevin.jolt.idoc-index :as idoc-index]
@@ -17,8 +18,8 @@
             [datalevin.jolt.query :as query]
             [datalevin.jolt.query.projection :as projected]
             [datalevin.jolt.query-source :as source]
-            [datalevin.jolt.ranked-sources :as ranked]
             [datalevin.jolt.sparse :as sparse]
+            [datalevin.jolt.ranked-sources :as ranked]
             [datalevin.jolt.text-index :as text-index]
             [datalevin.jolt.transaction :as tx]
             [datalevin.jolt.wal :as wal]))
@@ -57,7 +58,7 @@
 (def ^:private connections (atom {}))
 
 (declare db close snapshot-data with-snapshot-txn lookup-entity sparse-update! sparse-forms?)
-(deftype Connection [path env cached scopes members closed]
+(deftype Connection [path env cached scopes members closed writes]
   clojure.lang.IDeref
   (deref [this] (db this))
   java.io.Closeable
@@ -135,13 +136,13 @@
 (defn- column-base [^Database database]
   (::column-base (meta (.-options database))))
 
-(defn- snapshot [conn header data]
 (defn- sparse-base [^Database database]
   (::sparse-base (meta (.-options database))))
 
 (defn- disk-versioned? [database]
   (or (sparse-base database) (column-base database)))
 
+(defn- snapshot [conn header data]
   (Database. conn (:schema header) (database-options header) (:revision header) (:high-id header) (atom data) nil))
 
 (defn- encode [value]
@@ -251,11 +252,11 @@
       (lmdb/store! txn header-key (encode upgraded))
       upgraded)))
 
-(defn- initialize! [handle schema options]
 (defn- require-schema! [schema h]
   (when (and (some? schema) (not= schema (:schema h)))
     (throw (ex-info "Stored schema differs from supplied schema" {:schema schema}))))
 
+(defn- initialize! [handle schema options]
   (let [current (when (empty? options) (lmdb/transact handle false header))]
     (if (= 2 (:datalevin.jolt/format current))
       (require-schema! schema current)
@@ -317,7 +318,7 @@
     (dissoc options :client-opts)))
 
 (defn- attach-connection [path env cached scopes members]
-  (let [conn (Connection. path env cached scopes members (atom false))]
+  (let [conn (Connection. path env cached scopes members (atom false) (atom (writer/create)))]
     (swap! members conj conn)
     conn))
 
@@ -425,17 +426,17 @@
               (reset! (.-cached conn) (when (or data (disk-versioned? view)) {:view view}))
               (lmdb/release-read txn))))))))
 
-(defn close [^Connection conn]
-  (when (or (instance? WriteConnection conn)
-            (and *active-writer* (identical? (.-env ^Connection conn) (.-env ^Connection (.-parent ^WriteConnection *active-writer*)))))
-    (throw (ex-info "Cannot close a connection from its active write transaction" {})))
+(defn- assert-closeable-readers! [^Connection conn]
+  (when (seq @(.-scopes conn))
+    (throw (ex-info "Cannot close connection while a scoped database read is active"
+                    {:active-scoped-reads (count @(.-scopes conn))}))))
+
+(defn- close-storage! [^Connection conn]
   ;; Registry before connection is the lock order used by both open and close.
   (locking connections
     (locking (.-env ^Connection conn)
       (when-not (closed? conn)
-        (when (seq @(.-scopes conn))
-          (throw (ex-info "Cannot close connection while a scoped database read is active"
-                          {:active-scoped-reads (count @(.-scopes conn))})))
+        (assert-closeable-readers! conn)
         (let [remaining (swap! (.-members conn) disj conn)
               path (.-path conn)]
           (reset! (.-closed conn) true)
@@ -450,6 +451,23 @@
                   (reset! (.-cached conn) nil)
                   (when path (swap! connections dissoc path))
                   (try (wal/close! handle) (finally (lmdb/close-env handle)))))))))))
+  nil)
+
+(defn close [^Connection conn]
+  (when (or (instance? WriteConnection conn)
+            (and *active-writer* (identical? (.-env ^Connection conn) (.-env ^Connection (.-parent ^WriteConnection *active-writer*)))))
+    (throw (ex-info "Cannot close a connection from its active write transaction" {})))
+  (let [queue (.-writes conn)]
+    (locking queue
+      (when-not (closed? conn)
+        (locking (.-env conn) (assert-closeable-readers! conn))
+        ;; A queued write needs the environment lock to finish. Drain outside it.
+        (writer/drain! @queue)
+        (try
+          (close-storage! conn)
+          (catch Throwable e
+            (when-not (closed? conn) (reset! queue (writer/create)))
+            (throw e))))))
   nil)
 
 (defn- open-env! [^Connection conn]
@@ -553,6 +571,10 @@
      :tempids (assoc tempids :db/current-tx (inc revision))
      :tx-data (mapv (fn [{:keys [e a v added]}] (datom e a v (inc revision) added)) tx-data)}))
 
+(defn- update-fact-counts [counts changes]
+  (reduce (fn [counts {:keys [a added]}]
+            (update counts a (fnil + 0) (if added 1 -1))) counts changes))
+
 (defn- write-materialized-forms! [source-conn txn h prior forms revision]
   (let [before (if (and prior (= (:revision h) (:revision prior)))
                  prior
@@ -573,10 +595,6 @@
     (doseq [id changed]
       (store-entity! txn h (:revision after-h) id (get entities id)))
     (lmdb/store! txn header-key (encode after-h))
-(defn- update-fact-counts [counts changes]
-  (reduce (fn [counts {:keys [a added]}]
-            (update counts a (fnil + 0) (if added 1 -1))) counts changes))
-
     {:db-before before
      :db-after (snapshot source-conn after-h
                          {:entities entities
@@ -602,9 +620,10 @@
       (and (some? source-conn) (.-path ^Connection source-conn)
            (:transactional-base h) (point-forms? (:schema h) forms))
       (write-column-points! source-conn txn h prior forms revision)
+      :else
       (write-materialized-forms! source-conn txn h prior forms revision))))
 
-(defn transact! [conn tx-data]
+(defn- transact-now! [conn tx-data]
   (let [forms (tx-forms tx-data)]
     (if (instance? WriteConnection conn)
       (let [tx ^WriteConnection (check-writer! conn)]
@@ -620,17 +639,37 @@
           (throw (ex-info "Use the transaction-bound connection for writes" {})))
         (let [env (open-env! conn)]
           (retire-reader! conn false)
-      :else
           (let [result (wal/transact-growing
                          env #(empty? @(.-scopes ^Connection conn))
                          #(write-forms! conn % (:view @(.-cached ^Connection conn)) forms))]
             (reset! (.-cached ^Connection conn) {:view (:db-after result)})
             result))))))
 
+(defn transact!
+  ([conn tx-data] (transact! conn tx-data nil))
+  ([conn tx-data tx-meta]
+   (assoc (transact-now! conn tx-data) :tx-meta tx-meta)))
+
+(defn transact-async
+  ([conn tx-data] (transact-async conn tx-data nil nil))
+  ([conn tx-data tx-meta] (transact-async conn tx-data tx-meta nil))
+  ([^Connection conn tx-data tx-meta callback]
+   (when (or (instance? WriteConnection conn)
+             (and *active-writer* (identical? (.-env conn) (.-env ^Connection (.-parent ^WriteConnection *active-writer*)))))
+     (throw (ex-info "Async writes require a connection outside its explicit write transaction" {})))
+   (writer/submit! @(.-writes conn) #(transact! conn tx-data tx-meta) callback)))
+
+(defn transact
+  ([conn tx-data] (transact conn tx-data nil))
+  ([conn tx-data tx-meta]
+   (let [result (transact-async conn tx-data tx-meta)]
+     @result
+     result)))
+
 (defn transact-ack!
   ([conn tx-data] (transact-ack! conn tx-data nil))
-  ([conn tx-data _tx-meta]
-   (transact! conn tx-data)
+  ([conn tx-data tx-meta]
+   (transact! conn tx-data tx-meta)
    :transacted))
 
 (defn abort-transact [^WriteConnection tx]
@@ -724,45 +763,6 @@
   [file manifest expected-facts]
   ((transactional-ingest :canonical-datoms) file manifest expected-facts datom))
 
-(defn fill-db [^Database database datoms]
-  (let [conn (.-conn database)]
-    (cond
-      *transactional-column-fill*
-      ((transactional-ingest :ingest)
-       datoms (:schema database) bulk-form
-       (fn [dir facts]
-         (let [receipt (fill-transactional-columns! conn dir facts)]
-           (snapshot conn (::admission-header (meta receipt)) nil))))
-
-      (and (counted? datoms) (<= (count datoms) bulk/batch-size))
-      (:db-after (transact! conn (mapv bulk-form datoms)))
-      :else
-      (bulk/staged-input
-        datoms bulk-form (partial shared-tempid? (:schema database))
-        (fn [batches whole?]
-          (if whole?
-            ;; Transaction-wide tempid allocation must see all forms together.
-            (:db-after (transact! conn (batches into [])))
-            (locking (.-env ^Connection conn)
-              (let [env (open-env! conn)]
-                (retire-reader! conn false)
-                (let [after (wal/transact-growing env #(empty? @(.-scopes ^Connection conn))
-                              (fn [txn]
-                                (let [prior (:view @(.-cached ^Connection conn))
-                                      revision (inc (:revision (header txn)))]
-                                  (batches (fn [previous forms]
-                                             (:db-after (write-forms! conn txn previous forms revision)))
-                                           (:db-after (write-forms! conn txn prior [] revision))))))]
-                  (reset! (.-cached ^Connection conn) {:view after})
-                  after)))))))))
-
-(defn fill-transactional-columns!
-  "Admit prepared single-valued typed facts into a transactional store.
-   Later admissions may add disjoint attributes until an ordinary write.
-   The supplied directory is needed only during the native write."
-  [^Connection conn dir expected-facts]
-  (locking (.-env conn)
-    (let [env (open-env! conn)]
 (def ^:dynamic *sparse-fill* false)
 
 (defn- sparse-forms? [schema forms]
@@ -823,10 +823,49 @@
             (reset! (.-cached conn) {:view view})
             view))))))
 
+(defn fill-db [^Database database datoms]
+  (let [conn (.-conn database)]
+    (cond
+      *sparse-fill* (sparse-fill! conn (:schema database) datoms)
+      *transactional-column-fill*
+      ((transactional-ingest :ingest)
+       datoms (:schema database) bulk-form
+       (fn [dir facts]
+         (let [receipt (fill-transactional-columns! conn dir facts)]
+           (snapshot conn (::admission-header (meta receipt)) nil))))
+
+      (and (counted? datoms) (<= (count datoms) bulk/batch-size))
+      (:db-after (transact! conn (mapv bulk-form datoms)))
+      :else
+      (bulk/staged-input
+        datoms bulk-form (partial shared-tempid? (:schema database))
+        (fn [batches whole?]
+          (if whole?
+            ;; Transaction-wide tempid allocation must see all forms together.
+            (:db-after (transact! conn (batches into [])))
+            (locking (.-env ^Connection conn)
+              (let [env (open-env! conn)]
+                (retire-reader! conn false)
+                (let [after (wal/transact-growing env #(empty? @(.-scopes ^Connection conn))
+                              (fn [txn]
+                                (let [prior (:view @(.-cached ^Connection conn))
+                                      revision (inc (:revision (header txn)))]
+                                  (batches (fn [previous forms]
+                                             (:db-after (write-forms! conn txn previous forms revision)))
+                                           (:db-after (write-forms! conn txn prior [] revision))))))]
+                  (reset! (.-cached ^Connection conn) {:view after})
+                  after)))))))))
+
+(defn fill-transactional-columns!
+  "Admit prepared single-valued typed facts into a transactional store.
+   Later admissions may add disjoint attributes until an ordinary write.
+   The supplied directory is needed only during the native write."
+  [^Connection conn dir expected-facts]
+  (locking (.-env conn)
+    (let [env (open-env! conn)]
       (retire-reader! conn false)
       (let [result
             (wal/transact-growing env #(empty? @(.-scopes conn))
-      *sparse-fill* (sparse-fill! conn (:schema database) datoms)
               (fn [txn]
                 (let [h (header txn)
                       schema (:schema h)
@@ -898,6 +937,8 @@
         head (:revision h)]
     (cond
       (= revision head) h
+      (and (sparse-base database) (= (sparse-base database) (:sparse-base h)) (< revision head))
+      (assoc h :revision revision :head-revision head)
       (and (column-base database)
            (= (:identity (column-base database)) (get-in h [:transactional-base :identity]))
            (<= revision head))
@@ -937,12 +978,11 @@
                       (f (:txn scope) h))))
                 (finally (close reader))))))))))
 
-      (and (sparse-base database) (= (sparse-base database) (:sparse-base h)) (< revision head))
-      (assoc h :revision revision :head-revision head)
 (defn- native-ave-range? [txn h attr lower]
   (let [overflow (:ave-overflow h)]
     (and (= 2 (:datalevin.jolt/format h))
          (nil? (:transactional-base h))
+         (nil? (:head-revision h))
          (if attr (not (contains? overflow attr)) (empty? overflow))
          (<= (count lower) (nth txn 2)))))
 
@@ -984,7 +1024,6 @@
           ((transactional-column :entity) txn (get-in h [:transactional-base :groups]) eid))))))))
 
 (defn- document-tuples [txn database attr form options document-value?]
-         (nil? (:head-revision h))
   (when-not (= :db.type/idoc (get-in database [:schema attr :db/valueType]))
     (throw (ex-info "idoc-match requires an Idoc attribute" {:attribute attr})))
   (when-not (or (nil? options) (= {} options))
@@ -1147,6 +1186,15 @@
             (query/facts {:entities {e attrs}} e a v)))
 
         (:transactional-base h) (column-facts txn h (:schema database) cached-entities a v)
+        (:sparse-base h)
+        (let [schema (:schema database)
+              lower (when a (if (some? v) (sparse/av-bound txn schema a v)
+                                 (ave/attribute-prefix a)))]
+          (if (and (nil? (:head-revision h)) lower (<= (count lower) (nth txn 2))
+                   (if (some? v) (sparse/exact-index-value? schema a v)
+                       (not (contains? (:ave-overflow h) a))))
+            (sparse/visit-ave txn lower)
+            (sparse/visit-eav txn (:revision h) a v)))
         a (ava-scan txn h a v)
         (and (nil? v) (empty? query/*unindexed-attrs*))
         (scan-ave txn h nil ave/prefix (ave/upper-bound ave/prefix)))
@@ -1158,6 +1206,11 @@
     (and a (some? v)) 2
     a 3
     :else 4))
+
+(defn- sparse-probe-cost [counts [e a v :as probe]]
+  (if (or (some? e) (and a (some? v)))
+    (native-probe-cost probe)
+    (if a (get counts a 0) (reduce + 0 (vals counts)))))
 
 (defn- access-eligible? [txn h database {:keys [method attribute direction value inputs]}]
   (case method
@@ -1186,15 +1239,6 @@
   (when (access-eligible? txn h database plan)
     (case method
       :ave
-        (:sparse-base h)
-        (let [schema (:schema database)
-              lower (when a (if (some? v) (sparse/av-bound txn schema a v)
-                                 (ave/attribute-prefix a)))]
-          (if (and (nil? (:head-revision h)) lower
-                   (if (some? v) (sparse/exact-index-value? schema a v)
-                       (not (contains? (:ave-overflow h) a))))
-            (sparse/visit-ave txn lower)
-            (sparse/visit-eav txn (:revision h) a v)))
       (let [type (get-in database [:schema attribute :db/valueType])
             prefix (ave/attribute-prefix attribute)
             encoded (when (some? value) (ave/value-key type value))
@@ -1207,11 +1251,6 @@
                            (utf8 (if reverse? lower upper)) reverse?
                            (fn [_ _ raw]
                              (when-not (consume (edn/read-string (String. raw "UTF-8")))
-(defn- sparse-probe-cost [counts [e a v :as probe]]
-  (if (or (some? e) (and a (some? v)))
-    (native-probe-cost probe)
-    (if a (get counts a 0) (reduce + 0 (vals counts)))))
-
                                (reduced nil)))
                            nil)
         true)
@@ -1337,6 +1376,10 @@
           (fn [txn h]
             (cond
               (some? e) (count (native-probe txn h database (volatile! {}) e a v))
+              (and (:sparse-base h) (nil? (:head-revision h)) (nil? v))
+              (if a (get-in h [:fact-counts a] 0) (reduce + 0 (vals (:fact-counts h))))
+              (:sparse-base h)
+              (reduce (fn [n _] (inc n)) 0 (native-probe txn h database (volatile! {}) e a v))
               (and (nil? v) (= (:revision h) (get-in h [:transactional-base :revision])))
               (if a (get-in h [:transactional-base :attributes a] 0)
                   (get-in h [:transactional-base :facts]))
@@ -1376,10 +1419,6 @@
 
 (defn- ave-order [schema [e a v]]
   [(ave/attribute-prefix a) (or (ave/value-key (get-in schema [a :db/valueType]) v) (encode v)) e])
-              (and (:sparse-base h) (nil? (:head-revision h)) (nil? v))
-              (if a (get-in h [:fact-counts a] 0) (reduce + 0 (vals (:fact-counts h))))
-              (:sparse-base h)
-              (reduce (fn [n _] (inc n)) 0 (native-probe txn h database (volatile! {}) e a v))
 
 (defn datoms [database index & components]
   (when-not (and (#{:eav :ave} index) (<= (count components) 3))

@@ -18,8 +18,14 @@
 
 (let [[path target reference scope] *command-line-args*
       controls (if (= "partial" scope) (take 4 controls) controls)
-      rows (capture path controls)]
-  (if (and reference (not= "-" reference))
+      compare? (and reference (not= "-" reference))
+      rows (if compare?
+             (with-redefs-fn
+               {(ns-resolve 'datalevin.core 'read-entities)
+                (fn [& _] (throw (ex-info "Selective read enumerated the whole entity store" {})))}
+               #(capture path controls))
+             (capture path controls))]
+  (if compare?
     (let [expected (edn/read-string (slurp reference))]
       (assert (= (vec (take (count rows) expected)) rows))
       (prn :sparse-typed-rows-verified (count rows) (reduce + (map #(count (:facts %)) rows))))
