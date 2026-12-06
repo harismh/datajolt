@@ -51,3 +51,5 @@ jolt parity/dsb/replay.clj /path/to/DSB-forms.edn /path/to/DSB-v2 /path/to/obser
 
 The driver writes every raw row and status, and exits unsuccessfully if
 any binding raises or differs from the published answer.
+
+The original native loader also completed all 24 SF1 raw tables. A fresh process verified all 139,693,211 facts, and every serialized column matched the original JVM-fed native store. [Native raw admission and reproduction](RAW.md)

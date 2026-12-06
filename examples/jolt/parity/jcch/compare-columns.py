@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare all eight transactionally published column groups from two closed stores without copying their payloads. Do not write the input stores during comparison."""
+"""Compare all transactionally published column groups from two closed stores without copying their payloads. Do not write the input stores during comparison."""
 import argparse
 import ctypes as ct
 import hashlib
@@ -10,9 +10,14 @@ from pathlib import Path
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--library",type=Path,required=True)
 parser.add_argument("--jvm-fed",type=Path,required=True,help="Native DB filled by the captured original JVM Datoms")
-parser.add_argument("--native-raw",type=Path,required=True,help="Native DB filled from original raw .tbl")
+parser.add_argument("--native-raw",type=Path,required=True,help="Native DB filled from the original source tables")
 parser.add_argument("--output",type=Path,required=True)
+parser.add_argument("--groups",type=int,default=8)
+parser.add_argument("--raw-revision",default="bb8e7cc580ae8b82313cf9a345ae232be3c94942")
+parser.add_argument("--jvm-fed-revision",default="f10c61d568ca665ce84422c924455a95bc80f5bc")
 a=parser.parse_args()
+if a.groups < 1 or any(len(r) != 40 for r in [a.raw_revision, a.jvm_fed_revision]):
+    parser.error("Supply the positive group count and full source revisions")
 lib=ct.CDLL(str(a.library.resolve()))
 ptr=ct.c_void_p
 class Val(ct.Structure):
@@ -63,15 +68,15 @@ def receipt(path):
         if rc != -30798:
             check(rc)
     groups={key.split("/")[1] for key in artifacts}
-    if groups!={str(i) for i in range(1,9)}:
+    if groups!={str(i) for i in range(1,a.groups+1)}:
         raise ValueError(f"Unexpected group set: {groups}")
     return artifacts
 actual,expected=receipt(a.native_raw),receipt(a.jvm_fed)
 if actual!=expected:
     changed=sorted(k for k in actual.keys()|expected.keys() if actual.get(k)!=expected.get(k))
     raise SystemExit(f"Column payloads differ at {changed}")
-report={"original_jvm":"fc56446e29e0384e4ce5e373c29b6c524c263255","jvm_fed_native":"f10c61d568ca665ce84422c924455a95bc80f5bc",
-        "raw_native":"bb8e7cc580ae8b82313cf9a345ae232be3c94942","groups":8,
+report={"original_jvm":"fc56446e29e0384e4ce5e373c29b6c524c263255","jvm_fed_native":a.jvm_fed_revision,
+        "raw_native":a.raw_revision,"groups":a.groups,
         "keys":len(actual),"bytes":sum(v["bytes"] for v in actual.values()),"columns":actual}
 a.output.write_text(json.dumps(report,indent=2,sort_keys=True)+"\n")
-print("JCCH-RAW-COLUMN-PAYLOADS-EXACT",report["groups"],report["keys"],report["bytes"])
+print("RAW-COLUMN-PAYLOADS-EXACT",report["groups"],report["keys"],report["bytes"])
