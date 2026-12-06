@@ -1488,6 +1488,8 @@
                                 query/*access-source* (partial native-access txn h database)
                                 query/*posting-join* (when (and (:sparse-base h) (nil? (:head-revision h)))
                                                        (posting-join/reader txn (:schema database)))
+                                query/*posting-bridge* (when (and (:sparse-base h) (nil? (:head-revision h)))
+                                                         (posting-join/bridge-reader txn (:schema database)))
                                 query/*entity-access* {:schema (:schema database)
                                                        :read-entity #(lookup-entity txn % h)}]
                         (let [form (if (instance? datalevin.jolt.query.PreparedQuery query-form)

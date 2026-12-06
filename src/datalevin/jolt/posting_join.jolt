@@ -48,3 +48,18 @@
                     (if (< (count left) (count right))
                       (filter right left)
                       (filter left right)))))))))
+
+(defn bridge-reader [txn schema]
+  (fn [a b c d value]
+    (when-some [left (read-posting txn schema a value)]
+      (if (empty? left)
+        []
+        (when-some [right (read-posting txn schema c value)]
+          (if (empty? right)
+            []
+            (when-some [left-groups (group-posting txn left b)]
+              (when-some [right-groups (group-posting txn right d)]
+                (for [[common left-ids] left-groups
+                      :let [right-ids (get right-groups common)]
+                      l left-ids r right-ids]
+                  [l r common])))))))))

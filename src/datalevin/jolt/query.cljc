@@ -3,6 +3,7 @@
   (:require [datalevin.jolt.expressions :as expr]
             [datalevin.jolt.query.rules :as rule-engine]
             [datalevin.jolt.query.branches :as branches]
+            [datalevin.jolt.query.posting-bridge :as bridge]
             [datalevin.jolt.query.bound-rules :as bound-rules]
             [datalevin.jolt.query.projection :as projected]
             [datalevin.jolt.query.reachability :as reach]
@@ -268,6 +269,8 @@
     (when-let [bound (expression-row probe row clause)] [bound]))))
 
 (def ^:dynamic *posting-join* nil)
+(def ^:dynamic *posting-bridge* nil)
+(def ^:dynamic *bridge-plans* nil)
 
 (defn- pair-candidates [row clause remaining]
   (let [[[kind entity] attr value] (:terms clause)
@@ -305,20 +308,25 @@
               result (expression-rows probe row clause)))
     (if (empty? patterns)
       (accumulate result row)
-      (if-let [[i clause] (choose-pattern estimate row patterns)]
-        (let [terms (:terms clause)
-              remaining (into (subvec patterns 0 i) (subvec patterns (inc i)))]
-          (if-let [[variable index ids] (and *posting-join* (pair-candidates row clause remaining))]
-            (let [pending (into (subvec remaining 0 index) (subvec remaining (inc index)))]
-              (reduce (fn [out id]
-                        (join-results probe estimate accumulate out (assoc row variable id) pending expressions))
-                      result ids))
-            (reduce (fn [result fact]
-                      (if-let [bindings (match-row row terms fact)]
-                        (join-results probe estimate accumulate result bindings remaining expressions)
-                        result))
-                    result (pattern-candidates probe row clause))))
-        result))))
+      (if-let [[vars tuples pending] (and (seq *bridge-plans*)
+                                          (bridge/candidates *bridge-plans* *posting-bridge* row patterns))]
+        (reduce (fn [out tuple]
+                  (join-results probe estimate accumulate out (into row (map vector vars tuple)) pending expressions))
+                result tuples)
+        (if-let [[i clause] (choose-pattern estimate row patterns)]
+          (let [terms (:terms clause)
+                remaining (into (subvec patterns 0 i) (subvec patterns (inc i)))]
+            (if-let [[variable index ids] (and *posting-join* (pair-candidates row clause remaining))]
+              (let [pending (into (subvec remaining 0 index) (subvec remaining (inc index)))]
+                (reduce (fn [out id]
+                          (join-results probe estimate accumulate out (assoc row variable id) pending expressions))
+                        result ids))
+              (reduce (fn [result fact]
+                        (if-let [bindings (match-row row terms fact)]
+                          (join-results probe estimate accumulate result bindings remaining expressions)
+                          result))
+                      result (pattern-candidates probe row clause))))
+          result)))))
 
 (defn- minimum [initialized? current candidate]
   ;; Aggregate MIN uses Clojure compare, unlike ordered query predicates.
@@ -629,8 +637,9 @@
                        (bound-rules/rows clause row prepare execute match-row probe restricted)
                        (or (bound-rules/score-rows clause row probe restricted scalars)
                            (branches/rows clause row scalars rules prepare execute branch-results anti-cache)))))
+          bridges (when *posting-bridge* (bridge/plans patterns))
           collect (fn [accumulate initial]
-                    (binding [*nested-evaluator* nested]
+                    (binding [*nested-evaluator* nested *bridge-plans* bridges]
                       (reduce (fn [out row]
                               (join-results probe estimate accumulate out row patterns expressions))
                             initial rows)))
