@@ -27,5 +27,11 @@
         (assert (= #{[1 1] [2 2] [3 3]}
                    (d/q '[:find ?x ?y :in $ % :where (pair ?x ?y)] before rules))))
       (assert (= #{[1] [2] [3]} (d/q '[:find ?x :in $ % :where (pair ?x ?x)] before rules))))
+    (let [db (d/db conn)
+          q '[:find ?p :in $ ?owner :where [?e :person ?p] [?e :tag ?tag]
+              (not-join [?tag] [?o :person ?owner] [?o :tag ?tag])]]
+      (assert (= #{[3]} (d/q q db 1)))
+      (assert (= #{[1] [2]} (d/q q db 3)))
+      (assert (= #{[1] [2] [3]} (d/q q db 99))))
     (println "NESTED-REVISION-VERIFIED")
     (finally (d/close conn))))

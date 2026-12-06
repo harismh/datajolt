@@ -530,6 +530,16 @@
       (catch clojure.lang.ExceptionInfo e
         (if (identical? witness e) [[]] (throw e))))))
 
+(defn- bounded-members [collect columns]
+  (let [full (ex-info "Antijoin membership budget" {})]
+    (try
+      (collect (fn [out row]
+                 (let [members (conj out (mapv row columns))]
+                   (when (> (count members) 4096) (throw full))
+                   members)) #{})
+      (catch clojure.lang.ExceptionInfo e
+        (if (identical? full e) :too-many (throw e))))))
+
 (defn execute-with [query args probe estimate]
   (let [restricted *unindexed-attrs*
         estimate (if (empty? restricted) estimate
@@ -611,11 +621,12 @@
                                {:bound variables :expressions []} clauses))
           _ (check-expression-vars available expressions)
           branch-results (volatile! {})
+          anti-cache (volatile! {})
           nested (fn [clause row]
                    (let [execute (fn [q params] (execute-with q params probe estimate))]
                      (if (:bound-rule clause)
                        (bound-rules/rows clause row prepare execute match-row)
-                       (branches/rows clause row scalars rules prepare execute branch-results))))
+                       (branches/rows clause row scalars rules prepare execute branch-results anti-cache))))
           collect (fn [accumulate initial]
                     (binding [*nested-evaluator* nested]
                       (reduce (fn [out row]
@@ -627,6 +638,7 @@
                      (list minima)
                      ())
                    (cond
+                     (:bounded-members? compiled) (bounded-members collect columns)
                      (:existence-only? compiled) (existence-result collect)
                      direct-rule-results? (:tuples (first patterns))
                      :else (or (when *access-source*

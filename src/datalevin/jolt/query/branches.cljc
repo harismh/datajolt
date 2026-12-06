@@ -30,6 +30,7 @@
     {:kind :expression :logical (first form) :required required :exposed exposed
      :vars required :bindings (if negative? #{} exposed)
      :branches (mapv (fn [nodes forms] {:where (vec forms) :variables (symbols nodes)
+                                                :pattern-vars (mapv symbols (filter #(instance? datalevin.parser.Pattern %) nodes))
                                                 :deterministic? (every? deterministic-clause? nodes)}) branches bodies)
      :plans (atom {})}))
 
@@ -52,7 +53,30 @@
       (assoc clause :vars required))
     clause))
 
-(defn rows [clause outer inputs rules prepare execute cache]
+(defn- anti-members [clause inputs rules prepare execute cache]
+  (let [{:keys [deterministic? pattern-vars where]} (first (:branches clause))
+        correlated (:vars clause)
+        globals (set (keys inputs))]
+    ;; All correlation keys must be independently produced by the inner relation.
+    ;; A separate anchored datom prevents an accidental global table scan.
+    (when (and deterministic? (= 'not-join (:logical clause)) (seq correlated)
+               (not-any? globals correlated)
+               (set/subset? correlated (into #{} cat pattern-vars))
+               (some #(and (empty? (set/intersection correlated %))
+                           (seq (set/intersection globals %))) pattern-vars))
+      (let [key (:plans clause)]
+        (if-let [cached (find @cache key)]
+          (val cached)
+          (let [columns (vec (sort correlated))
+                args (vec (sort globals))
+                sub-plan (assoc (prepare {:find columns :in (into (if rules '[$ %] '[$]) args)
+                                          :where where}) :bounded-members? true)
+                result (execute sub-plan (into (if rules [rules] []) (map inputs args)))]
+            (when (>= (count @cache) 8) (vreset! cache {}))
+            (vswap! cache assoc key result)
+            result))))))
+
+(defn rows [clause outer inputs rules prepare execute cache anti-cache]
   (let [{:keys [logical exposed branches plans]} clause
         negative? (#{'not 'not-join} logical)
         shared (merge inputs (select-keys outer (:vars clause)))
@@ -77,7 +101,10 @@
                          (vswap! cache assoc cache-key tuples))
                        tuples)))))]
     (if negative?
-      (when (empty? (emit 0 (first branches))) [outer])
+      (let [members (anti-members clause inputs rules prepare execute anti-cache)]
+        (if (set? members)
+          (when-not (contains? members (mapv outer find-vars)) [outer])
+          (when (empty? (emit 0 (first branches))) [outer])))
       (into #{} (mapcat (fn [[i branch]]
                           (keep (fn [tuple]
                                   (let [added (zipmap find-vars tuple)]
