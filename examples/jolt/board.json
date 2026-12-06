@@ -975,7 +975,8 @@
         "JOLT-60",
         "JOLT-61",
         "JOLT-68"
-      ]
+      ],
+      "full-sf1-status": "Complete official 21-query warmup corpus in three frozen archives; exact typed ordered rows and official hashes at JVM fc56446e29e0384e4ce5e373c29b6c524c263255. Native optional schedule executed all 147, 138 matched actual upstream JVM, 9 original heap failures have independent missing-endpoint proofs from all 10237 raw Person rows and actual native public queries at 2543a93c314b6ffd4be798ee81c5cc371e34d8b2. A complete single-source warmup and measurement is running at that same SHA. See ldbc/BUNDLED.md and ldbc/substitutions.md."
     },
     {
       "id": "JOLT-39",
@@ -1569,7 +1570,8 @@
         "examples/jolt/parity/ldbc/**"
       ],
       "accept": "Use authentic definitions, inputs, ordered typed rows and original JVM oracle on the bounded controls and on the reopened SF1 store once JOLT-60 is ready. Preserve nulls, duplicates, positional order, pull structure and recursive rule paths. Distinguish counted empty controls and oracle error cases.",
-      "external-coverage": "The canonical 147-entry external schedule SHA fe56d1363065654a593f31cbda5666ee7e2f6d4a136f82e062f1128fc36d5883. Jolt 1a25c3f731a834809bc11ec72ec510c303eaf67f and 2dde293b2d534f2f842856b64c8fa0a837889169 matched all 137 non-IC14 selections against JVM fc56446e29e0384e4ce5e373c29b6c524c263255: 9 nonempty and 93 total returned rows. The one comparable optional IC14 also matched separately (JOLT-68), nine JVM IC14s OOM. Independent full default 21 remains active."
+      "external-coverage": "The canonical 147-entry external schedule SHA fe56d1363065654a593f31cbda5666ee7e2f6d4a136f82e062f1128fc36d5883. Jolt 1a25c3f731a834809bc11ec72ec510c303eaf67f and 2dde293b2d534f2f842856b64c8fa0a837889169 matched all 137 non-IC14 selections against JVM fc56446e29e0384e4ce5e373c29b6c524c263255: 9 nonempty and 93 total returned rows. The one comparable optional IC14 also matched separately (JOLT-68), nine JVM IC14s OOM. Independent full default 21 remains active.",
+      "full-sf1-status": "Complete official 21-query warmup corpus in three frozen archives; exact typed ordered rows and official hashes at JVM fc56446e29e0384e4ce5e373c29b6c524c263255. Native optional schedule executed all 147, 138 matched actual upstream JVM, 9 original heap failures have independent missing-endpoint proofs from all 10237 raw Person rows and actual native public queries at 2543a93c314b6ffd4be798ee81c5cc371e34d8b2. A complete single-source warmup and measurement is running at that same SHA. See ldbc/BUNDLED.md and ldbc/substitutions.md."
     },
     {
       "id": "JOLT-62",
