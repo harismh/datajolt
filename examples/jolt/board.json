@@ -2237,7 +2237,8 @@
       "accept": "Reconcile original 20 median timings, functional receipts, data and result cache policy and memory/time boundaries at Jolt 601803481316f33430ee5fb7cf2cafc2705ba26c versus JVM fc56446e29e0384e4ce5e373c29b6c524c263255. Verify independent read/rule and init/write stage experiments and strongest falsifiable next controls.",
       "children": [
         "JOLT-84",
-        "JOLT-85"
+        "JOLT-85",
+        "JOLT-90"
       ]
     },
     {
@@ -2270,7 +2271,7 @@
       "id": "JOLT-85",
       "role": "luna",
       "owner": "luna_parity",
-      "state": "active",
+      "state": "done",
       "parent": "JOLT-83",
       "title": "Isolate DataScript init-db and add-1 costs in the original timed inputs",
       "requires": [],
@@ -2278,7 +2279,19 @@
         "examples/jolt/parity/performance/datascript/write*"
       ],
       "accept": "Use 60180348 and fc56446e in paired real REPLs, identical original people vector and exact projected Datoms, original timing/cleanup boundary and verified relation/triple counts. Separate datom build, public init-db/open/index/fill, durabilities, closure and native serialization where observed. Probe add-1 near-equal control and measured memory/CPU or allocations. Provide a falsifiable same-input experiment.",
-      "claim": "27ee049252ae4fcf8047071517ce8773"
+      "evidence": {
+        "paths": [
+          "examples/jolt/parity/performance/datascript/write-report.md",
+          "examples/jolt/parity/performance/datascript/write-probe.clj",
+          "examples/jolt/parity/performance/datascript/write-jolt-stage.edn",
+          "examples/jolt/parity/performance/datascript/write-jvm-stage.edn",
+          "examples/jolt/parity/performance/datascript/write-jolt-apply-profile.edn",
+          "examples/jolt/parity/performance/datascript/write-apply-profile.patch"
+        ],
+        "check": "Frozen Jolt 601803481316f33430ee5fb7cf2cafc2705ba26c and JVM fc56446e29e0384e4ce5e373c29b6c524c263255 used same people20k input SHA ee9e3e3a2cd560d8095991ae3b18b837b893454a6ec1019d33e289ef06fb7b11; public init/fill/add-one controls returned asserted 100000 triples and documented original add-one tempid semantics. Actual commands: Jolt v0.8.33 ran fill-profile.jolt with DATALEVIN_DLMDB_LIBRARY set; pinned JVM ran probe.clj via clojure.main and /private/tmp/dtlv-jolt-dec06-PhW4cA/jvm.cp. A bounded scratch-only source injection around write-materialized-forms!/tx.apply-tx was applied to a byte-identical frozen core.jolt blob (pre-instrument SHA c430b14ea7581feb6e2cf1c42a2622b7c564975d661c41d3dc6122476b5608cb), then public init-db applied 100000 forms in 26 calls / 328267000 cumulative ns, completed in 2540.991 ms, and returned 100000 triples. The ordinary source and archived timing files were not modified.",
+        "result": "Paired stage EDNs and report saved. Jolt: fill 2427.031–2566.919 ms, init 2664.291–3437.156 ms; JVM warmed fill 91.772–115.106 ms, init 93.347–98.442 ms. Original add-1 string IDs produce 100000 one-fact entities on both; numeric-EID diagnostic produces exact same 100000 EAV triples/20000 entities as init. Jolt process max RSS 587874304 B; JVM 806420480 B."
+      },
+      "verification": "Native independent receipt verifier confirmed source-paired 100,000 raw triples, 20,000 explicit-ID entities, 100,000 original add-1 tempid entities, and 26 application batches / 100k staged forms. Public fill dominates init on native at 2.43–2.57s versus JVM 0.092–0.115s warmed; nested tx.apply-tx accounts for 328.267 ms of a 2540.991 ms instrumented fill."
     },
     {
       "id": "JOLT-86",
@@ -2350,6 +2363,20 @@
         "examples/jolt/parity/write/**"
       ],
       "accept": "Root coordinates distinct full original Write cells pure-kv-sync-nosync-b1-t1, pure-kv-sync-writemap-mapasync-b1-t1, and pure-kv-sync-nometasync-b1-t1. Each uses one million single-put requests, original options, full native/JVM public verification, independently closed/reopened values and paired matched markers with resource receipts. Pin Jolt bd49ca67be48f02ead76cfd67bdf131074da5148 and JVM fc56446e29e0384e4ce5e373c29b6c524c263255. Do not duplicate these cells in native mixed lanes."
+    },
+    {
+      "id": "JOLT-90",
+      "parent": "JOLT-83",
+      "role": "luna",
+      "owner": "luna_parity",
+      "state": "active",
+      "requires": [],
+      "title": "Account for DataScript bulk-fill time outside transaction application",
+      "paths": [
+        "examples/jolt/parity/performance/datascript/fill-*"
+      ],
+      "accept": "Take the successful isolated frozen core.jolt instrumentation and place nonoverlapping per-batch clocks around AVE index-changes!, store-entity! doseq, in-memory AVE reduce, text/document maintenance, and whole write-materialized-forms!; include discrepancy with whole public fill and optionally staged-input spool/body if material. Avoid per-fact profiling, retain all 100,000 triples on 60180348, compare measured JDBC/JVM fill evidence already accepted at fc56446e, link raw output and exact patch. Two or more independent runs if feasible. Diagnostic changes only.",
+      "claim": "cae22d0be0994d6985721ac16314289f"
     }
   ]
 }
