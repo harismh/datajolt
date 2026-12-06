@@ -1,0 +1,737 @@
+// Read-only bulk operators for Jolt's parsed Datalog plan. The engine computes
+// candidate domains, intersects shared variables, and verifies cyclic
+// witnesses.
+#include "columns.hpp"
+#include <algorithm>
+#include <cstring>
+#include <functional>
+#include <limits>
+#include <memory>
+#include <set>
+#include <sstream>
+#include <unordered_map>
+using namespace bulk;
+namespace {
+struct Store {
+  Mapping strings;
+  std::map<std::string, std::unique_ptr<Column>> columns;
+  explicit Store(const fs::path &dir) : strings(dir / "strings.bin") {
+    std::ifstream f(dir / "catalog.tsv");
+    std::string version, name;
+    uint64_t facts = 0, total = 0;
+    require(bool(f >> version >> facts) && version == "DTLV-JOLT-BULK-LE64-V1",
+            "Invalid bulk catalog");
+    char type;
+    uint64_t lo, hi, n;
+    int a = 0;
+    while (f >> name) {
+      require(bool(f >> type >> lo >> hi >> n), "Truncated attribute catalog");
+      require(hi <= INT64_MAX && lo <= hi &&
+                  (n ? lo > 0 && n <= hi - lo + 1 : lo == 0 && hi == 0),
+              "Invalid attribute range");
+      require(!columns.count(name) &&
+                  std::string("slr").find(type) != std::string::npos,
+              "Invalid attribute");
+      columns[name] = std::make_unique<Column>(dir, a++, name, type, lo, hi, n);
+      total += n;
+    }
+    require(f.eof() && total == facts && !columns.empty(),
+            "Incomplete bulk catalog");
+  }
+  const Column *col(const std::string &name) const {
+    auto it = columns.find(name);
+    require(it != columns.end(), "Unknown bulk attribute " + name);
+    return it->second.get();
+  }
+};
+enum Kind { Nil, Int, String, Key, Bool };
+struct Val {
+  Kind k = Nil;
+  int64_t i = 0;
+  std::string_view s{};
+};
+Val num(int64_t i) { return {Int, i, {}}; }
+Val boolean(bool x) { return {Bool, x, {}}; }
+bool truth(Val v) { return v.k != Nil && (v.k != Bool || v.i); }
+Val cell(const Store &store, const Column *c, uint64_t e) {
+  if (!c || !c->has(e))
+    return {};
+  uint64_t raw = c->raw(e);
+  if (c->type != 's')
+    return num(static_cast<int64_t>(raw));
+  if (raw > store.strings.size || store.strings.size - raw < 4)
+    throw std::runtime_error("Invalid string offset");
+  const char *p = store.strings.data + raw;
+  uint32_t n = be32(p);
+  if (n > store.strings.size - raw - 4)
+    throw std::runtime_error("Invalid string length");
+  return {String, 0, {p + 4, n}};
+}
+int order(Val a, Val b) {
+  if (a.k != b.k) {
+    // Datalevin compares heterogeneous scalars by JVM class name; numbers
+    // share its :number tag. Keyword precedes Boolean and String.
+    auto rank = [](Kind k) {
+      switch (k) {
+      case Nil:
+        return 0;
+      case Int:
+        return 1;
+      case Key:
+        return 2;
+      case Bool:
+        return 3;
+      case String:
+        return 4;
+      }
+      return 0;
+    };
+    return rank(a.k) < rank(b.k) ? -1 : 1;
+  }
+  if (a.k != String && a.k != Key)
+    return (a.i > b.i) - (a.i < b.i);
+  size_t n = std::min(a.s.size(), b.s.size());
+  int raw = n ? std::memcmp(a.s.data(), b.s.data(), n) : 0;
+  if (!raw)
+    return (a.s.size() > b.s.size()) - (a.s.size() < b.s.size());
+  // UTF-16 positions supplementary characters before U+E000..U+FFFF.
+  for (size_t i = 0; i < n; i++)
+    if (a.s[i] != b.s[i]) {
+      auto rank = [](unsigned char x) {
+        return (x == 0xee || x == 0xef) ? int(x) + 16 : int(x);
+      };
+      return rank(a.s[i]) < rank(b.s[i]) ? -1 : 1;
+    }
+  return raw;
+}
+std::string unhex(const std::string &s) {
+  require(s.size() % 2 == 0, "Invalid encoded text");
+  std::string out;
+  for (size_t i = 0; i < s.size(); i += 2) {
+    auto d = [](char c) {
+      if (c >= '0' && c <= '9')
+        return c - '0';
+      if (c >= 'a' && c <= 'f')
+        return c - 'a' + 10;
+      throw std::runtime_error("Invalid hex");
+    };
+    out.push_back(static_cast<char>(d(s[i]) * 16 + d(s[i + 1])));
+  }
+  return out;
+}
+size_t nextchar(std::string_view s, size_t i) {
+  if (i >= s.size())
+    return s.size();
+  unsigned char c = s[i];
+  return std::min(s.size(), i + (c < 128 ? 1 : c < 224 ? 2 : c < 240 ? 3 : 4));
+}
+bool like(std::string_view s, std::string_view p) {
+  size_t i = 0, j = 0, star = std::string_view::npos, retry = 0;
+  while (i < s.size()) {
+    if (j < p.size() && p[j] == '%') {
+      star = ++j;
+      retry = i;
+      continue;
+    }
+    if (j < p.size() && p[j] == '_') {
+      ++j;
+      i = nextchar(s, i);
+      continue;
+    }
+    bool escape = j < p.size() && p[j] == '!';
+    size_t lit = j + size_t(escape);
+    if (lit < p.size()) {
+      size_t end = nextchar(p, lit);
+      auto token = p.substr(lit, end - lit);
+      if (s.substr(i, token.size()) == token) {
+        i += token.size();
+        j = end;
+        continue;
+      }
+    }
+    if (star == std::string_view::npos || retry == s.size())
+      return false;
+    retry = nextchar(s, retry);
+    i = retry;
+    j = star;
+  }
+  while (j < p.size() && p[j] == '%')
+    ++j;
+  return j == p.size() || (j + 1 == p.size() && p[j] == '!');
+}
+
+struct Expr {
+  char type = 'n';
+  std::string text;
+  int64_t number = 0;
+  std::vector<Expr> args;
+  std::set<std::string> vars() const {
+    std::set<std::string> out;
+    if (type == 'v')
+      out.insert(text);
+    for (auto &a : args) {
+      auto s = a.vars();
+      out.insert(s.begin(), s.end());
+    }
+    return out;
+  }
+};
+Expr expression(std::istringstream &in) {
+  std::string token;
+  require(bool(in >> token) && !token.empty(), "Missing expression");
+  Expr e;
+  e.type = token[0];
+  e.text = token.substr(1);
+  switch (e.type) {
+  case 's':
+    e.text = unhex(e.text);
+    break;
+  case 'i':
+    e.number = std::stoll(e.text);
+    break;
+  case 'c':
+  case 'l': {
+    size_t n = 0;
+    require(bool(in >> n) && n < 1000, "Invalid expression arity");
+    for (size_t i = 0; i < n; i++)
+      e.args.push_back(expression(in));
+    break;
+  }
+  case 'v':
+  case 'k':
+  case '$':
+  case '_':
+    break;
+  default:
+    throw std::runtime_error("Unknown expression token " + token);
+  }
+  return e;
+}
+struct Field {
+  const Column *col = nullptr;
+  bool optional = false;
+  Val fallback{};
+};
+struct Test {
+  std::function<Val(uint64_t)> f;
+};
+struct Group {
+  std::string entity;
+  std::map<std::string, Field> vars;
+  std::vector<const Column *> required;
+  std::vector<std::pair<const Column *, Expr>> literals;
+  std::vector<std::pair<Field, Field>> repeated;
+  std::vector<Expr> filters;
+  std::vector<Test> compiled;
+  std::vector<uint64_t> candidates;
+  std::map<std::string, Field> joins;
+  uint64_t lo = 1, hi = INT64_MAX;
+};
+Val field(const Store &db, Field f, uint64_t e) {
+  if (!f.col)
+    return num(e);
+  auto x = cell(db, f.col, e);
+  return x.k == Nil && f.optional ? f.fallback : x;
+}
+Val constant(const Expr &x) {
+  switch (x.type) {
+  case 's':
+    return {String, 0, x.text};
+  case 'k':
+    return {Key, 0, x.text};
+  case 'i':
+    return num(x.number);
+  default:
+    throw std::runtime_error("Expected scalar constant");
+  }
+}
+Test compile(const Store &db, const Group &g, const Expr &e) {
+  if (e.type == 'v') {
+    auto f = g.vars.at(e.text);
+    return {[&db, f](auto id) { return field(db, f, id); }};
+  }
+  if (e.type != 'c') {
+    auto v = constant(e);
+    return {[v](auto) { return v; }};
+  }
+  const auto &op = e.text;
+  if (op == "missing?") {
+    require(e.args.size() == 3 && e.args[0].type == '$' &&
+                e.args[2].type == 'k',
+            "Invalid missing?");
+    auto who = compile(db, g, e.args[1]);
+    auto col = db.col(e.args[2].text);
+    return {[who, col](auto id) { return boolean(!col->has(who.f(id).i)); }};
+  }
+  if (op == "in" || op == "not-in") {
+    require(e.args.size() == 2 && e.args[1].type == 'l',
+            "Unsupported bulk membership");
+    auto x = compile(db, g, e.args[0]);
+    std::vector<Val> values;
+    for (auto &a : e.args[1].args)
+      values.push_back(constant(a));
+    return {[x, values, neg = op == "not-in"](auto id) {
+      Val v = x.f(id);
+      for (auto y : values)
+        if (!order(v, y))
+          return neg ? boolean(!truth(y)) : y;
+      return neg ? boolean(true) : Val{};
+    }};
+  }
+  if (op == "like" || op == "not-like") {
+    require(e.args.size() == 2 && e.args[1].type == 's',
+            "Bulk LIKE requires a literal pattern");
+    auto x = compile(db, g, e.args[0]);
+    auto pat = e.args[1].text;
+    for (size_t i = 0; i < pat.size(); i++) {
+      if (pat[i] == '!' && ++i < pat.size())
+        require(pat[i] == '!' || pat[i] == '%' || pat[i] == '_',
+                "Invalid LIKE escape");
+    }
+    bool neg = op == "not-like";
+    return {[x, pat, neg](auto id) {
+      Val v = x.f(id);
+      if (v.k != String)
+        throw std::runtime_error("LIKE requires a string input");
+      return boolean(like(v.s, pat) != neg);
+    }};
+  }
+  std::vector<Test> args;
+  for (auto &a : e.args)
+    args.push_back(compile(db, g, a));
+  if (op == "and" || op == "or") {
+    bool both = op == "and";
+    return {[args, both](auto id) {
+      Val value = both ? boolean(true) : Val{};
+      for (auto &arg : args) {
+        Val next = arg.f(id);
+        if (truth(value) == both)
+          value = next;
+      }
+      return value;
+    }};
+  }
+  require(op == "=" || op == "not=" || op == "<" || op == "<=" || op == ">" ||
+              op == ">=",
+          "Unsupported bulk predicate " + op);
+  require(!args.empty(), "Empty comparison");
+  return {[op, args](auto id) {
+    Val prev = args[0].f(id);
+    bool all = true;
+    for (size_t i = 1; i < args.size(); i++) {
+      Val right = args[i].f(id);
+      int c = order(prev, right);
+      bool ok = (op == "=" || op == "not=") ? c == 0
+                : op == "<"                 ? c < 0
+                : op == "<="                ? c <= 0
+                : op == ">"                 ? c > 0
+                                            : c >= 0;
+      all &= ok;
+      if (!all)
+        break;
+      prev = right;
+    }
+    return boolean(op == "not=" ? !all : all);
+  }};
+}
+
+struct Bits {
+  std::vector<uint64_t> words;
+  size_t count = 0;
+  bool has(uint64_t x) const {
+    return x / 64 < words.size() && (words[x / 64] & (uint64_t(1) << (x % 64)));
+  }
+  void add(uint64_t x) {
+    if (x > UINT32_MAX)
+      throw std::runtime_error("Bulk join domain exceeds 32-bit entity range");
+    if (x / 64 >= words.size())
+      words.resize(x / 64 + 1);
+    auto mask = uint64_t(1) << (x % 64);
+    auto &w = words[x / 64];
+    if (!(w & mask)) {
+      w |= mask;
+      ++count;
+    }
+  }
+};
+struct Minimum {
+  std::string op, var;
+};
+struct Plan {
+  Store &db;
+  std::vector<Group> groups;
+  std::map<std::string, size_t> index;
+  std::vector<Expr> predicates;
+  std::vector<std::pair<std::string, Expr>> functions;
+  std::vector<Minimum> minima;
+  std::map<std::string, std::vector<size_t>> occurrences;
+  explicit Plan(Store &db, const std::string &text) : db(db) {
+    std::istringstream lines(text);
+    std::string line;
+    while (std::getline(lines, line)) {
+      std::istringstream in(line);
+      char op;
+      std::string name, attr;
+      require(bool(in >> op), "Empty instruction");
+      if (op == 'P') {
+        require(bool(in >> name >> attr) && name.size() > 1 &&
+                    name.front() == 'v',
+                "Expected entity variable");
+        name.erase(0, 1);
+        if (!index.count(name)) {
+          index[name] = groups.size();
+          groups.emplace_back();
+          groups.back().entity = name;
+        }
+        auto &group = groups[index.at(name)];
+        auto c = db.col(attr);
+        group.required.push_back(c);
+        group.vars.emplace(name, Field{});
+        auto value = expression(in);
+        if (value.type == 'v') {
+          auto [it, added] = group.vars.emplace(value.text, Field{c});
+          if (!added)
+            group.repeated.push_back({it->second, Field{c}});
+        } else if (value.type != '_')
+          group.literals.emplace_back(c, std::move(value));
+      } else if (op == 'E')
+        predicates.push_back(expression(in));
+      else if (op == 'F') {
+        auto bind = expression(in);
+        require(bind.type == 'v', "Expected scalar binding");
+        functions.emplace_back(bind.text, expression(in));
+      } else if (op == 'A') {
+        require(bool(in >> name), "Missing aggregate");
+        auto arg = expression(in);
+        require((name == "min" || name == "datalevin-bench.core/sql-min") &&
+                    arg.type == 'v',
+                "Invalid bulk aggregate");
+        minima.push_back({name, arg.text});
+      } else
+        throw std::runtime_error("Unknown instruction");
+      std::string rest;
+      require(!(in >> rest), "Trailing instruction data");
+    }
+    require(!minima.empty() && !groups.empty(), "Expected patterns and minima");
+    for (auto &[target, fn] : functions) {
+      require(fn.type == 'c' && fn.text == "get-else" && fn.args.size() == 4 &&
+                  fn.args[0].type == '$' && fn.args[1].type == 'v' &&
+                  fn.args[2].type == 'k',
+              "Unsupported bulk function");
+      auto &gr = groups.at(index.at(fn.args[1].text));
+      require(gr.vars
+                  .emplace(target, Field{db.col(fn.args[2].text), true,
+                                         constant(fn.args[3])})
+                  .second,
+              "Bulk scalar function requires a fresh binding");
+    }
+    for (const auto &pred : predicates) {
+      auto variables = pred.vars();
+      auto group =
+          std::find_if(groups.begin(), groups.end(), [&](const auto &g) {
+            return std::all_of(variables.begin(), variables.end(),
+                               [&](const auto &v) { return g.vars.count(v); });
+          });
+      require(
+          group != groups.end(),
+          "Bulk predicates currently require operands from a common entity");
+      group->filters.push_back(pred);
+    }
+    for (size_t i = 0; i < groups.size(); i++) {
+      auto &g = groups[i];
+      for (auto &pred : g.filters)
+        g.compiled.push_back(compile(db, g, pred));
+      for (auto &[v, f] : g.vars)
+        occurrences[v].push_back(i);
+      for (auto c : g.required) {
+        if (!c->count) {
+          g.lo = 1;
+          g.hi = 0;
+          break;
+        }
+        g.lo = std::max(g.lo, c->lo);
+        g.hi = std::min(g.hi, c->hi);
+      }
+    }
+    for (auto &g : groups)
+      for (auto &[v, f] : g.vars)
+        if (occurrences.at(v).size() > 1) {
+          require(!f.col || f.col->type == 'r',
+                  "Bulk shared variable must bind entity IDs or refs");
+          require(!f.optional || (f.fallback.k == Int && f.fallback.i > 0 &&
+                                  f.fallback.i <= UINT32_MAX),
+                  "Shared bulk optional references require a positive entity "
+                  "default");
+          g.joins[v] = f;
+        }
+  }
+  static uint64_t joinval(Field f, uint64_t e) {
+    if (!f.col)
+      return e;
+    if (f.optional && !f.col->has(e))
+      return f.fallback.i;
+    return f.col->raw(e);
+  }
+  using Domains = std::map<std::string, Bits>;
+  bool filter(Group &g, Domains &domains, bool first) {
+    std::vector<std::pair<const Bits *, Field>> constraints;
+    for (auto &[var, f] : g.joins)
+      if (auto it = domains.find(var); it != domains.end())
+        constraints.emplace_back(&it->second, f);
+    std::sort(constraints.begin(), constraints.end(),
+              [](auto &x, auto &y) { return x.first->count < y.first->count; });
+    std::vector<std::pair<const Column *, Val>> constants;
+    if (first) {
+      for (auto &[col, x] : g.literals)
+        constants.push_back({col, constant(x)});
+    }
+    auto keep = [&](uint64_t id) {
+      if (first)
+        for (auto c : g.required)
+          if (!c->has(id))
+            return false;
+      for (auto &[bits, f] : constraints)
+        if (!bits->has(joinval(f, id)))
+          return false;
+      if (first) {
+        for (auto &[c, x] : constants)
+          if (order(cell(db, c, id), x))
+            return false;
+        for (auto [left, right] : g.repeated)
+          if (order(field(db, left, id), field(db, right, id)))
+            return false;
+        for (auto &t : g.compiled)
+          if (!truth(t.f(id)))
+            return false;
+      }
+      return true;
+    };
+    size_t old = g.candidates.size();
+    if (first) {
+      for (auto i = g.lo; i <= g.hi; i++)
+        if (keep(i))
+          g.candidates.push_back(i);
+    } else
+      g.candidates.erase(std::remove_if(g.candidates.begin(),
+                                        g.candidates.end(),
+                                        [&](auto id) { return !keep(id); }),
+                         g.candidates.end());
+    if (!first && old == g.candidates.size())
+      return false;
+    for (auto &[var, f] : g.joins) {
+      Bits next;
+      for (auto id : g.candidates)
+        next.add(joinval(f, id));
+      auto found = domains.find(var);
+      if (found == domains.end() || next.count < found->second.count)
+        domains[var] = std::move(next);
+    }
+    return true;
+  }
+  // Intersect domains until no local row can lose support in an adjacent group.
+  bool reduce() {
+    std::vector<size_t> seq;
+    for (size_t i = 0; i < groups.size(); i++)
+      seq.push_back(i);
+    std::sort(seq.begin(), seq.end(), [&](auto a, auto b) {
+      const auto &x = groups[a];
+      const auto &y = groups[b];
+      auto width = [](const Group &g) {
+        return g.hi >= g.lo ? g.hi - g.lo + 1 : 0;
+      };
+      return width(x) < width(y);
+    });
+    Domains domains;
+    for (auto i : seq) {
+      filter(groups[i], domains, true);
+      if (groups[i].candidates.empty())
+        return false;
+    }
+    bool changed;
+    do {
+      changed = false;
+      for (auto i : seq) {
+        changed |= filter(groups[i], domains, false);
+        if (groups[i].candidates.empty())
+          return false;
+      }
+    } while (changed);
+    return true;
+  }
+  // The incidence graph joins an entity group to each shared variable it binds.
+  // On a forest the reduced domains have full witnesses. A cycle needs
+  // verification.
+  bool cyclic() const {
+    std::vector<int> parents(groups.size());
+    for (size_t i = 0; i < parents.size(); i++)
+      parents[i] = i;
+    auto root = [&](int n) {
+      while (n != parents[n]) {
+        parents[n] = parents[parents[n]];
+        n = parents[n];
+      }
+      return n;
+    };
+    for (auto &[var, gs] : occurrences)
+      if (gs.size() > 1) {
+        int a = root(gs[0]);
+        for (size_t i = 1; i < gs.size(); i++) {
+          int b = root(gs[i]);
+          if (a == b)
+            return true;
+          parents[b] = a;
+        }
+      }
+    return false;
+  }
+  using Bindings = std::map<std::string, uint64_t>;
+  using Lookup = std::unordered_map<uint64_t, std::vector<uint64_t>>;
+  using Lookups = std::map<std::pair<size_t, std::string>, Lookup>;
+  bool extend(size_t i, uint64_t row, Bindings &b) const {
+    for (auto &[var, f] : groups[i].joins) {
+      auto x = joinval(f, row);
+      auto [it, added] = b.emplace(var, x);
+      if (!added && it->second != x)
+        return false;
+    }
+    return true;
+  }
+  bool witness(std::vector<bool> &visited, const Bindings &b,
+               Lookups &indices) {
+    size_t pick = groups.size();
+    const std::vector<uint64_t> *choices = nullptr;
+    for (size_t i = 0; i < groups.size(); i++)
+      if (!visited[i]) {
+        auto rows = &groups[i].candidates;
+        for (const auto &[var, f] : groups[i].joins)
+          if (auto it = b.find(var); it != b.end()) {
+            auto [entry, fresh] = indices.try_emplace({i, var});
+            if (fresh)
+              for (auto r : groups[i].candidates)
+                entry->second[joinval(f, r)].push_back(r);
+            auto hit = entry->second.find(it->second);
+            if (hit == entry->second.end())
+              return false;
+            if (hit->second.size() < rows->size())
+              rows = &hit->second;
+          }
+        if (!choices || rows->size() < choices->size()) {
+          choices = rows;
+          pick = i;
+        }
+      }
+    if (!choices)
+      return true;
+    visited[pick] = true;
+    for (auto row : *choices) {
+      auto next = b;
+      if (extend(pick, row, next) && witness(visited, next, indices)) {
+        visited[pick] = false;
+        return true;
+      }
+    }
+    visited[pick] = false;
+    return false;
+  }
+  static std::string print(Val v) {
+    if (v.k == Nil)
+      return "nil";
+    if (v.k == Int)
+      return std::to_string(v.i);
+    if (v.k == Key)
+      return std::string(v.s);
+    require(v.k == String, "Unexpected aggregate output type");
+    std::string s = "\"";
+    const char *hex = "0123456789abcdef";
+    for (unsigned char c : v.s) {
+      if (c == '"' || c == '\\') {
+        s += '\\';
+        s += char(c);
+      } else if (c < 32 || c == 127) {
+        s += "\\u00";
+        s += hex[c >> 4];
+        s += hex[c & 15];
+      } else
+        s += char(c);
+    }
+    s += '"';
+    return s;
+  }
+  std::string execute() {
+    if (!reduce())
+      return "()";
+    bool cycle = cyclic();
+    Lookups lookups;
+    std::string row = "([";
+    for (auto &m : minima) {
+      auto gi = occurrences.at(m.var).front();
+      auto &g = groups[gi];
+      auto f = g.vars.at(m.var);
+      auto val = [&](auto id) { return field(db, f, id); };
+      auto skip = [&](Val x) {
+        return m.op == "datalevin-bench.core/sql-min" && x.k == Key &&
+               x.s == ":datalevin-bench.core/sql-null";
+      };
+      Val best;
+      bool found = false, exists = !cycle;
+      if (!cycle) {
+        for (auto id : g.candidates) {
+          auto x = val(id);
+          if (!skip(x) && (!found || order(x, best) < 0)) {
+            best = x;
+            found = true;
+          }
+        }
+      } else {
+        auto sorted = g.candidates;
+        std::sort(sorted.begin(), sorted.end(), [&](auto a, auto b) {
+          auto x = val(a), y = val(b);
+          if (skip(x) != skip(y))
+            return !skip(x);
+          return order(x, y) < 0;
+        });
+        std::vector<bool> visited(groups.size());
+        visited[gi] = true;
+        for (auto id : sorted) {
+          Bindings b;
+          extend(gi, id, b);
+          if (witness(visited, b, lookups)) {
+            auto x = val(id);
+            exists = true;
+            if (!skip(x))
+              best = x;
+            break;
+          }
+        }
+      }
+      if (!exists)
+        return "()";
+      if (row.size() > 2)
+        row += ' ';
+      row += print(best);
+    }
+    return row + "])";
+  }
+};
+thread_local std::string result;
+} // namespace
+extern "C" void *dtlv_bulk_open(const char *path) {
+  try {
+    return new Store(path);
+  } catch (const std::exception &e) {
+    result = e.what();
+    return nullptr;
+  }
+}
+extern "C" const char *dtlv_bulk_error() { return result.c_str(); }
+extern "C" void dtlv_bulk_close(void *ptr) { delete static_cast<Store *>(ptr); }
+extern "C" const char *dtlv_bulk_query(void *ptr, const char *wire) {
+  try {
+    require(ptr != nullptr, "Closed bulk snapshot");
+    Plan plan(*static_cast<Store *>(ptr), wire);
+    result = plan.execute();
+  } catch (const std::exception &e) {
+    result = "!" + std::string(e.what());
+  }
+  return result.c_str();
+}

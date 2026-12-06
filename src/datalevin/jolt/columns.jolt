@@ -1,0 +1,86 @@
+(ns datalevin.jolt.columns
+  "Immutable cardinality-one bulk snapshots for native ungrouped aggregate queries."
+  (:require [jolt.ffi :as ffi]
+            [clojure.edn :as edn]
+            [clojure.string :as str]
+            [datalevin.jolt.query-source :as source]
+            [datalevin.parser :as p]))
+
+(ffi/load-library (let [path (System/getenv "DATALEVIN_JOLT_COLUMNS_LIBRARY")]
+                    {:darwin (or path "libdtlv_columns.dylib")
+                     :linux (or path "libdtlv_columns.so")}))
+(ffi/defcfn open-handle "dtlv_bulk_open" [:string] :pointer)
+(ffi/defcfn close-handle "dtlv_bulk_close" [:pointer] :void)
+(ffi/defcfn execute "dtlv_bulk_query" [:pointer :string] :string)
+(ffi/defcfn last-error "dtlv_bulk_error" [] :string)
+
+(defn- fail [form] (throw (ex-info "Unsupported bulk query form" {:form form})))
+(defn- token [x]
+  (let [s (str x)]
+    (when (some #(<= (int %) 32) s) (fail x))
+    s))
+
+(defn- hex [s]
+  (let [digits "0123456789abcdef"
+        out (StringBuilder.)]
+    (doseq [b (.getBytes ^String s "UTF-8")]
+      (let [n (bit-and b 255)]
+        (.append out (nth digits (bit-shift-right n 4)))
+        (.append out (nth digits (bit-and n 15)))))
+    (str out)))
+
+(defn- expr [x]
+  (cond
+    (= '$ x) "$"
+    (= '_ x) "_"
+    (and (symbol? x) (.startsWith (str x) "?")) (str "v" (token x))
+    (keyword? x) (str "k" (token x))
+    (string? x) (str "s" (hex x))
+    (integer? x) (str "i" x)
+    (seq? x) (str "c" (token (first x)) " " (count (rest x)) " " (str/join " " (map expr (rest x))))
+    (vector? x) (str "l " (count x) " " (str/join " " (map expr x)))
+    :else (fail x)))
+
+(defn- lower-clause [clause]
+  (let [form (p/source clause)]
+    (condp instance? clause
+      datalevin.parser.Pattern
+      (let [[e a v] form]
+        (when-not (and (= 3 (count form)) (symbol? e) (keyword? a)) (fail form))
+        (str "P " (expr e) " " (token a) " " (expr v)))
+      datalevin.parser.Predicate (str "E " (expr (first form)))
+      datalevin.parser.Function (str "F " (expr (second form)) " " (expr (first form)))
+      (fail form))))
+
+(defn- plan [form args]
+  (let [qm (if (map? form) form (p/query->map form))
+        {:keys [qfind qwhere qin]} (p/parse-query qm)]
+    (when-not (and (empty? args) (every? #{:find :in :where} (keys qm))
+                   (= '[$] (mapv #(-> % :variable :symbol) qin))
+                   (instance? datalevin.parser.FindRel qfind)) (fail form))
+    (str/join "\n"
+      (concat (map lower-clause qwhere)
+              (for [el (p/find-elements qfind)]
+                (let [f (:symbol (:fn el)) arg (first (:args el))]
+                  (when-not (and (p/aggregate? el) (#{'min 'datalevin-bench.core/sql-min} f)
+                                 (= 1 (count (:args el))) (instance? datalevin.parser.Variable arg))
+                    (fail el))
+                  (str "A " f " " (expr (:symbol arg)))))))))
+
+(deftype BulkDatabase [handle]
+  source/ReadOnlyQuerySource
+  (run-query [this form args]
+    (let [physical (plan form args)]
+      (locking this
+        (when-not @handle (throw (ex-info "Bulk database is closed" {})))
+        (let [result (execute @handle physical)]
+          (if (.startsWith result "!")
+            (throw (ex-info (subs result 1) {:query form}))
+            (edn/read-string result))))))
+  java.io.Closeable
+  (close [this] (locking this (when-let [h @handle] (close-handle h) (reset! handle nil)))))
+
+(defn open-db [path]
+  (let [h (open-handle path)]
+    (when (ffi/null? h) (throw (ex-info (last-error) {:path path})))
+    (BulkDatabase. (atom h))))

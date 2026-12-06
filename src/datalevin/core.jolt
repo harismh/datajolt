@@ -5,6 +5,7 @@
             [datalevin.jolt.ave :as ave]
             [datalevin.jolt.lmdb :as lmdb]
             [datalevin.jolt.query :as query]
+            [datalevin.jolt.query-source :as source]
             [datalevin.jolt.transaction :as tx]))
 
 (def ^:private header-key "datalevin/jolt/header")
@@ -268,7 +269,7 @@
     a 3
     :else 4))
 
-(defn q [query-form database & args]
+(defn- embedded-q [query-form database args]
   (when-not (instance? Database database)
     (throw (ex-info "Expected a database from datalevin.core/db" {})))
   (if-let [result (with-snapshot-txn
@@ -283,6 +284,11 @@
                            native-probe-cost))]))]
     (first result)
     (query/execute query-form (snapshot-data database) args)))
+
+(defn q [query-form database & args]
+  (if (satisfies? source/ReadOnlyQuerySource database)
+    (source/run-query database query-form args)
+    (embedded-q query-form database args)))
 
 (defn count-datoms [database e a v]
   (count (query/facts (snapshot-data database) e a v)))
