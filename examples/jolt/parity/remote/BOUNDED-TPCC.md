@@ -94,3 +94,18 @@ transactions. The server published its ready port at 18:04:26 JST.
 At 18:08:31 JST its WAL was 520,443,012 bytes, up 38,806,814 bytes
 from the pristine seed. This records live committed work during
 startup and leaves the complete run in JOLT-62.
+
+## Concurrent Stock-Level on two full warehouses
+
+Jolt `bec3aca6c86ddb5c53fab4d20a455b1886408c8f` and JVM
+`fc56446e29e0384e4ce5e373c29b6c524c263255` each opened two clients
+against a separate server seeded with all 1,098,600 rows. The original
+Stock-Level handler returned 14 low-stock items in district 1. A second
+client changed item 60524's home quantity from 39 to 1. Both handlers
+then returned 15. Running the same handler on the native reader's
+pre-commit snapshot still returned 14. [Result and per-process measurements](stock-snapshot-bec3aca6-fc56446e.json)
+
+Set `TPCC_STORE` to the server URI for a fresh seed copy. In a project
+with the original TPC-C benchmark on its classpath, run
+`jolt tpcc-stock-snapshot.clj historical jolt.edn` or
+`clojure -M tpcc-stock-snapshot.clj reference jvm.edn`.
