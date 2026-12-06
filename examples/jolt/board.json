@@ -1042,7 +1042,10 @@
         "check": "Independent byte-exact comparison of all 20 Jolt/JVM EDN captures; receipt row counts and SHA-256 verified for each; source commits confirmed (Jolt 77f7535b, JVM fc56446e).",
         "result": "20/20 exact; 8 simple reads, 7 wide/deep rule outputs, 5 transaction write snapshots. DataScript comparison confirms frozen outputs and 20K/100K source dataset; no rerun performed."
       },
-      "verification": "Compared all 20 native output files byte for byte with the independent JVM after stripping only the writer's trailing newline. Each count and SHA256 confirmed by the Luna review and separate upstream capture."
+      "verification": "Compared all 20 native output files byte for byte with the independent JVM after stripping only the writer's trailing newline. Each count and SHA256 confirmed by the Luna review and separate upstream capture.",
+      "children": [
+        "JOLT-75"
+      ]
     },
     {
       "id": "JOLT-41",
@@ -1990,6 +1993,22 @@
       "sources": [
         "benchmarks/ycsb-bench"
       ]
+    },
+    {
+      "id": "JOLT-75",
+      "title": "Run the original DataScript benchmark timing entry point with the published Datalevin functions",
+      "state": "active",
+      "role": "astra",
+      "owner": "astra_jolt",
+      "requires": [
+        "JOLT-40"
+      ],
+      "paths": [
+        "benchmarks/datascript-bench/src/datalevin_bench/datalevin.cljc",
+        "examples/jolt/parity/datascript/**"
+      ],
+      "accept": "Load the actual native and pinned JVM original benchmark namespaces and run the -main Datalevin function for every declared original mode over the full original 20000-person generator input. Preserve default cache behavior, timers and original published warmup/repeats, record memory and time when measured, and explicitly retain single-evaluation row/state differential from JOLT-40. Independent external systems use their own runtimes.",
+      "red": "Jolt de4de103 namespace require failed at datalevin.util:785, Unknown class datalevin.utl.LRUCache. It imports datalevin.query solely to disable a JVM result cache."
     }
   ]
 }
