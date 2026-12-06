@@ -11,10 +11,14 @@
        :cases (mapv (fn [{:keys [id jvm]}] {:id id :jvm (sample jvm) :status :load-failed}) cases)}
       (with-open [c (d/get-conn path)]
         {:fixture id :tx-inputs (count facts) :cases
-         (mapv (fn [{:keys [id query arguments jvm kind]}]
+         (mapv (fn [{:keys [id query arguments jvm kind members]}]
                  (let [r (outcome #(normalize (apply d/q query (d/db c) arguments) kind))]
                    (cond-> {:id id :jvm (sample jvm)
-                            :status (cond (:error r) :query-error (= (:actual r) jvm) :matched :else :different)}
+                            :status (cond (:error r) :query-error
+                                          members (if (and (= (count jvm) (count (:actual r)) (count (set (:actual r))))
+                                                           (every? members (:actual r))) :matched :different)
+                                          (= (:actual r) jvm) :matched
+                                          :else :different)}
                      (:error r) (assoc :error (:error r))
                      (contains? r :actual) (assoc :jolt (sample (:actual r)))))) cases)}))))
 (defn audit! []

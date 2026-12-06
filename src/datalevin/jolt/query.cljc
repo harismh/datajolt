@@ -1,6 +1,7 @@
 (ns datalevin.jolt.query
   "Positive Datalog patterns over an immutable entity and attribute/value snapshot."
   (:require [datalevin.jolt.expressions :as expr]
+            [datalevin.jolt.window :as window]
             [datalevin.parser :as p]))
 
 (defn- bucket-cardinality [buckets]
@@ -230,13 +231,14 @@
 
 (defn execute-with [query args probe estimate]
   (let [qm (if (map? query) query (p/query->map query))]
-    (when-not (every? #{:find :in :where} (keys qm))
+    (when-not (every? #{:find :in :where :order-by :limit :offset} (keys qm))
       (unsupported "section" (keys qm)))
-    (let [{:keys [qfind qin qwhere]} (p/parse-query qm)
+    (let [{:keys [qfind qin qwhere] :as parsed} (p/parse-query qm)
           clauses (mapv compile-clause qwhere)
           patterns (mapv :terms (filter #(= :pattern (:kind %)) clauses))
           expressions (filterv #(= :expression (:kind %)) clauses)
           initial (inputs qin args)
+          select-window (window/prepare parsed initial)
           pattern-vars (into #{} (mapcat (fn [terms]
                                            (keep (fn [[kind x]] (when (= kind :var) x)) terms))
                                          patterns))
@@ -250,10 +252,10 @@
                    (join-results probe estimate (fn [rows row] (conj rows (mapv row columns))) #{}
                                  initial patterns expressions))]
       (cond
-        (instance? datalevin.parser.FindRel qfind) result
+        (instance? datalevin.parser.FindRel qfind) (if select-window (select-window result) result)
         (instance? datalevin.parser.FindTuple qfind) (first result)
         (instance? datalevin.parser.FindScalar qfind) (ffirst result)
-        (instance? datalevin.parser.FindColl qfind) (mapv first result)
+        (instance? datalevin.parser.FindColl qfind) (mapv first (if select-window (select-window result) result))
         :else (unsupported "find shape" qfind)))))
 
 (defn execute [query db args]

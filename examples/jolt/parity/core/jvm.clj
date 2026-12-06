@@ -47,7 +47,7 @@
    {:id "access" :schema (select-keys (last (access 'schema)) [:bench/keep :bench/tag :bench/rank])
     :facts (vec (for [i (range 1 14)] {:db/id i :bench/keep true :bench/rank i :bench/tag ["tag"]}))
     :cases [(result "ave-query" (query-def access 'ave-query) [13])
-            (result "control-query" (query-def access 'control-query) [])]}])
+            (assoc (result "control-query" (query-def access 'control-query) []) :unordered-window true)]}])
 
 (defn rule-case [family pred binding]
   (let [args (with-redefs [d/q (fn [q _ & args] [q args])]
@@ -152,7 +152,10 @@
              (mapv (fn [{:keys [query arguments independent-count] :as item}]
                      (let [actual (normalize (apply d/q query (d/db c) arguments) query)]
                        (when independent-count (assert (= independent-count (count actual)) (:id item)))
-                       (assoc item :jvm actual :kind (kind query)))) cases)))))
+                       (cond-> (assoc item :jvm actual :kind (kind query))
+                         (:unordered-window item)
+                         (assoc :members (set (apply d/q (vec (take-while #(not= :limit %) query))
+                                                     (d/db c) arguments)))))) cases)))))
 (search-control)
 (let [dsbs [(dsb-case "dsb-nullable" #'dsb/min-projection-and-outer-joins)
              (dsb-case "dsb-dimension" #'dsb/dimension-joins-and-sql-keys)]
