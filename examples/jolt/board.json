@@ -1563,7 +1563,8 @@
         "src/datalevin/jolt/aggregate.cljc",
         "examples/jolt/parity/ldbc/**"
       ],
-      "accept": "Use authentic definitions, inputs, ordered typed rows and original JVM oracle on the bounded controls and on the reopened SF1 store once JOLT-60 is ready. Preserve nulls, duplicates, positional order, pull structure and recursive rule paths. Distinguish counted empty controls and oracle error cases."
+      "accept": "Use authentic definitions, inputs, ordered typed rows and original JVM oracle on the bounded controls and on the reopened SF1 store once JOLT-60 is ready. Preserve nulls, duplicates, positional order, pull structure and recursive rule paths. Distinguish counted empty controls and oracle error cases.",
+      "external-coverage": "The canonical 147-entry external schedule SHA fe56d1363065654a593f31cbda5666ee7e2f6d4a136f82e062f1128fc36d5883. Jolt 1a25c3f731a834809bc11ec72ec510c303eaf67f and 2dde293b2d534f2f842856b64c8fa0a837889169 matched all 137 non-IC14 selections against JVM fc56446e29e0384e4ce5e373c29b6c524c263255: 9 nonempty and 93 total returned rows. The one comparable optional IC14 also matched separately (JOLT-68), nine JVM IC14s OOM. Independent full default 21 remains active."
     },
     {
       "id": "JOLT-62",
@@ -1728,7 +1729,7 @@
     {
       "id": "JOLT-67",
       "role": "luna",
-      "state": "ready",
+      "state": "active",
       "title": "Run the original DSB SF1 SQL preparation and full native benchmark CLI on all generated input",
       "requires": [
         "JOLT-63"
@@ -1737,7 +1738,8 @@
         "benchmarks/tpcds-bench/**",
         "examples/jolt/parity/dsb/**"
       ],
-      "accept": "On Jolt v0.8.33 compile all 480 original SF1 seed-42 SQL files (DSB ec9a156ceee923db1114cbe388f6183b53d49787) into normalized schema-aware plans. Compare original JVM fc56446e29e0384e4ce5e373c29b6c524c263255 compiler outputs, nested predicates, numeric/string literals, aliases and comparisons; retain rejection of unsupported SQL. Drive the actual native benchmark CLI on all 24 raw tables without a runtime JVM helper, compare every public result with the 480 published answers. JOLT-63 already covers the exported native transactional Datalog path."
+      "accept": "On Jolt v0.8.33 compile all 480 original SF1 seed-42 SQL files (DSB ec9a156ceee923db1114cbe388f6183b53d49787) into normalized schema-aware plans. Compare original JVM fc56446e29e0384e4ce5e373c29b6c524c263255 compiler outputs, nested predicates, numeric/string literals, aliases and comparisons; retain rejection of unsupported SQL. Drive the actual native benchmark CLI on all 24 raw tables without a runtime JVM helper, compare every public result with the 480 published answers. JOLT-63 already covers the exported native transactional Datalog path.",
+      "claim": "c2f173274dd9467dbe4b8ea06b1b63e0"
     },
     {
       "id": "JOLT-68",
