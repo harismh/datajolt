@@ -1074,7 +1074,8 @@
         "benchmarks/openrulebench",
         "benchmarks/math-bench"
       ],
-      "claim": "2c43e3cae1ad4c7caec7e05c2e88386a"
+      "claim": "2c43e3cae1ad4c7caec7e05c2e88386a",
+      "math-complete": "Original raw JSON driver on Jolt bfe2754fb41d19b672b2268b5c7106fc2e10d6ff vs original JVM fc56446e29e0384e4ce5e373c29b6c524c263255: 1,837,904 source Datoms per original disk connection. All seven full relations agree by complete name sets, including fresh-process direct queries from original test source. Evidence parity/rules/math-original. OpenRuleBench remains independently open."
     },
     {
       "id": "JOLT-43",
@@ -1132,7 +1133,8 @@
         "benchmarks/tpch-bench"
       ],
       "prior-claim": "bbc2cad9185d42ab8b5194cb37ee3df7",
-      "verification-pending": "JOLT-56 validates immutable public DSB query results; JOLT-57 validates immutable public JCC-H query results including independent SQL ties. Keep the original translator/load/retained modes and full transactional public paths tracked end-to-end."
+      "verification-pending": "JOLT-56 validates immutable public DSB query results; JOLT-57 validates immutable public JCC-H query results including independent SQL ties. Keep the original translator/load/retained modes and full transactional public paths tracked end-to-end.",
+      "transactional-card": "JOLT-63 / sol"
     },
     {
       "id": "JOLT-46",
@@ -1152,7 +1154,8 @@
         "benchmarks/write-bench",
         "benchmarks/ycsb-bench"
       ],
-      "checkpoint": "Original JVM fc56446e29e0384e4ce5e373c29b6c524c263255 and Jolt bd49ca67be48f02ead76cfd67bdf131074da5148 exercised 62 embedded write configurations on small stores; public native async/metadata and strict-WAL reopen controls are in parity/write. Original YCSB E, 1 worker, seed 17, Jolt 568871c6596677f3bd7dacb526b19bdfdd7c0d63: 94,989 measured scans, 5,011 inserts, 15,011 final rows, all ten fields match JVM after warmup and measurement (0edeb818). Coordinator owns ongoing embedded YCSB matrices. Full million-record and remote write configurations remain open."
+      "checkpoint": "Original JVM fc56446e29e0384e4ce5e373c29b6c524c263255 and Jolt bd49ca67be48f02ead76cfd67bdf131074da5148 exercised 62 embedded write configurations on small stores; public native async/metadata and strict-WAL reopen controls are in parity/write. Original YCSB E, 1 worker, seed 17, Jolt 568871c6596677f3bd7dacb526b19bdfdd7c0d63: 94,989 measured scans, 5,011 inserts, 15,011 final rows, all ten fields match JVM after warmup and measurement (0edeb818). Coordinator owns ongoing embedded YCSB matrices. Full million-record and remote write configurations remain open.",
+      "ycsb-embedded": "Seed 17 Jolt 568871c6596677f3bd7dacb526b19bdfdd7c0d63 vs JVM fc56446e29e0384e4ce5e373c29b6c524c263255 passed published 24/24 configurations, 14 exact all-field and 10 concurrent-invariant cases, 2.4M measured ops. Receipt 901e848f. Native remote and complete write matrices remain open."
     },
     {
       "id": "JOLT-47",
@@ -1459,7 +1462,7 @@
     {
       "id": "JOLT-60",
       "role": "sol",
-      "state": "active",
+      "state": "done",
       "title": "Admit the full typed LDBC SF1 corpus with bounded sparse transactional storage and original public fill-db",
       "requires": [
         "JOLT-59"
@@ -1470,7 +1473,24 @@
         "examples/jolt/parity/ldbc/**"
       ],
       "accept": "Run all 18 original SF1 CSV constructors through public d/fill-db with sparse 64-bit IDs, dates, identities, cardinality-many, duplicates and overlapping batches. Verify atomic retry, stale views and selective native EAV/AVE reads after reopen without materializing all entities. Record 55085334 source facts, 55076359 unique EAVs and compare representative typed values with pinned JVM fc56446e. The full 21-query and harness gate stays on JOLT-38.",
-      "claim": "5e2c327e50a04b488a6c6d24cabc01af"
+      "evidence": {
+        "paths": [
+          "src/datalevin/core.jolt",
+          "src/datalevin/jolt/sparse.jolt",
+          "examples/jolt/parity/ldbc/sparse-replay.clj",
+          "examples/jolt/parity/ldbc/sparse-test.clj",
+          "examples/jolt/parity/ldbc/sparse-typed-control.clj",
+          "examples/jolt/parity/ldbc/sparse-full-mutation.clj",
+          "examples/jolt/parity/ldbc/SPARSE-LOADER.md",
+          "examples/jolt/parity/ldbc/sparse-full-verified.edn",
+          "examples/jolt/parity/ldbc/sparse-full-load.log",
+          "examples/jolt/parity/ldbc/sparse-typed-verified.edn",
+          "examples/jolt/parity/ldbc/sparse-full-mutation.log"
+        ],
+        "check": "Jolt v0.8.33 sparse-replay.clj over original SF1; independent pinned JVM and clean fa2795 Jolt sparse-typed-control.clj; sparse-full-mutation.clj on a reflink; sparse-test.clj rollback and resize; clean 1f2a87e9 script/test-jolt",
+        "result": "All 18 original public fill-db calls consumed 55085334 Datoms and reopened revision 18 with 55076359 distinct EAVs. Six complete typed entity sets / 151 EAVs byte-identical to pinned JVM; clean full-clone point mutation, prepared/pinned/closed/reopened reads, multi-batch unique abort, map-growth single source replay and historical Date/AVE range passed. 2036.15s wall, 4322689024 B max RSS, 22027304960-byte data.mdb. Full SF1 query harness remains JOLT-38."
+      },
+      "verification": "Original 18 SF1 tables, 55,085,334 input and 55,076,359 unique at native revision 18; closed store, pinned JVM typed EAV and clone mutation/historical checks at fda3b70d. Seven original short reads and IC11 independently matched in public Jolt; all 21 is separate JOLT-61."
     },
     {
       "id": "JOLT-61",
@@ -1503,6 +1523,27 @@
       ],
       "accept": "Start a separately owned process at a real loopback dtlv:// URI with credentials, path isolation, explicit handle close, transaction commit/abort and disconnect ownership. Cover named KV get/put/atomic update, prepared reads, Datalog queries and explicit transactions with read-your-writes for IDoc, TPC-C, YCSB and any documented write mode. Probe the original wire/version negotiation and record exact interoperability scope. Compare embedded/remote & original JVM rows, remote strict/relaxed acknowledgement, multi-client isolation and reconnect. Keep remote modes open until each workload passes its full original checks.",
       "checkpoint": "0edeb818 checks embedded YCSB E at Jolt 568871c6596677f3bd7dacb526b19bdfdd7c0d63 against JVM fc56446e29e0384e4ce5e373c29b6c524c263255. Native remote client/server is independently required for JOLT-41, 44, 46 and this card."
+    },
+    {
+      "id": "JOLT-63",
+      "role": "sol",
+      "state": "active",
+      "title": "Reopen original transactional SF1 JCC-H and DSB loads and match all 44 and 480 analytical gates",
+      "requires": [
+        "JOLT-56",
+        "JOLT-57",
+        "JOLT-60"
+      ],
+      "paths": [
+        "src/datalevin/jolt/transactional*",
+        "examples/jolt/full/**",
+        "examples/jolt/parity/jcch/**",
+        "examples/jolt/parity/dsb/**",
+        "benchmarks/tpch-bench/**",
+        "benchmarks/tpcds-bench/**"
+      ],
+      "accept": "Use original public transactional Datalog bulk table APIs and schema types at published SF1, check visible table admission and reopened counts, then execute the complete original 44 JCC-H tied-limit comparisons and 480 DSB rows through public d/q on the reopened persistent transactional store with retained views and real post-load mutation. Preserve original JVM fc56446e result oracles and distinguish immutable controls. Record measured SHAs, wall and peak RSS for verified gates.",
+      "claim": "2e1c0350d2454c16a3bf1374b2b5acfd"
     }
   ]
 }
