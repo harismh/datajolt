@@ -1243,7 +1243,8 @@
         "JOLT-63",
         "JOLT-65",
         "JOLT-67"
-      ]
+      ],
+      "raw-jcch": "At bb8e7cc580ae8b82313cf9a345ae232be3c94942 native original JCC-H SF1 raw table load reopened with 123370115 facts and all 1024 column fingerprints matching the JVM-fed native store. See examples/jolt/parity/jcch/RAW.md. The coordinator is running both CLI streams on this raw input."
     },
     {
       "id": "JOLT-48",
@@ -1692,7 +1693,8 @@
         "examples/jolt/parity/{dsb,jcch}/**"
       ],
       "accept": "Run from the frozen SF1 raw tables and generated SQL/parameters. Compare prepared schemas, native table input and query forms to original JVM fc56446e before comparing all 480 DSB / 44 JCC-H public results and LIMIT ties after fresh reopen. JOLT-63 already proves native execution of the exported original forms plus transactional store integrity. A required external SQL generator or parse tool must have explicit version and scope.",
-      "coordinator-component": "Coordinator /root owns the native original parameterized JCC-H query generator and nested form differential across both streams; the DSB SQL translation and end-to-end original analytical CLI stay open."
+      "coordinator-component": "Coordinator /root owns the native original parameterized JCC-H query generator and nested form differential across both streams; the DSB SQL translation and end-to-end original analytical CLI stay open.",
+      "raw-jcch": "At bb8e7cc580ae8b82313cf9a345ae232be3c94942 native original JCC-H SF1 raw table load reopened with 123370115 facts and all 1024 column fingerprints matching the JVM-fed native store. See examples/jolt/parity/jcch/RAW.md. The coordinator is running both CLI streams on this raw input."
     },
     {
       "id": "JOLT-66",
@@ -1755,11 +1757,13 @@
         "src/datalevin/jolt/sparse.jolt",
         "benchmarks/LDBC-SNB-bench/src/ldbc_snb_bench/queries/**",
         "examples/jolt/parity/ldbc/weighted*",
-        "src/datalevin/jolt/query.cljc"
+        "src/datalevin/jolt/query.cljc",
+        "src/datalevin/jolt/query/aggregate.cljc",
+        "src/datalevin/jolt/query/jvm_group_order.cljc"
       ],
       "accept": "Original complete revision-18 SF1 database with 55076359 facts; compare all ordered typed values of the session-bundled IC14 (17 rows), IC10 (10 rows) with actual JVM fc56446e29e0384e4ce5e373c29b6c524c263255. Profile before changing the general bound rule path. Preserve duplicate derivation/content handling, unit weights, NULL/empty and 0/1/multiple friends; avoid query-ID fast paths, precomputed answers and JVM delegation. Record Jolt version, pinned SHA, per-query wall/RSS, and at least one standard native success versus actual JVM external IC14 parameters if comparable; isolate original JVM OOM separately. Astra independently owns the rest of 21+147 schedules and posting domains.",
       "claim": "f528ece360ac4f0ea794c4f863b17e64",
-      "shared-file-scope": "Two query.cljc integration hooks for bound-rules/rows and bounded score-rows; other executor work belongs to Astra."
+      "shared-file-scope": "Narrow query hooks for bound rule expansion, scoring, deferral and grouped numeric aggregation tie order. Other executor work belongs to Astra."
     }
   ]
 }

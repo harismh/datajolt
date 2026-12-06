@@ -86,3 +86,5 @@ jolt parity/jcch/replay.clj /path/to/forms.edn /path/to/snapshot /path/to/native
 java -cp "$JCCH_JVM_CLASSPATH" clojure.main /path/to/verify-jolt.clj \
   /path/to/native-results "$answers" /path/to/comparison.edn
 ```
+
+The native original SF1 loader also built a separate database from all eight raw files. Its reopened table counts and every serialized column matched the JVM-fed store. [Raw SF1 admission](RAW.md)
