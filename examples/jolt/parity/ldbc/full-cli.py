@@ -6,6 +6,8 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
+import time
 
 here = Path(__file__).resolve().parent
 repo = here.parents[3]
@@ -37,10 +39,21 @@ for role in ["warmup","measurement"]:
     driver = "(load-file " + json.dumps(str(here/"full-cli.clj")) + ")\n"
     args = [json.dumps(str(a.store.resolve())),json.dumps(str(target)),":"+role,"["+" ".join(map(json.dumps,a.query))+"]"]
     driver += "(ldbc-full-parity/verify! "+" ".join(args)+")\n"
-    with (target/"process.log").open("w") as log:
-        r = subprocess.run([str(a.jolt.resolve()),"repl"],cwd=project,input=driver,text=True,
-                           env=env,stdout=log,stderr=subprocess.STDOUT)
-    if r.returncode or "LDBC-FULL-CLI-VERIFIED" not in (target/"process.log").read_text():
+    with (target/"process.log").open("w") as log, (target/"replay.clj").open("w+") as commands:
+        commands.write(driver)
+        commands.seek(0)
+        started = time.monotonic()
+        with subprocess.Popen([str(a.jolt.resolve()), "repl"], cwd=project, stdin=commands,
+                              env=env, stdout=log, stderr=subprocess.STDOUT) as process:
+            _, status, usage = os.wait4(process.pid, 0)
+            process.returncode = os.waitstatus_to_exitcode(status)
+        elapsed = time.monotonic() - started
+    rss_scale = 1 if sys.platform == "darwin" else 1024
+    metrics = {"jolt": a.jolt_revision, "jvm": "fc56446e29e0384e4ce5e373c29b6c524c263255",
+               "phase": role, "query_ids": sorted(ids), "wall_seconds": elapsed,
+               "peak_rss_bytes": usage.ru_maxrss * rss_scale, "exit_code": process.returncode}
+    (target/"process.json").write_text(json.dumps(metrics, indent=2) + "\n")
+    if process.returncode or "LDBC-FULL-CLI-VERIFIED" not in (target/"process.log").read_text():
         raise SystemExit(f"Native verification failed in {target}")
     actual = checks(target/"perf.csv")
     if set(actual) != ids or any(actual[k] != expected[k] for k in ids):
