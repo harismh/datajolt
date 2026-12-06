@@ -14,6 +14,8 @@ Run `run.py --help` for the original pure and mixed driver. Set `--engine jvm`, 
 
 The upstream tables contain 84 distinct Datalevin configurations. The matrix includes 24 single-caller Datalog writes, 24 single-caller KV writes, 16 concurrent Datalog writes, 12 KV cache-policy writes and eight mixed read/write workloads. The earlier 62 small-input configurations covered a different selection. [Published workloads](../../../../benchmarks/write-bench/README.md)
 
+All 19 published pure-write configurations at batch size 1,000 passed on Jolt `bd49ca67be48f02ead76cfd67bdf131074da5148` and JVM `fc56446e29e0384e4ce5e373c29b6c524c263255`. Each case wrote one million records, completed its 1,000 requests and matched all 48 reopened sample slots. Across those 19 cases the measured phases summed to 5,600.69 seconds on Jolt and 336.16 seconds on the JVM. Other correctness runs shared the host. [Per-case elapsed time, peak RSS, original reports and reopen samples](pure-b1000-bd49ca67-fc56446e.tar.gz)
+
 `matrix.py` runs the JVM and native REPLs against fresh databases for each configuration. The original driver verifies full record counts, completed requests and callbacks. The replay reopens the databases, checks projected fields against the original generator, compares the sampled fields between engines after mixed writes, and compares the effective KV flags. Mixed workloads use independent copies of each engine's closed batch-1,000 seed. Completed cases retain the raw benchmark reports and process time and memory measurements. Rerun the same command to resume.
 
 ```sh
