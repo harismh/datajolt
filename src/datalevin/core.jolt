@@ -4,6 +4,8 @@
             [clojure.string :as str]
             [clojure.java.io :as io]
             [datalevin.jolt.ave :as ave]
+            [datalevin.jolt.idoc :as idoc]
+            [datalevin.jolt.idoc-index :as idoc-index]
             [datalevin.jolt.lmdb :as lmdb]
             [datalevin.jolt.query :as query]
             [datalevin.jolt.query-source :as source]
@@ -92,13 +94,31 @@
 (defn- read-entities [txn]
   (lmdb/reduce-entries txn "e/" "e/~" read-entity {}))
 
+(defn- unindexed-attrs [schema]
+  (into #{} (keep (fn [[a spec]] (when (:db/noindex spec) a))) schema))
+
+(defn- check-indexed! [database attr]
+  (when (get-in database [:schema attr :db/noindex])
+    (throw (ex-info (str "Attribute " attr " has :db/noindex true; bind the entity before reading it")
+                    {:attribute attr}))))
+
 (defn- maintain-index! [txn schema overflow {:keys [e a v added]}]
-  (let [key (ave/fact-key (get-in schema [a :db/valueType]) e a v)]
-    (if (and key (<= (count key) (nth txn 2)))
-      (do (lmdb/store! txn key (when added (encode [e a v])))
-          overflow)
-      (let [n (+ (get overflow a 0) (if added 1 -1))]
-        (if (pos? n) (assoc overflow a n) (dissoc overflow a))))))
+  (if (get-in schema [a :db/noindex])
+    overflow
+    (let [key (ave/fact-key (get-in schema [a :db/valueType]) e a v)]
+      (if (and key (<= (count key) (nth txn 2)))
+        (do (lmdb/store! txn key (when added (encode [e a v])))
+            overflow)
+        (let [n (+ (get overflow a 0) (if added 1 -1))]
+          (if (pos? n) (assoc overflow a n) (dissoc overflow a)))))))
+
+(defn- maintain-document-index! [txn schema before after changes]
+  (let [pairs (into #{} (keep (fn [{:keys [e a]}]
+                                (when (= :db.type/idoc (get-in schema [a :db/valueType]))
+                                  [e a]))) changes)]
+    (doseq [[e a] pairs]
+      (idoc-index/update-document! txn a e (first (get-in before [e a]))
+                                  (first (get-in after [e a]))))))
 
 (defn- upgrade! [txn h]
   (let [schema (:schema h)
@@ -334,6 +354,7 @@
                       changes (remove :report-only tx-data)
                       overflow (reduce (partial maintain-index! txn schema) (:ave-overflow h) changes)
                       after-h (assoc h :schema schema :revision (inc (:revision h)) :high-id high-id :ave-overflow overflow)]
+                  (maintain-document-index! txn schema (:entities before-data) entities changes)
                   (doseq [id changed]
                     (lmdb/store! txn (str "e/" id) (when-let [attrs (get entities id)] (encode attrs))))
                   (lmdb/store! txn header-key (encode after-h))
@@ -444,19 +465,58 @@
         (let [lower (str prefix encoded)]
           (scan-ave txn h attr lower (ave/upper-bound lower)))))))
 
+(defn- lookup-entity [txn eid]
+  (some-> (lmdb/lookup txn (str "e/" eid)) edn/read-string))
+
+(defn- document-tuples [txn database attr form options document-value?]
+  (when-not (= :db.type/idoc (get-in database [:schema attr :db/valueType]))
+    (throw (ex-info "idoc-match requires an Idoc attribute" {:attribute attr})))
+  (when-not (or (nil? options) (= {} options))
+    (throw (ex-info "Unsupported idoc-match options" {:options options})))
+  (let [{:keys [matches?] :as plan} (idoc/compile-match form)
+        indexed (when txn (idoc-index/candidates txn attr plan))
+        get-doc #(first (get (lookup-entity txn %) attr))]
+    (if indexed
+      (let [known (:matched indexed)
+            proven (mapv (fn [eid] [eid attr (when document-value? (get-doc eid))]) known)]
+        (reduce (fn [out eid]
+                  (if (contains? known eid)
+                    out
+                    (let [doc (get-doc eid)]
+                      (if (and doc (matches? doc))
+                        (conj out [eid attr (when document-value? doc)])
+                        out))))
+                proven (:recheck indexed)))
+      (into []
+            (keep (fn [[eid a doc]]
+                    (when (matches? doc)
+                      [eid a (when document-value? doc)])))
+            (query/facts (snapshot-data database) nil attr nil)))))
+
+(defn entity [^Database database eid]
+  (when-not (ave/entity-key eid)
+    (throw (ex-info "Expected a numeric entity ID" {:entity eid})))
+  (let [found (with-snapshot-txn database (fn [txn _] [(lookup-entity txn eid)]))
+        attrs (if found (first found) (get (:entities (snapshot-data database)) eid))]
+    (when attrs
+      (reduce-kv (fn [entity a values]
+                   (assoc entity a (if (tx/many? (:schema database) a) values (first values))))
+                 {:db/id eid} attrs))))
+
 (defn- native-probe [txn h database cached-entities e a v]
   (or (cond
         (some? e)
         (when (ave/entity-key e)
           (let [attrs (if (contains? @cached-entities e)
                         (get @cached-entities e)
-                        (let [attrs (some-> (lmdb/lookup txn (str "e/" e)) edn/read-string)]
+                        (let [attrs (lookup-entity txn e)]
                           (vswap! cached-entities assoc e attrs)
                           attrs))]
             (query/facts {:entities {e attrs}} e a v)))
 
         a (ava-scan txn h a v)
-        (nil? v) (scan-ave txn h nil ave/prefix (ave/upper-bound ave/prefix)))
+        (and (nil? v) (empty? query/*unindexed-attrs*))
+        (scan-ave txn h nil ave/prefix (ave/upper-bound ave/prefix)))
       (query/facts (snapshot-data database) e a v)))
 
 (defn- native-probe-cost [[e a v]]
@@ -473,19 +533,22 @@
                     database
                     (fn [txn h]
                       ;; Wrap the result to distinguish a nil scalar from a stale view.
-                      [(query/execute-with
-                         query-form args
-                         (partial native-probe txn h database (volatile! {}))
-                         (if-let [data @(.-materialized ^Database database)]
-                           (partial query/candidate-count data)
-                           native-probe-cost))]))]
+                      (binding [query/*document-query* (partial document-tuples txn database)]
+                        [(query/execute-with
+                           query-form args
+                           (partial native-probe txn h database (volatile! {}))
+                           (if-let [data @(.-materialized ^Database database)]
+                             (partial query/candidate-count data)
+                             native-probe-cost))])))]
     (first result)
-    (query/execute query-form (snapshot-data database) args)))
+    (binding [query/*document-query* (partial document-tuples nil database)]
+      (query/execute query-form (snapshot-data database) args))))
 
 (defn q [query-form database & args]
   (if (satisfies? source/ReadOnlyQuerySource database)
     (source/run-query database query-form args)
-    (embedded-q query-form database args)))
+    (binding [query/*unindexed-attrs* (unindexed-attrs (:schema database))]
+      (embedded-q query-form database args))))
 
 (defn count-query
   "Count a relation directly on an immutable bulk snapshot. The supported
@@ -503,6 +566,7 @@
    :done))
 
 (defn count-datoms [^Database database e a v]
+  (when (nil? e) (check-indexed! database a))
   (let [known @(.-materialized database)]
     (if known
       (query/candidate-count known [e a v])
@@ -515,7 +579,7 @@
               (let [start (if a (ave/attribute-prefix a) ave/prefix)
                     value-key (when (and a (some? v))
                                 (ave/value-key (get-in h [:schema a :db/valueType]) v))]
-                (when (and start (or (nil? v) value-key))
+                (when (and start (or a (empty? (unindexed-attrs (:schema h)))) (or (nil? v) value-key))
                   (let [lower (str start value-key)]
                     (when (native-ave-range? txn h a lower)
                       (lmdb/reduce-entries txn lower (ave/upper-bound lower)
@@ -549,6 +613,7 @@
   (when-not (and (#{:eav :ave} index) (<= (count components) 3))
     (throw (ex-info "Expected :eav or :ave and up to three components" {:index index})))
   (let [[x y z] components]
+    (when (= index :ave) (check-indexed! database x))
     (as-datoms
       (if (= index :eav)
         (sort-by (fn [[e a v]]
@@ -556,11 +621,14 @@
                     (or (ave/value-key (get-in database [:schema a :db/valueType]) v) (encode v))])
                  (query/facts (snapshot-data database) x y z))
         (or (native-datoms database x y z)
-            (sort-by (partial ave-order (:schema database)) (query/facts (snapshot-data database) z x y)))))))
+            (sort-by (partial ave-order (:schema database))
+                     (remove (fn [[_ attr _]] (get-in database [:schema attr :db/noindex]))
+                             (query/facts (snapshot-data database) z x y))))))))
 
 (defn index-range
   "Return datoms for attr inside the inclusive AVE bounds. A nil bound is open."
   [database attr start end]
+  (check-indexed! database attr)
   (let [spec (get-in database [:schema attr])
         type (:db/valueType spec :db.type/edn)]
     (when-not spec

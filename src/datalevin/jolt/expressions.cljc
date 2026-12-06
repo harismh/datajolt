@@ -166,6 +166,8 @@
 (defn- stored-value-key [v]
   (cond
     (integer? v) (ave/value-key :db.type/long v)
+    (double? v) (ave/value-key :db.type/double v)
+    (instance? java.util.Date v) (ave/value-key :db.type/instant v)
     (string? v) (ave/value-key :db.type/string v)
     (keyword? v) (ave/value-key :db.type/keyword v)
     :else (ave/value-key :db.type/boolean v)))
@@ -184,6 +186,10 @@
 
 (def ^:private operators
   {"="        [1 nil =]
+   "+"        [0 nil +]
+   "-"        [1 nil -]
+   "*"        [0 nil *]
+   "/"        [1 nil /]
    "not="     [1 nil not=]
    "!="       [1 nil not=]
    "=="       [1 nil clojure.core/==]

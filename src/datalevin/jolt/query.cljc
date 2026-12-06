@@ -63,6 +63,31 @@
     (unsupported "clause" clause))
   (into (mapv term (:pattern clause)) (repeat (- 3 (count (:pattern clause))) [:any nil])))
 
+(def ^:dynamic *document-query* nil)
+
+(defn- compile-document-call [clause]
+  (let [[source attr spec options] (:args clause)
+        binding (:binding clause)
+        tuple (:binding binding)
+        bindings (:bindings tuple)]
+    (when-not (and (<= 3 (count (:args clause)) 4)
+                   (instance? datalevin.parser.SrcVar source) (= '$ (:symbol source))
+                   (instance? datalevin.parser.BindColl binding)
+                   (instance? datalevin.parser.BindTuple tuple)
+                   (= 3 (count bindings)))
+      (unsupported "idoc-match source or binding" clause))
+    (let [inputs (mapv term (cond-> [attr spec] options (conj options)))
+          outputs (mapv (fn [target]
+                          (cond
+                            (instance? datalevin.parser.BindIgnore target) [:any nil]
+                            (instance? datalevin.parser.BindScalar target) (term (:variable target))
+                            :else (unsupported "idoc-match binding" target)))
+                        bindings)]
+      {:kind :expression
+       :vars (into #{} (keep (fn [[kind value]] (when (= kind :var) value))) inputs)
+       :relation {:inputs inputs :outputs outputs}
+       :bindings (into #{} (keep (fn [[kind value]] (when (= kind :var) value))) outputs)})))
+
 (defn- compile-clause [clause]
   (cond
     (instance? datalevin.parser.Pattern clause)
@@ -79,12 +104,14 @@
     (assoc (expr/compile-call (:fn clause) (:args clause)) :kind :expression)
 
     (instance? datalevin.parser.Function clause)
-    (let [binding (:binding clause)]
-      (when-not (and (instance? datalevin.parser.BindScalar binding)
-                     (instance? datalevin.parser.Variable (:variable binding)))
-        (unsupported "function binding (expected a scalar variable)" binding))
-      (assoc (expr/compile-call (:fn clause) (:args clause))
-             :kind :expression :binding (:symbol (:variable binding))))
+    (if (= 'idoc-match (:symbol (:fn clause)))
+      (compile-document-call clause)
+      (let [binding (:binding clause)]
+        (when-not (and (instance? datalevin.parser.BindScalar binding)
+                       (instance? datalevin.parser.Variable (:variable binding)))
+          (unsupported "function binding (expected a scalar variable)" binding))
+        (assoc (expr/compile-call (:fn clause) (:args clause))
+               :kind :expression :binding (:symbol (:variable binding)))))
 
     :else (unsupported "clause" clause)))
 
@@ -166,7 +193,7 @@
         (when (empty? ready)
           (unsupported "unbound predicate variable"
                        (vec (remove available (into #{} (mapcat :vars) remaining)))))
-        (recur (into available (keep :binding) ready)
+        (recur (into (into available (keep :binding) ready) (mapcat :bindings) ready)
                (filterv #(not (every? available (:vars %))) remaining))))))
 
 (defn- expression-row [probe row {:keys [run binding]}]
@@ -178,15 +205,23 @@
           (assoc row binding value)))
       (when value row))))
 
+(defn- expression-rows [probe row clause]
+  (if-let [{:keys [inputs outputs]} (:relation clause)]
+    (let [[attr spec options] (mapv #(value-of row %) inputs)]
+      (when-not *document-query* (unsupported "idoc-match source" attr))
+      (keep #(match-row row outputs %)
+            (*document-query* attr spec options (not= :any (first (nth outputs 2))))))
+    (when-let [bound (expression-row probe row clause)] [bound])))
+
 (defn- join-results [probe estimate accumulate result row patterns expressions]
   (if-let [[i clause] (first (keep-indexed (fn [i clause]
                                             (when (every? #(contains? row %) (:vars clause))
                                               [i clause]))
                                           expressions))]
-    (if-let [bindings (expression-row probe row clause)]
-      (join-results probe estimate accumulate result bindings patterns
-                    (into (subvec expressions 0 i) (subvec expressions (inc i))))
-      result)
+    (let [remaining (into (subvec expressions 0 i) (subvec expressions (inc i)))]
+      (reduce (fn [result bindings]
+                (join-results probe estimate accumulate result bindings patterns remaining))
+              result (expression-rows probe row clause)))
     (if (empty? patterns)
       (accumulate result row)
       (if-let [[i clause] (choose-pattern estimate row patterns)]
@@ -274,8 +309,23 @@
                    (if (identical? current value) out (assoc out i value))))
                minima columns)))
 
+(def ^:dynamic *unindexed-attrs* #{})
+
+(defn check-value-search [a]
+  (when (contains? *unindexed-attrs* a)
+    (throw (ex-info (str "Attribute " a " has :db/noindex true; bind the entity before reading it")
+                    {:attribute a}))))
+
 (defn execute-with [query args probe estimate]
-  (let [qm (if (map? query) query (p/query->map query))]
+  (let [restricted *unindexed-attrs*
+        estimate (if (empty? restricted) estimate
+                   (fn [[e a _ :as lookup]]
+                     (if (and (nil? e) (contains? restricted a)) Long/MAX_VALUE (estimate lookup))))
+        probe (if (empty? restricted) probe
+                (fn [e a v]
+                  (when (nil? e) (check-value-search a))
+                  (probe e a v)))
+        qm (if (map? query) query (p/query->map query))]
     (when-not (every? #{:find :in :where :with :order-by :limit :offset} (keys qm))
       (unsupported "section" (keys qm)))
     (let [{:keys [qfind qin qwhere] :as parsed} (p/parse-query qm)

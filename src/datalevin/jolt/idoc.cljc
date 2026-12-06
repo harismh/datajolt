@@ -1,0 +1,231 @@
+(ns datalevin.jolt.idoc
+  "EDN document values, patches and matching for the embedded store."
+  (:require [clojure.edn :as edn]))
+
+(defn- invalid [message form]
+  (throw (ex-info message {:form form})))
+
+(defn- segment? [value]
+  (or (keyword? value) (string? value) (and (integer? value) (not (neg? value)))))
+
+(defn- scalar-type [v]
+  (cond
+    (integer? v) :long
+    (number? v) :double
+    (string? v) :string
+    (keyword? v) :keyword
+    (boolean? v) :boolean
+    (symbol? v) :symbol
+    (inst? v) :instant
+    (uuid? v) :uuid))
+
+(defn- normalize-node [node depth]
+  (when (> depth 64) (invalid "Idoc exceeds maximum nesting depth" depth))
+  (cond
+    (nil? node) :json/null
+    (map? node)
+    (reduce-kv (fn [out k v]
+                 (when-not (or (string? k) (keyword? k))
+                   (invalid "Idoc map keys must be strings or keywords" k))
+                 (assoc out k (normalize-node v (inc depth))))
+               {} node)
+    (vector? node) (mapv #(normalize-node % (inc depth)) node)
+    (integer? node)
+    (if (<= Long/MIN_VALUE node Long/MAX_VALUE)
+      (long node)
+      (invalid "Idoc integer outside signed 64-bit range" node))
+    (number? node)
+    (let [value (double node)]
+      (if (Double/isFinite value) value (invalid "Idoc requires finite numbers" node)))
+    (scalar-type node) node
+    :else (invalid "Unsupported Idoc value" node)))
+
+(defn normalize [value]
+  (let [value (if (string? value) (edn/read-string value) value)]
+    (when-not (or (map? value) (vector? value))
+      (invalid "Idoc root must be a map or vector" value))
+    (normalize-node value 0)))
+
+(defn- patch-path [path]
+  (let [path (if (or (keyword? path) (string? path)) [path] path)]
+    (when-not (and (vector? path) (seq path)
+                   (every? #(and (segment? %) (not (#{:? :*} %))) path))
+      (invalid "Invalid Idoc patch path" path))
+    path))
+
+(defn- patch-node [node path remove? update-leaf]
+  (let [[key & tail] path]
+    (if (integer? key)
+      (do
+        (when-not (and (vector? node) (< key (count node)))
+          (invalid "Idoc patch index out of bounds" path))
+        (if (seq tail)
+          (assoc node key (patch-node (nth node key) tail remove? update-leaf))
+          (if remove?
+            (into (subvec node 0 key) (subvec node (inc key)))
+            (assoc node key (update-leaf (nth node key))))))
+      (do
+        (when-not (or (nil? node) (map? node))
+          (invalid "Idoc patch path expects a map" path))
+        (cond
+          (and remove? (not (contains? node key))) node
+          (seq tail) (assoc node key (patch-node (get node key) tail remove? update-leaf))
+          remove? (dissoc node key)
+          :else (assoc node key (update-leaf (get node key))))))))
+
+(defn- patch-update [op args value]
+  (case op
+    :conj (do (when-not (or (nil? value) (vector? value))
+                (invalid "Idoc patch :conj requires a vector" value))
+              (apply conj (or value []) args))
+    (:merge :assoc :dissoc)
+    (do
+      (when-not (or (nil? value) (map? value))
+        (invalid "Idoc patch update requires a map" value))
+      (apply (case op :merge merge :assoc assoc :dissoc dissoc) (or value {}) args))
+    (:inc :dec)
+    (let [value (or value 0)]
+      (when-not (and (integer? value) (empty? args))
+        (invalid "Idoc patch counter requires an integer and no arguments" [op args value]))
+      ((if (= :inc op) inc dec) value))
+    (invalid "Unsupported Idoc patch update" op)))
+
+(defn patch [document operations]
+  (when-not (or (nil? operations) (sequential? operations))
+    (invalid "Idoc patch operations must be sequential" operations))
+  (reduce (fn [doc form]
+            (when-not (sequential? form) (invalid "Invalid Idoc patch operation" form))
+            (let [[op path arg & args] form
+                  path (patch-path path)]
+              (case op
+                :set (do (when-not (= 3 (count form)) (invalid "Idoc :set expects a value" form))
+                         (let [value (normalize-node arg (count path))]
+                           (patch-node doc path false (constantly value))))
+                :unset (do (when-not (= 2 (count form)) (invalid "Idoc :unset expects a path" form))
+                           (patch-node doc path true nil))
+                :update (patch-node doc path false
+                                    #(normalize-node (patch-update arg args %) (count path)))
+                (invalid "Unsupported Idoc patch operation" form))))
+          document operations))
+
+(defn leaves [document]
+  (letfn [(walk [out path node]
+            (cond
+              (map? node) (reduce-kv (fn [out key value] (walk out (conj path key) value)) out node)
+              (vector? node) (reduce-kv (fn [out key value] (walk out (conj path key) value)) out node)
+              (some? node) (conj! out [path node])
+              :else out))]
+    (persistent! (walk (transient []) [] document))))
+
+(defn- path-matches? [pattern path]
+  (let [count-path (count path)
+        count-pattern (count pattern)]
+    (letfn [(step [i j]
+              (if (= i count-pattern)
+                (every? integer? (subvec path j))
+                (let [segment (nth pattern i)]
+                  (if (= j count-path)
+                    (and (= :* segment) (step (inc i) j))
+                    (let [actual (nth path j)]
+                      (or (and (integer? actual) (not (integer? segment)) (step i (inc j)))
+                          (case segment
+                            :* (or (step (inc i) j) (step i (inc j)))
+                            :? (step (inc i) (inc j))
+                            (and (= segment actual) (step (inc i) (inc j))))))))))]
+      (step 0 0))))
+
+(defn- same-scalar? [left right]
+  (and (some? left) (= (scalar-type left) (scalar-type right)) (= left right)))
+
+(defn- matches-map? [doc pattern]
+  (letfn [(children [node] (if (map? node) (vals node) (when (vector? node) node)))
+          (match-node [node expression]
+            (cond
+              (map? expression)
+              (and (or (map? node) (vector? node))
+                   (if (and (vector? node) (seq expression)
+                            (not-any? #(or (integer? %) (#{:? :*} %)) (keys expression)))
+                     (boolean (some #(match-node % expression) node))
+                     (every? (fn [[key subexpression]]
+                               (case key
+                                 :? (or (some #(match-node % subexpression) (children node))
+                                        (and (vector? node) (some #(match-node % {key subexpression}) node)))
+                                 :* (some #(match-node % subexpression)
+                                          (tree-seq #(or (map? %) (vector? %)) children node))
+                                 (cond
+                                   (integer? key) (and (vector? node) (< key (count node))
+                                                       (match-node (nth node key) subexpression))
+                                   (vector? node) (some #(match-node % {key subexpression}) node)
+                                   :else (match-node (get node key) subexpression))))
+                             expression)))
+              (vector? node) (some #(match-node % expression) node)
+              :else (same-scalar? node expression)))]
+    (match-node doc pattern)))
+
+(defn- range-matches? [doc path lo hi compare-op]
+  (letfn [(visit [node remaining]
+            (if-let [segments (seq remaining)]
+              (let [[key & tail] segments]
+                (cond
+                  (= key :*) (or (visit node tail)
+                                 (some #(visit % remaining)
+                                       (if (map? node) (vals node) (when (vector? node) node))))
+                  (= key :?) (some #(visit % tail)
+                                  (if (map? node) (vals node) (when (vector? node) node)))
+                  (vector? node) (if (integer? key)
+                                   (and (< key (count node)) (visit (nth node key) tail))
+                                   (some #(visit % remaining) node))
+                  (map? node) (visit (get node key) tail)
+                  :else false))
+              (if (vector? node)
+                (some #(visit % nil) node)
+                (and (= (scalar-type lo) (scalar-type node))
+                     (compare-op (compare lo node)) (compare-op (compare node hi))))))]
+    (visit doc path)))
+
+(defn- literal-patterns [path expression]
+  (if (map? expression)
+    (mapcat (fn [[key child]]
+              (when-not (segment? key) (invalid "Invalid Idoc query path" key))
+              (literal-patterns (conj path key) child))
+            expression)
+    (if (scalar-type expression)
+      [[path expression]]
+      (invalid "Unsupported Idoc query value" expression))))
+
+(defn- single-leaf? [form]
+  (loop [form form]
+    (if (map? form)
+      (when (= 1 (count form)) (recur (val (first form))))
+      true)))
+
+(defn compile-match [form]
+  (cond
+    (map? form)
+    (let [patterns (vec (literal-patterns [] form))
+          [path value] (first patterns)]
+      {:literal? (boolean (seq patterns))
+       :literal value
+       :matches? #(matches-map? % form)
+       :matches-posting? (when (single-leaf? form)
+                           (fn [posting-path posting-value]
+                             (and (same-scalar? posting-value value)
+                                  (path-matches? path posting-path))))})
+
+    (and (seq? form) (= 4 (count form)))
+    (let [[op left path right] form
+          condition (case op (< >) neg? (<= >=) #(not (pos? %)) nil)
+          [lo hi] (if (#{'> '>=} op) [right left] [left right])]
+      (when-not (and condition (number? lo) (number? hi) (= (scalar-type lo) (scalar-type hi))
+                     (vector? path) (seq path) (every? segment? path))
+        (invalid "Unsupported Idoc range query" form))
+      {:range [lo hi]
+       :range-path (when (every? #(and (not (integer? %)) (not (#{:* :?} %))) path) path)
+       :matches? #(range-matches? % path lo hi condition)
+       :matches-posting? (fn [posting-path value]
+                           (and (= (scalar-type lo) (scalar-type value))
+                                (condition (compare lo value))
+                                (condition (compare value hi))
+                                (path-matches? path posting-path)))})
+
+    :else (invalid "Unsupported Idoc query" form)))

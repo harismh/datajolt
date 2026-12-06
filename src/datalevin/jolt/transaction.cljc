@@ -4,10 +4,12 @@
   Unique identity is supported on cardinality-one attributes. Lookup refs in
   :db/id resolve in the pre-transaction database; ref-valued lookup refs may
   also resolve identity values added earlier in the same transaction. Tempid
-  forward refs still resolve within a transaction. :db.unique/value and
+  forward refs still resolve within a transaction. Value uniqueness is checked
+  without upserting a new entity. Some
   forward lookup refs to future transaction forms are unsupported. Conflicting
   identities or explicit EIDs fail the whole transaction."
-  (:require [clojure.edn :as edn]))
+  (:require [clojure.edn :as edn]
+            [datalevin.jolt.idoc :as idoc]))
 
 (defn- invalid [message form] (throw (ex-info message {:form form})))
 
@@ -25,14 +27,25 @@
   (when-not (map? schema) (invalid "Expected an attribute schema map" schema))
   (doseq [[attr spec] schema]
     (when-not (and (attribute? attr) (map? spec)
-                   (every? #{:db/valueType :db/cardinality :db/unique} (keys spec))
+                   (every? (if (= :db.type/idoc (:db/valueType spec))
+                             #{:db/valueType :db/cardinality :db/domain :db/idocFormat}
+                             #{:db/valueType :db/cardinality :db/unique :db/noindex})
+                           (keys spec))
+                   (or (not= :db.type/idoc (:db/valueType spec))
+                       (and (= :db.cardinality/one (:db/cardinality spec :db.cardinality/one))
+                            (= :edn (:db/idocFormat spec :edn))
+                            (or (nil? (:db/domain spec)) (string? (:db/domain spec)))))
+                   (or (nil? (:db/noindex spec))
+                       (and (boolean? (:db/noindex spec))
+                            (or (false? (:db/noindex spec))
+                                (not (or (:db/unique spec) (= :db.type/ref (:db/valueType spec)))))))
                    (#{:db.type/string :db.type/boolean :db.type/keyword
-                      :db.type/long :db.type/ref :db.type/instant :db.type/edn}
+                      :db.type/long :db.type/double :db.type/ref :db.type/instant :db.type/edn :db.type/idoc}
                     (:db/valueType spec :db.type/edn))
                    (#{:db.cardinality/one :db.cardinality/many}
                      (:db/cardinality spec :db.cardinality/one))
                    (or (nil? (:db/unique spec))
-                       (and (= :db.unique/identity (:db/unique spec))
+                       (and (#{:db.unique/identity :db.unique/value} (:db/unique spec))
                             (not= :db.cardinality/many (:db/cardinality spec)))))
       (invalid "Unsupported attribute schema" [attr spec])))
   schema)
@@ -48,6 +61,7 @@
           (cond
             (map? form) [:db/map form]
             (and (vector? form) (= 4 (count form)) (#{:db/add :db/retract} (first form))) form
+            (and (vector? form) (= 4 (count form)) (= :db.fn/patchIdoc (first form))) form
             (and (vector? form) (= 2 (count form))
                  (#{:db/retractEntity :db.fn/retractEntity} (first form)))
             [:db/retractEntity (second form)]
@@ -83,21 +97,23 @@
     :db.type/string (string? v)
     :db.type/boolean (boolean? v)
     :db.type/keyword (edn-keyword? v)
+    :db.type/double (and (double? v) (not (Double/isNaN v)))
     :db.type/long (and (integer? v) (<= Long/MIN_VALUE v Long/MAX_VALUE))
     :db.type/ref (eid? v)
     :db.type/instant (instance? java.util.Date v)
     :db.type/edn (edn-value? v)
+    :db.type/idoc (or (map? v) (vector? v))
     false))
 
 (defn- resolve-id [tempids lookup-refs id]
   (or (get tempids id) (get lookup-refs id) (when (eid? id) id)
       (invalid "Expected a nonnegative entity id or a tempid" id)))
 
-(defn- identity-attrs [schema]
-  (into #{} (keep (fn [[a spec]] (when (= :db.unique/identity (:db/unique spec)) a))) schema))
+(defn- unique-attrs [schema]
+  (into #{} (keep (fn [[a spec]] (when (:db/unique spec) a))) schema))
 
 (defn identity-index [schema entities]
-  (let [unique (identity-attrs schema)]
+  (let [unique (unique-attrs schema)]
     (if (empty? unique)
       {}
       (reduce-kv (fn [index e attrs]
@@ -111,8 +127,8 @@
 
 (defn- resolve-lookup [index schema lookup]
   (let [attr (first lookup)]
-    (when-not (= :db.unique/identity (get-in schema [attr :db/unique]))
-      (invalid "Lookup ref attribute is not unique identity" lookup))
+    (when-not (get-in schema [attr :db/unique])
+      (invalid "Lookup ref attribute is not unique" lookup))
     (or (get index lookup)
         (invalid "Nothing found for entity id" lookup))))
 
@@ -125,7 +141,7 @@
   (loop [remaining map-forms, owners existing-index, aliases {}, prepared []]
     (if-let [entity (first remaining)]
       (let [raw-id (:db/id entity)
-            lookup-id (when (lookup-ref? raw-id) (resolve-lookup existing-index schema raw-id))
+            lookup-id (when (lookup-ref? raw-id) (resolve-lookup owners schema raw-id))
             raw-target (or lookup-id raw-id)
             pairs (vec (identity-pairs schema entity))
             matched (into #{} (keep #(get owners %)) pairs)
@@ -156,6 +172,10 @@
                                             entity)))
                                (assoc idx pair target)))
                            owners pairs)
+            owners (reduce-kv (fn [idx a v]
+                                (if (= :db.unique/value (get-in schema [a :db/unique]))
+                                  (assoc idx [a v] target) idx))
+                              owners entity)
             prepared (conj prepared [target (dissoc entity :db/id)])]
         (recur (next remaining) owners aliases prepared))
       {:aliases aliases :prepared prepared :identity-index owners})))
@@ -186,7 +206,12 @@
               (or (get identity-lookup raw-v)
                   (invalid "Nothing found for entity id" raw-v))
               (resolve-id tempids identity-lookup raw-v))
-            raw-v)
+            (case type
+              :db.type/idoc (idoc/normalize raw-v)
+              :db.type/double (if (number? raw-v)
+                                (let [n (double raw-v)] (if (zero? n) 0.0 n))
+                                raw-v)
+              raw-v))
         _ (when-not (value? type v) (invalid "Unknown attribute or invalid value" form))
         owner (when (and (= op :db/add) (contains? unique a))
                 (get identity-lookup [a v]))
@@ -271,6 +296,15 @@
                 (update current :tx-data conj {:e e :a a :v value :added false :report-only true})
                 (apply-op schema unique tempids current form)))
             without-outgoing inbound)))
+
+(defn- patch-idoc [schema unique tempids state [_ raw-e attr operations :as form]]
+  (when-not (= :db.type/idoc (get-in schema [attr :db/valueType]))
+    (invalid "Idoc patch requires an Idoc attribute" form))
+  (let [e (resolve-id tempids (::identity-lookup state) raw-e)
+        prior (first (get-in state [:entities e attr]))]
+    (when-not (some? prior)
+      (invalid "Idoc patch requires an existing document" form))
+    (apply-op schema unique tempids state [:db/add e attr (idoc/patch prior operations)])))
 
 (defn- canonical-tempid [aliases id]
   (loop [id id, seen #{}]
@@ -366,12 +400,13 @@
                   (recur (next remaining) prepared (conj out op)))
                 out))
         {:keys [high tempids]} (allocate-tempids schema high-id aliases ops tempid-keys)]
-    (let [unique (identity-attrs schema)
+    (let [unique (unique-attrs schema)
           refs (when (some #(= :db/retractEntity (first %)) ops)
                  (ref-sources schema entities ave))
           result (reduce (fn [state [op id :as form]]
-                           (if (= :db/retractEntity op)
-                             (retract-entity schema unique tempids state id)
+                           (case op
+                             :db/retractEntity (retract-entity schema unique tempids state id)
+                             :db.fn/patchIdoc (patch-idoc schema unique tempids state form)
                              (apply-op schema unique tempids state form)))
                          {:entities entities :changed #{} :tx-data []
                           ::identity-lookup existing-index ::ref-sources refs} ops)]

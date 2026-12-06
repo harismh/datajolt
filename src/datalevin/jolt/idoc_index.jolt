@@ -1,0 +1,95 @@
+(ns datalevin.jolt.idoc-index
+  "Persistent scalar postings for embedded IDoc queries."
+  (:require [clojure.edn :as edn]
+            [datalevin.jolt.ave :as ave]
+            [datalevin.jolt.idoc :as idoc]
+            [datalevin.jolt.lmdb :as lmdb]))
+
+(defn- numeric-key [v]
+  (let [bits (Double/doubleToLongBits (if (zero? v) 0.0 (double v)))
+        sortable (if (neg? bits) (bit-not bits) (bit-xor bits Long/MIN_VALUE))
+        text (Long/toUnsignedString sortable 16)]
+    (str "n" (subs "0000000000000000" (count text)) text "!")))
+
+(defn- value-key [v]
+  (cond
+    (number? v) (numeric-key v)
+    (string? v) (str "s" (ave/value-key :db.type/string v))
+    (keyword? v) (str "k" (ave/value-key :db.type/keyword v))
+    (boolean? v) (str "b" (ave/value-key :db.type/boolean v))
+    :else (str "o" (ave/value-key :db.type/string (pr-str v)))))
+
+(defn- attribute-key [a]
+  (str "i/" (subs (ave/attribute-prefix a) 2)))
+
+(defn- attribute-indexable? [attr-key limit]
+  (<= (+ (count attr-key) 22) limit)) ; overflow marker and fixed-width EID
+
+(defn- encode [value]
+  (binding [*print-length* nil *print-level* nil *print-readably* true
+            *print-meta* false *print-dup* false]
+    (pr-str value)))
+
+(defn- numeric-path [attr-key path]
+  (str attr-key "p" (ave/value-key :db.type/string (encode path))))
+
+(defn- postings [attr-key e doc limit]
+  (let [eid (ave/entity-key e)
+        overflow-key (str attr-key "x!" eid)]
+    (reduce (fn [out [path value :as leaf]]
+              (let [encoded (value-key value)
+                    k (str attr-key encoded eid)
+                    out (if (<= (count k) limit)
+                          (update out k (fnil conj #{}) leaf)
+                          (assoc out overflow-key nil))]
+                (if (number? value)
+                  (let [k-path (str (numeric-path attr-key (into [] (remove integer?) path))
+                                    encoded eid)]
+                    (if (<= (count k-path) limit) (update out k-path (fnil conj #{}) leaf) out))
+                  out)))
+            {} (idoc/leaves doc))))
+
+(defn update-document! [txn attr entity before after]
+  (let [attr-key (attribute-key attr)
+        limit (nth txn 2)]
+    (when (attribute-indexable? attr-key limit)
+      (let [previous (postings attr-key entity before limit)
+            current (postings attr-key entity after limit)]
+        (doseq [k (keys previous) :when (not (contains? current k))]
+          (lmdb/store! txn k nil))
+        (doseq [[k leaves] current
+                :when (or (not (contains? previous k)) (not= leaves (get previous k)))]
+          (lmdb/store! txn k (encode [entity leaves])))))))
+
+(defn- add-postings [txn low high matches]
+  (when (and (neg? (compare low high)) (<= (count low) (nth txn 2)))
+    (lmdb/reduce-entries
+      txn low high
+      (fn [_ _ raw]
+        (let [[e leaves] (edn/read-string raw)]
+          (matches e leaves))
+        nil)
+      nil)))
+
+(defn candidates
+  "Use indexed postings to prove matches and report documents requiring verification."
+  [txn attr {:keys [literal? literal range range-path matches-posting?]}]
+  (let [path (attribute-key attr)
+        overflow (str path "x!")]
+    (when (and (attribute-indexable? path (nth txn 2)) (or literal? range))
+      (let [qualified (when range-path (numeric-path path range-path))
+            range-prefix (if (and qualified (<= (+ (count qualified) 38) (nth txn 2)))
+                           qualified path)
+            [low high] (if range
+                         (mapv #(str range-prefix (numeric-key %)) range)
+                         (let [k (str path (value-key literal))] [k k]))
+            matched (volatile! #{})
+            recheck (volatile! #{})]
+        (add-postings txn low (ave/upper-bound high)
+                      (fn [e leaves]
+                        (if matches-posting?
+                          (when (some (fn [[p v]] (matches-posting? p v)) leaves)
+                            (vswap! matched conj e))
+                          (vswap! recheck conj e))))
+        (add-postings txn overflow (ave/upper-bound overflow) (fn [e _] (vswap! recheck conj e)))
+        {:matched @matched :recheck @recheck}))))
