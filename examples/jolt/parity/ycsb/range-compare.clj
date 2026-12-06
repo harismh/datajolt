@@ -5,7 +5,7 @@
     (load-file (str (io/file (.getParentFile (io/file *file*)) "compare.clj"))))
   (let [raw (edn/read-string (slurp native-path))
         native (assoc-in raw [:configuration :keep-db?] false)
-        original (edn/read-string (slurp original-path))
+        original (assoc-in (edn/read-string (slurp original-path)) [:configuration :keep-db?] false)
         compare-case (resolve 'ycsb-parity-compare/compare-case)
         checked (compare-case native original)
         server (get-in native [:storage :server])]

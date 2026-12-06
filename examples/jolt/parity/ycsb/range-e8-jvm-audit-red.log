@@ -1,0 +1,27 @@
+WARNING: A terminally deprecated method in sun.misc.Unsafe has been called
+WARNING: sun.misc.Unsafe::objectFieldOffset has been called by datalevin.cpp.UnsafeAccess (file:/private/tmp/dtlv-dec06-bench-3o9oai1g/upstream/target/classes/)
+WARNING: Please consider reporting this to the maintainers of class datalevin.cpp.UnsafeAccess
+WARNING: sun.misc.Unsafe::objectFieldOffset will be removed in a future release
+Execution error (AssertionError) at user/eval77891$audit (range-eight-jvm.clj:22).
+Assert failed: (= records (store/record-count db))
+
+Full report at:
+/var/folders/c3/w5jvntf94mz1lqg6y_6l6rrm0000gn/T/clojure-491080712125586581.edn
+       75.82 real       100.79 user        21.34 sys
+          2949758976  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+             1556096  page reclaims
+                1239  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+              299786  messages sent
+              300909  messages received
+                 122  signals received
+              177285  voluntary context switches
+              750061  involuntary context switches
+        339087701890  instructions retired
+        136594390089  cycles elapsed
+          1049069200  peak memory footprint
