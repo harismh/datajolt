@@ -28,6 +28,27 @@ Both engines performed 94,989 measured scans and 5,011 inserts. The original run
 
 ## Generate and compare
 
+For a single remote case, use a native project containing the checkout's
+`src`, `benchmarks/ycsb-bench/src` and `benchmarks/host-control/src`.
+Set `JOLT` to the executable and `DATALEVIN_DLMDB_LIBRARY` to the native
+library. The original driver starts and stops its own server. A second
+native process opens both closed phase stores and hashes every field in
+application-key order. The eight-worker KV configuration shares one handle.
+Eight-worker Datalog uses eight independent connections.
+
+```sh
+out=$(mktemp -d)
+"$JOLT" "$parity/remote-case.cljc" run "$out/run.edn" "$jolt_sha" kv c 8 10000 20000 100000
+"$JOLT" "$parity/remote-case.cljc" reopen "$out/run.edn" "$out/reopened.edn"
+bb "$parity/range-compare.clj" "$out/reopened.edn" "$jvm_case_receipt" "$out/compared.edn"
+```
+
+Use the full source commit for `jolt_sha` and the same workload, worker
+count and seed in the original JVM receipt. The retained stores are named
+in `:database-directory` in the run report. The original JVM checkout can
+run the same fixture with `clojure -M` and its benchmark classpath. Use
+the JVM source commit for its `run` invocation.
+
 Use a Jolt v0.8.33 project with the Jolt checkout's `src` and `benchmarks/ycsb-bench/src` on its classpath and set `DATALEVIN_DLMDB_LIBRARY`. For the JVM use the pinned upstream checkout and its benchmark classpath, including `benchmarks/host-control/src` and compiled Datalevin classes. Set `parity` to the absolute path of this directory. Use full 40-character engine commit SHAs and fresh output directories.
 
 ```sh

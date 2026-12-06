@@ -24,6 +24,27 @@
   (wire/read! {:in (DataInputStream. (ByteArrayInputStream. bytes))}
               wire/max-frame-bytes allow-page?))
 
+(defn parse-text [text]
+  (let [buffer (ByteArrayOutputStream.)
+        out (DataOutputStream. buffer)
+        payload (.getBytes ^String text "UTF-8")]
+    (.writeInt out 0x4a4c5431)
+    (.writeInt out (alength payload))
+    (.write out payload)
+    (parse-buffer (.toByteArray buffer) false)))
+
+(let [quoted (mapv (fn [n]
+                     (let [slashes (apply str (repeat n "\\"))]
+                       [(str slashes "\"; #_ [[ 𝄞" slashes) slashes]))
+                   (range 8))
+      value [quoted \; \" \\ \[ \] \{ \} \newline]
+      nest #(reduce (fn [v _] [v]) "漢字" (range %))]
+  (assert (= value (parse-text (pr-str value))))
+  (assert (= (nest 128) (parse-text (pr-str (nest 128)))))
+  (assert (rejected? :remote/frame #(parse-text (pr-str (nest 129)))))
+  (doseq [form ["[\"; #_\" ; ignored\n 1]" "[\"; #_\" #_0 1]"]]
+    (assert (rejected? :remote/frame #(parse-text form)))))
+
 (let [shape {:value [["🧪" ["" "a\u0000b" "quoted\";#_\\" "漢字" "𝄞"
                                        (apply str (repeat 300 "x"))
                                        (apply str (repeat 33000 "x"))]]

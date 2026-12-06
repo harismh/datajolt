@@ -18,26 +18,34 @@
   {:in (DataInputStream. (.getInputStream socket))
    :out (DataOutputStream. (.getOutputStream socket))})
 
+(defn- string-end [^String text start]
+  ;; Search for closing quotes in bulk. A run of odd backslashes escapes the quote.
+  (loop [from start]
+    (let [quote (.indexOf text "\"" (int from))]
+      (if (neg? quote)
+        (.length text)
+        (let [escaped? (loop [behind (dec quote) odd? false]
+                         (if (and (>= behind from) (= \\ (.charAt text behind)))
+                           (recur (dec behind) (not odd?))
+                           odd?))]
+          (if escaped? (recur (inc quote)) (inc quote)))))))
+
 (defn- check-depth [^String text]
-  (loop [position 0 depth 0 quoted? false escape? false]
+  (loop [position 0 depth 0]
     (when (< position (.length text))
-      (let [c (.charAt text position)
-            [depth quoted? escape?]
-            (cond
-              escape? [depth quoted? false]
-              (= c \\) [depth quoted? true]
-              (= c \") [depth (not quoted?) false]
-              quoted? [depth true false]
-              (= c \;) (throw (ex-info "Remote EDN comments are unsupported" {:error :remote/frame}))
-              (and (= c \#) (< (inc position) (.length text))
-                   (= \_ (.charAt text (inc position))))
-              (throw (ex-info "Remote EDN discard forms are unsupported" {:error :remote/frame}))
-              (#{\( \[ \{} c) [(inc depth) false false]
-              (#{\) \] \}} c) [(dec depth) false false]
-              :else [depth false false])]
-        (when (> depth max-depth)
-          (throw (ex-info "Remote value nesting limit exceeded" {:error :remote/frame})))
-        (recur (inc position) depth quoted? escape?)))))
+      (let [c (.charAt text position) following (inc position)]
+        (cond
+          (= c \\) (recur (inc following) depth)
+          (= c \") (recur (string-end text following) depth)
+          (= c \;) (throw (ex-info "Remote EDN comments are unsupported" {:error :remote/frame}))
+          (and (= c \#) (< following (.length text)) (= \_ (.charAt text following)))
+          (throw (ex-info "Remote EDN discard forms are unsupported" {:error :remote/frame}))
+          (#{\( \[ \{} c)
+          (let [level (inc depth)]
+            (when (> level max-depth) (throw (ex-info "Remote value nesting limit exceeded" {:error :remote/frame})))
+            (recur following level))
+          (#{\) \] \}} c) (recur following (dec depth))
+          :else (recur following depth))))))
 
 (defn- encode [value]
   (walk/postwalk
