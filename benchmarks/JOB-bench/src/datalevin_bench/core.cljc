@@ -1,18 +1,16 @@
 (ns datalevin-bench.core
   (:require
    [datalevin.core :as d]
-   [datalevin.query :as q]
-   [datalevin.constants :as c]
+   #?@(:jolt [[datalevin.jolt.csv :as csv]] :clj [[datalevin.query :as q] [datalevin.constants :as c]])
    [clojure.java.io :as io]
    [clojure.string :as s])
-  (:import
-   [datalevin.utl CSVReader LRUCache]))
+  #?@(:jolt [] :clj [(:import [datalevin.utl CSVReader LRUCache])]))
 
 (defn- csv-rows
   [reader]
-  (let [rows (CSVReader. reader)]
-    (reify Iterable
-      (iterator [_] rows))))
+  #?(:jolt (csv/rows reader)
+     :clj (let [rows (CSVReader. reader)]
+            (reify Iterable (iterator [_] rows)))))
 
 (def schema
   {:aka-name/person        {:db/valueType :db.type/ref}
@@ -514,7 +512,7 @@
 (defn- validate-id-ranges! []
   (doseq [[[table base] [_ next-base]] (partition-all 2 1 tables)]
     (with-open [reader (io/reader (csv-file table))]
-      (validate-ids! table base (or next-base c/emax) reader))))
+      (validate-ids! table base (or next-base #?(:jolt Long/MAX_VALUE :clj c/emax)) reader))))
 
 (defn- load-table
   "Open a CSV reader, fill db, close reader, show timing."
@@ -3234,6 +3232,14 @@
         (d/close conn))))
   (println "Done. Results are in " result-filename))
 
+(defmacro ^:private with-grid-options [v f & body]
+  #?(:jolt `(do ~@body)
+     :clj `(binding [c/init-exec-size-threshold ~v
+                     c/query-pipe-batch-size ~f
+                     q/*cache?* false]
+             (.clear ^LRUCache q/*plan-cache*)
+             ~@body)))
+
 (defn grid [& _opts]
   (let [conn (d/get-conn "db")]
     (try
@@ -3242,10 +3248,7 @@
         (let [start (System/currentTimeMillis)]
           (doseq [q queries]
             (let [query (-> q (#(ns-resolve 'datalevin-bench.core %)) var-get)]
-              (binding [c/init-exec-size-threshold v
-                        c/query-pipe-batch-size    f
-                        q/*cache?*                 false]
-                (.clear ^LRUCache q/*plan-cache*)
+              (with-grid-options v f
                 (let [start (System/currentTimeMillis)]
                   (d/q query (d/db conn))
                   (println q "took" (- (System/currentTimeMillis) start))))))

@@ -4,6 +4,7 @@
   (:require [clojure.edn :as edn]
             [clojure.string :as str]
             [clojure.java.io :as io]
+            [datalevin.csv :as csv]
             [datalevin.jolt.ave :as ave]
             [datalevin.jolt.bulk :as bulk]
             [datalevin.jolt.idoc :as idoc]
@@ -19,6 +20,9 @@
             [datalevin.jolt.text-index :as text-index]
             [datalevin.jolt.transaction :as tx]
             [datalevin.jolt.wal :as wal]))
+
+(def read-csv csv/read-csv)
+(def write-csv csv/write-csv)
 
 (def open-kv kv/open-kv)
 (def close-kv kv/close-kv)

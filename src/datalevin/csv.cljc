@@ -10,9 +10,10 @@
 (ns ^:no-doc datalevin.csv
   "CSV reader and writer"
   (:require
-   [clojure.string :as s])
+   [clojure.string :as s]
+   #?@(:jolt [[datalevin.jolt.csv :as csv]] :clj []))
   (:import
-   [datalevin.utl CSVReader]
+   #?@(:jolt [] :clj [[datalevin.utl CSVReader]])
    [java.io Reader Writer StringReader]))
 
 (defn read-csv
@@ -26,10 +27,8 @@
                          (throw
                            (IllegalArgumentException.
                              "CSV input must be a String or java.io.Reader")))]
-    (lazy-seq
-      (map vec
-           (iterator-seq
-             (CSVReader. reader (char separator) (char quote)))))))
+    #?(:jolt (lazy-seq (seq (csv/rows reader separator quote)))
+       :clj (lazy-seq (map vec (iterator-seq (CSVReader. reader (char separator) (char quote))))))))
 
 ;; minor modification from clojure.data.csv, included for convenience
 
