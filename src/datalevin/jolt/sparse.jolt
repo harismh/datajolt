@@ -126,3 +126,57 @@
   (and (not (get-in schema [attr :db/noindex]))
        (or (not= :db.type/double (get-in schema [attr :db/valueType]))
            (double? value))))
+
+(def ^:private scalar-storage-types
+  #{:db.type/boolean :db.type/double :db.type/instant :db.type/keyword
+    :db.type/long :db.type/ref :db.type/string})
+
+(defn- plain-row-map? [^String raw]
+  (let [separator (.indexOf raw " ")]
+    (and (pos? separator) (< (inc separator) (.length raw))
+         (= \[ (.charAt raw 0)) (= \{ (.charAt raw (inc separator))))))
+
+(defn- unquoted? [^String raw end]
+  ;; The simple path accepts unescaped prefixes only. An escape might belong
+  ;; to a string, so leave the full EDN reader in charge of those records.
+  (let [escaped (.indexOf raw "\\")]
+    (when (or (neg? escaped) (>= escaped end))
+      (loop [from 0 quoted? false]
+        (let [next (.indexOf raw "\"" from)]
+          (if (or (neg? next) (>= next end))
+            (not quoted?)
+            (recur (inc next) (not quoted?))))))))
+
+(defn- value-start [^String raw ^String token]
+  (let [start (.indexOf raw token)]
+    (when (and (pos? start)
+               (#{\{ \space \,} (.charAt raw (dec start)))
+               (unquoted? raw start))
+      (+ start (.length token)))))
+
+(defn- project-refs [^String raw ^String field ^String token]
+  (if (plain-row-map? raw)
+    (if-let [start (value-start raw token)]
+      (let [end (.indexOf raw "}" start)]
+        (if (pos? end)
+          (if-some [value (parse-long (.substring raw start end))]
+            [value]
+            (edn/read-string (.substring raw (- start 2) (inc end))))
+          ::fallback))
+      (when-not (neg? (.indexOf raw field)) ::fallback))
+    ::fallback))
+
+(defn current-ref-reader [schema]
+  ;; With scalar values, a keyword followed by an opening set cannot be a
+  ;; nested map entry. The keyed entity record remains the source of truth.
+  (when (every? #(contains? scalar-storage-types (:db/valueType %)) (vals schema))
+    (fn [attr]
+      (when (= :db.type/ref (get-in schema [attr :db/valueType]))
+        (let [field (str attr)
+              token (str field " #{")]
+          (fn [native eid]
+            (when-let [raw (lmdb/lookup native (str "e/" eid))]
+              (let [value (project-refs raw field token)]
+                (if (= ::fallback value)
+                  (get (attrs (edn/read-string raw)) attr)
+                  value)))))))))
