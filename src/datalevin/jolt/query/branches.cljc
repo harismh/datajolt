@@ -9,6 +9,13 @@
 (defn- symbols [node]
   (into #{} (map :symbol) (p/collect-vars-distinct node)))
 
+(defn- deterministic-clause? [node]
+  (or (instance? datalevin.parser.Pattern node)
+      (and (or (instance? datalevin.parser.Predicate node) (instance? datalevin.parser.Function node))
+           (contains? '#{= not= != < <= > >= ground} (get-in node [:fn :symbol]))
+           (every? (fn [arg] (or (instance? datalevin.parser.Variable arg)
+                                 (instance? datalevin.parser.Constant arg))) (:args node)))))
+
 (defn compile-branch [node]
   (let [negative? (instance? datalevin.parser.Not node)
         form (p/source node)
@@ -22,7 +29,8 @@
       (throw (ex-info "Expected the default source for nested clauses" {:form form})))
     {:kind :expression :logical (first form) :required required :exposed exposed
      :vars required :bindings (if negative? #{} exposed)
-     :branches (mapv (fn [nodes forms] {:where (vec forms) :variables (symbols nodes)}) branches bodies)
+     :branches (mapv (fn [nodes forms] {:where (vec forms) :variables (symbols nodes)
+                                                :deterministic? (every? deterministic-clause? nodes)}) branches bodies)
      :plans (atom {})}))
 
 (defn scope [clause available]
@@ -44,21 +52,30 @@
       (assoc clause :vars required))
     clause))
 
-(defn rows [clause outer inputs rules prepare execute]
+(defn rows [clause outer inputs rules prepare execute cache]
   (let [{:keys [logical exposed branches plans]} clause
         negative? (#{'not 'not-join} logical)
         shared (merge inputs (select-keys outer (:vars clause)))
         args (vec (sort (keys shared)))
         find-vars (vec (sort (if negative? (:vars clause) exposed)))
-        emit (fn [i {:keys [where]}]
+        emit (fn [i {:keys [where deterministic?]}]
                (let [key [i args find-vars (some? rules)]
                      template (or (get @plans key)
                                   (let [q (prepare {:find find-vars
                                                     :in (into (if rules '[$ %] '[$]) args)
                                                     :where where})]
-                                    (swap! plans assoc key q)
-                                    q))]
-                 (execute template (into (if rules [rules] []) (map shared args)))))]
+                                    (let [plan (cond-> q (and negative? deterministic?) (assoc :existence-only? true))]
+                                      (swap! plans assoc key plan)
+                                      plan)))]
+                 (let [values (mapv shared args)
+                       cache-key (when deterministic? [plans i values])]
+                   (if-let [entry (and cache-key (find @cache cache-key))]
+                     (val entry)
+                     (let [tuples (execute template (into (if rules [rules] []) values))]
+                       (when (and cache-key (counted? tuples) (<= (count tuples) 128))
+                         (when (= (count @cache) 1024) (vreset! cache {}))
+                         (vswap! cache assoc cache-key tuples))
+                       tuples)))))]
     (if negative?
       (when (empty? (emit 0 (first branches))) [outer])
       (into #{} (mapcat (fn [[i branch]]

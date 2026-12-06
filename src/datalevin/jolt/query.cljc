@@ -521,6 +521,15 @@
         (*access-observer* (assoc plan :visited @visited)))
       @result)))
 
+(defn- existence-result [collect]
+  ;; A nested negation needs only the first complete witness across all joins.
+  (let [witness (ex-info "Existence witness" {})]
+    (try
+      (collect (fn [_ _] (throw witness)) nil)
+      []
+      (catch clojure.lang.ExceptionInfo e
+        (if (identical? witness e) [[]] (throw e))))))
+
 (defn execute-with [query args probe estimate]
   (let [restricted *unindexed-attrs*
         estimate (if (empty? restricted) estimate
@@ -564,11 +573,23 @@
                            (rule-engine/evaluate rules probe
                                                  (into #{} (map :name) compiled-rule-calls)
                                                  rule-goals))
+          [kind columns] (projection qfind (mapv :symbol (:qwith parsed)) (:qhaving parsed) scalars)
+          direct-terms (:terms (first clauses))
+          direct-rule-results? (and (= kind :variables)
+                                    (instance? datalevin.parser.FindRel qfind)
+                                    (= [{}] rows)
+                                    (= 1 (count clauses))
+                                    (= :rule (:kind (first clauses)))
+                                    (= direct-terms (mapv (fn [v] [:var v]) columns))
+                                    (= (count columns) (count (set columns)))
+                                    (empty? (:qwith parsed))
+                                    (not-any? #(contains? parsed %) [:order-by :limit :offset]))
           patterns (mapv (fn [clause]
                            (if (= :rule (:kind clause))
                              (let [tuples (rule-engine/rule-tuples rule-relations (:name clause))]
-                               (assoc clause :tuples tuples
-                                      :tuple-index (index-tuples tuples (count (:terms clause)))))
+                               (cond-> (assoc clause :tuples tuples)
+                                 (not direct-rule-results?)
+                                 (assoc :tuple-index (index-tuples tuples (count (:terms clause))))))
                              clause))
                          (filter #(contains? #{:pattern :rule} (:kind %)) clauses))
           select-window (window/prepare parsed scalars)
@@ -589,34 +610,26 @@
                                            (keep (fn [[kind x]] (when (= :var kind) x)) (:terms clause)))))
                                {:bound variables :expressions []} clauses))
           _ (check-expression-vars available expressions)
+          branch-results (volatile! {})
           nested (fn [clause row]
                    (let [execute (fn [q params] (execute-with q params probe estimate))]
                      (if (:bound-rule clause)
                        (bound-rules/rows clause row prepare execute match-row)
-                       (branches/rows clause row scalars rules prepare execute))))
+                       (branches/rows clause row scalars rules prepare execute branch-results))))
           collect (fn [accumulate initial]
                     (binding [*nested-evaluator* nested]
                       (reduce (fn [out row]
                               (join-results probe estimate accumulate out row patterns expressions))
                             initial rows)))
-          [kind columns] (projection qfind (mapv :symbol (:qwith parsed)) (:qhaving parsed) scalars)
-          direct-rule-results? (and (= kind :variables)
-                                    (instance? datalevin.parser.FindRel qfind)
-                                    (= [{}] rows)
-                                    (empty? expressions)
-                                    (= 1 (count patterns))
-                                    (= :rule (:kind (first patterns)))
-                                    (= columns (mapv second (:terms (first patterns))))
-                                    (empty? (:qwith parsed))
-                                    (not-any? #(contains? parsed %) [:order-by :limit :offset]))
           result (case kind
                    :grouped ((:finish columns) (collect (:collect columns) #{}))
                    :minimum (if-let [minima (collect (partial accumulate-minima columns) nil)]
                      (list minima)
                      ())
-                   (if direct-rule-results?
-                     (:tuples (first patterns))
-                     (or (when *access-source*
+                   (cond
+                     (:existence-only? compiled) (existence-result collect)
+                     direct-rule-results? (:tuples (first patterns))
+                     :else (or (when *access-source*
                            (when-let [plan (choose-access compiled rows)]
                              (adaptive-results plan (first rows) clauses probe estimate columns)))
                          (collect (fn [out row] (conj out (mapv row columns))) #{}))))]
