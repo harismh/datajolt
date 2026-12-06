@@ -13,3 +13,5 @@
 
 (defn tmp-dir [name] (str (io/file (System/getProperty "java.io.tmpdir") name)))
 (defn windows? [] (.startsWith (System/getProperty "os.name") "Windows"))
+
+(defn dtlv-uri? [path] (and (string? path) (.startsWith path "dtlv://")))

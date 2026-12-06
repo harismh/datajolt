@@ -1,0 +1,50 @@
+(ns native-ycsb
+  (:require [clojure.java.io :as io] [clojure.string :as str]
+            [datalevin.jolt.digest :as digest] [ycsb-bench.runner :as runner]
+            [ycsb-bench.store :as store] [ycsb-bench.workload :as workload])
+  (:import [java.io ByteArrayOutputStream DataOutputStream]))
+
+(defn field! [out text]
+  (let [bytes (.getBytes ^String text "UTF-8")]
+    (.writeInt out (alength bytes))
+    (.write out bytes 0 (alength bytes))))
+
+(defn final-digest [db n]
+  ;; Both runtimes hash the same length-prefixed logical fields in generator
+  ;; key order. The benchmark's per-record reads remain part of this check.
+  (let [bytes (ByteArrayOutputStream.) out (DataOutputStream. bytes)]
+    (doseq [i (range n)]
+      (let [key (workload/application-key i) fields (store/read-record db key)]
+        (field! out key)
+        (.writeInt out (count fields))
+        (doseq [field fields] (field! out field))))
+    (apply str (map #(format "%02x" (bit-and (int %) 255)) (digest/sha256 (.toByteArray bytes))))))
+
+(defn with-stores [opts run]
+  (store/with-stores opts
+    (fn [fresh]
+      (run (fn [phase]
+             (fresh (fn [db]
+                      (let [result (phase db) n (get-in result [:validation :records])]
+                        (assert (= :passed (get-in result [:validation :status])))
+                        (assoc result :final-sha256 (final-digest db n))))))))))
+
+(defn run-matrix [dir sha seed records ops warmup client-counts]
+  (let [output (io/file dir)
+        opts (runner/options {:system :datalevin :api :all :mode :embedded
+                              :workload :all :client-counts (mapv parse-long (str/split client-counts #","))
+                              :seed (parse-long seed) :durability :strict :records (parse-long records)
+                              :ops (parse-long ops) :warmup (parse-long warmup)})]
+    (.mkdirs output)
+    (doseq [{:keys [api workload threads] :as config} (runner/cases opts)]
+      (let [out (io/file output (str sha "-embedded-" (name api) "-" (name workload)
+                                    "-" threads "-" seed ".edn"))]
+        (when-not (.exists out)
+          (let [result (runner/run-case! config {:with-stores with-stores})]
+            (binding [*print-length* nil *print-level* nil]
+              (spit out (pr-str (assoc result :datalevin-jolt-commit sha))))
+            (println "YCSB-ORIGINAL-CASE-OK" api workload threads seed
+                     (get-in result [:validation :records]) (:final-sha256 result)) (flush)))))))
+
+(when (seq *command-line-args*)
+  (try (apply run-matrix *command-line-args*) (finally (shutdown-agents))))

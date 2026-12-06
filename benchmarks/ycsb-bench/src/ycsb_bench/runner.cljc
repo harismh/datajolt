@@ -2,8 +2,8 @@
   "Closed-loop concurrent execution, latency measurements and validation."
   (:require [ycsb-bench.store :as store]
             [ycsb-bench.audit :as audit]
-            [ycsb-bench.server :as server]
-            [ycsb-bench.sql :as sql]
+            [ycsb-bench.server-settings :as server]
+            #?@(:jolt [] :clj [[ycsb-bench.sql :as sql]])
             [ycsb-bench.workload :as w])
   (:import [java.util Arrays Random]
            [java.util.concurrent Callable CountDownLatch ExecutorCompletionService
@@ -275,6 +275,24 @@
               0 chunks)
       [latencies codes])))
 
+(defn- completion-queue [executor]
+  #?(:jolt (java.util.concurrent.LinkedBlockingQueue.)
+     :clj (ExecutorCompletionService. executor)))
+
+(defn- submit-worker! [executor queue task]
+  #?(:jolt
+     (let [submitted (promise)
+           job (.submit executor ^Callable (fn []
+                                             (try (task)
+                                                  (finally (.put queue submitted)))))]
+       (deliver submitted job)
+       job)
+     :clj (.submit ^ExecutorCompletionService queue ^Callable task)))
+
+(defn- next-worker [queue nanos]
+  #?(:jolt (some-> (.poll queue nanos TimeUnit/NANOSECONDS) deref)
+     :clj (.poll ^ExecutorCompletionService queue nanos TimeUnit/NANOSECONDS)))
+
 (defn run-phase!
   "Workers share a start gate. Counts or a duration bound each phase.
   A failed worker or phase timeout invalidates the entire run. An explicit mix
@@ -290,7 +308,7 @@
       (let [workers (if timed? (long (:threads opts)) (min (long (:threads opts)) (long n)))
             handles (mapv #(store/for-worker db %) (range workers))
             executor (Executors/newFixedThreadPool workers)
-            completion (ExecutorCompletionService. executor)
+            completion (completion-queue executor)
             ready (CountDownLatch. workers)
             start (CountDownLatch. 1)
             latencies (when-not timed? (long-array n))
@@ -302,8 +320,7 @@
         (try
           (dotimes [worker workers]
             (swap! futures conj
-                   (.submit completion
-                            ^Callable
+                   (submit-worker! executor completion
                             (fn []
                               (let [seed (unchecked-add (long (:seed opts))
                                                         (+ (* 1000003 (inc worker))
@@ -331,9 +348,7 @@
                 _ (.countDown start)
                 results
                 (mapv (fn [_]
-                        (if-let [^Future done (.poll completion
-                                                    (max 0 (- deadline (System/nanoTime)))
-                                                    TimeUnit/NANOSECONDS)]
+                        (if-let [^Future done (next-worker completion (max 0 (- deadline (System/nanoTime))))]
                           (.get done)
                           (throw (ex-info "Benchmark phase timed out"
                                           {:phase phase :timeout-ms timeout}))))
@@ -465,7 +480,7 @@
                                                   (predicted-keyspace opts (:warmup opts)))))
         warmup? (pos? (long (or (phase-duration opts :warmup) (:warmup opts))))]
     ((get runtime :with-stores
-          (if (= :datalevin (:system opts)) store/with-stores sql/with-stores))
+          (if (= :datalevin (:system opts)) store/with-stores #?(:jolt (requiring-resolve 'ycsb-bench.sql/with-stores) :clj sql/with-stores)))
       opts
       (fn [with-fresh-store]
         (let [warmup (when warmup?

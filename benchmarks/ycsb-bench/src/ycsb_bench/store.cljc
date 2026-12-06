@@ -1,11 +1,10 @@
 (ns ycsb-bench.store
   "KV and Datalog implementations of the same logical record operations."
   (:require [datalevin.core :as d]
-            [datalevin.interpret :as inter]
+            #?@(:jolt [[datalevin.jolt.files :as u]]
+                :clj [[datalevin.interpret :as inter] [datalevin.server :as server]
+                      [datalevin.util :as u] [ycsb-bench.server :as owned-server]])
             [datalevin.kv :as kv]
-            [datalevin.server :as server]
-            [datalevin.util :as u]
-            [ycsb-bench.server :as owned-server]
             [ycsb-bench.workload :as w])
   (:import [java.net URI]
            [java.nio.file Files]
@@ -44,9 +43,10 @@
   (assoc values field value))
 
 (def ^:private replace-field
-  (inter/inter-fn [values field value]
+   #?(:jolt local-replace-field
+     :clj (inter/inter-fn [values field value]
     (when-not values (throw (ex-info "Missing KV record" {})))
-    (assoc values field value)))
+    (assoc values field value))))
 
 (def application-key-schema
   {:ycsb/key {:db/valueType :db.type/string :db/unique :db.unique/value}})
@@ -224,7 +224,7 @@
         handle-count (if independent? threads 1)
         failure (volatile! nil)]
     (try
-      (when (= mode :remote) (reset! srv (owned-server/start! root options)))
+      (when (= mode :remote) (reset! srv (#?(:jolt (requiring-resolve 'ycsb-bench.server/start!) :clj owned-server/start!) root options)))
       (let [info (cond-> {:client-topology
                            {:handles (if independent? :independent :shared)
                             :handle-count handle-count}}
@@ -241,7 +241,7 @@
                     path (if (= mode :embedded)
                            (str root "/" database-name)
                            (remote-uri (get-in @srv [:info :port]) database-name
-                                       (server/get-default-password)))
+                                       (#?(:jolt (requiring-resolve 'datalevin.server/get-default-password) :clj server/get-default-password))))
                     stores (atom [])
                     failure (volatile! nil)]
                 (try
