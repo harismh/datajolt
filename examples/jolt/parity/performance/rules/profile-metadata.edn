@@ -1,0 +1,16 @@
+{:native-revision "b7f66a7b901ce4c3e15ffc8b75ae9ba942060860"
+ :jvm-revision "fc56446e29e0384e4ce5e373c29b6c524c263255"
+ :architecture :arm64
+ :native-version "Jolt v0.8.33"
+ :jvm "Temurin 25.0.4.1"
+ :published-measured-ms {:bf {:native 28034.412 :jvm 88.00441718101501}
+                         :fb {:native 19897.37099999981 :jvm 69.55691599845886}
+                         :ff {:native 27377.180000000168 :jvm 17668.1112909317}}
+ :process {:native {:wall-seconds 129.90 :user-seconds 104.58 :system-seconds 1.06 :max-rss-bytes 1490468864}
+           :jvm {:wall-seconds 26.87 :user-seconds 35.00 :system-seconds 1.41 :max-rss-bytes 1102643200}}
+ :native-os-sample {:duration-seconds 5 :interval-ms 5 :main-thread-samples 873
+                    :main-thread-samples-in-S_do_gc 90 :jit-frames-symbolized false}
+ :jvm-jfr {:execution-samples 133 :bound-eav-stack-samples 25
+           :bound-eav-stack-containing-DB-search-tuples 11
+           :bound-eav-stack-in-post-switch-neighbor-loop 10
+           :scope :all-five-modes-interleaved}}

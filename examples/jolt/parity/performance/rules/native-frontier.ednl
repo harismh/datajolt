@@ -1,0 +1,4 @@
+{:mode :legacy, :rows 2000, :milliseconds 9061.69}
+{:queue-count 2000, :edge-visits 500000, :mode :eager, :rows 2000, :milliseconds 148.873}
+{:queue-count 2000, :edge-visits 500000, :mode :eager, :rows 2000, :milliseconds 142.38}
+{:mode :legacy, :rows 2000, :milliseconds 8660.206}
