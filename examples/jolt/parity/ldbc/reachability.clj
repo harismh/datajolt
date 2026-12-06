@@ -27,4 +27,12 @@
                   [(path ?a ?b) [?b :tagclass/isSubclassOf ?a]]
                   [(path ?a ?b) (path ?a ?mid) [?b :tagclass/isSubclassOf ?mid]]]]
       (assert (= #{[201] [202] [203]} (set (d/q q @conn rules "Family"))))
-      (println "LDBC-REACHABILITY-CYCLE-OK"))))
+      (println "LDBC-REACHABILITY-CYCLE-OK"))
+    (let [ancestry '[[(marked ?a ?b) [?a :tagclass/name "Family"] [(ground ?a) ?b]]
+                     [(marked ?a ?b) [?a :tagclass/isSubclassOf ?middle] (marked ?middle ?b)]]
+          forward '[:find ?b :in $ % ?a :where (marked ?a ?b)]
+          backward '[:find ?a :in $ % ?b :where (marked ?a ?b)]]
+      (assert (= #{[201]} (set (d/q forward @conn ancestry 203))))
+      (assert (= #{[201] [202] [203]} (set (d/q backward @conn ancestry 201))))
+      (assert (empty? (d/q backward @conn ancestry 202)))
+      (println "MARKED-REACHABILITY-DIRECTIONS-OK"))))

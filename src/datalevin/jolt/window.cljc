@@ -13,7 +13,11 @@
 (defn prepare [{:keys [qfind qorder qlimit qoffset]} inputs]
   (let [limit (bound inputs qlimit true)
         offset (bound inputs qoffset false)
-        columns (mapv :symbol (p/find-elements qfind))
+        columns (mapv (fn [el]
+                        (cond (p/aggregate? el) (:symbol (last (:args el)))
+                              (p/pull? el) (get-in el [:variable :symbol])
+                              :else (:symbol el)))
+                      (p/find-elements qfind))
         keys (mapv (fn [[key direction]]
                      [(if (integer? key) key (.indexOf columns key)) direction])
                    (partition 2 qorder))]

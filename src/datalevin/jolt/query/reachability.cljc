@@ -4,7 +4,7 @@
 (defn- query-variable? [v]
   (and (symbol? v) (.startsWith (name v) "?")))
 
-(defn- shape [branches]
+(defn- reflexive-shape [branches]
   (when (= 3 (count branches))
     (let [edge (some (fn [[[rel a b] & body]]
                        (let [[pattern] body
@@ -31,6 +31,29 @@
                           branches)]
           (when (and identity? step?) edge))))))
 
+(defn- terminal-shape [branches]
+  (when (= 2 (count branches))
+    (let [base (some (fn [[[_ a b] & body]]
+                       (when (and (= 2 (count body)) (every? query-variable? [a b]) (not= a b)
+                                  (some #{[(list 'ground a) b]} body))
+                         (some (fn [pattern]
+                                 (when (and (vector? pattern) (= 3 (count pattern)))
+                                   (let [[e attr value] pattern]
+                                     (when (and (= e a) (keyword? attr)
+                                                (or (= value '_) (and (some? value) (not (symbol? value)))))
+                                       [attr (when-not (= value '_) value)])))) body))) branches)]
+      (when base
+        (some (fn [[[r a b] & body]]
+                (let [[called via dest :as invocation] (first (filter seq? body))
+                      [e attr v :as edge] (first (filter vector? body))]
+                  (when (and (= 2 (count body)) (= 3 (count edge)) (= 3 (count invocation))
+                             (keyword? attr) (= r called) (= dest b) (every? query-variable? [a via b])
+                             (distinct? a via b) (= #{e v} #{a via}))
+                    {:attr attr :forward? (= e a) :terminal base}))) branches)))))
+
+(defn- marked? [probe [attribute value] entity]
+  (boolean (reduce (fn [_ _] (reduced true)) false (probe entity attribute value))))
+
 (defn- endpoints [probe attr forward? start]
   (loop [seen #{start} queue [start] index 0]
     (if (= index (count queue))
@@ -43,7 +66,7 @@
 (defn- known? [bound [kind x]]
   (or (= kind :constant) (and (= kind :var) (contains? bound x))))
 
-(defn- attach [clause bound {:keys [attr forward?]}]
+(defn- attach [clause bound {:keys [attr forward? terminal]}]
   (let [[left right] (:terms clause)
         left? (known? bound left)
         anchor (if left? left right)
@@ -53,12 +76,14 @@
              :bindings vars
              :reach (fn [probe row]
                       (let [v (if (= :var (first anchor)) (get row (second anchor)) (second anchor))]
-                        (map (fn [other] (if left? [v other] [other v]))
-                             (endpoints probe attr (if left? forward? (not forward?)) v))))))))
+                        (when (or left? (nil? terminal) (marked? probe terminal v))
+                          (let [found (endpoints probe attr (if left? forward? (not forward?)) v)
+                                valid (if (and left? terminal) (filter #(marked? probe terminal %) found) found)]
+                            (map (fn [other] (if left? [v other] [other v])) valid)))))))))
 
 (defn specialize [clauses inputs rules]
   (if (and (seq rules) (some #(= :rule (:kind %)) clauses))
-    (let [shapes (into {} (keep (fn [[r bs]] (when-let [s (shape bs)] [r s])))
+    (let [shapes (into {} (keep (fn [[r bs]] (when-let [s (or (reflexive-shape bs) (terminal-shape bs))] [r s])))
                        (group-by ffirst rules))]
       (if (seq shapes)
         (second

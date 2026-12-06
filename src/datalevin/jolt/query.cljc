@@ -3,6 +3,7 @@
   (:require [datalevin.jolt.expressions :as expr]
             [datalevin.jolt.query.rules :as rule-engine]
             [datalevin.jolt.query.branches :as branches]
+            [datalevin.jolt.query.bound-rules :as bound-rules]
             [datalevin.jolt.query.projection :as projected]
             [datalevin.jolt.query.reachability :as reach]
             [datalevin.jolt.inputs :as inputs]
@@ -167,12 +168,36 @@
 (defn- lookup-for [row terms]
   (mapv #(value-of row %) terms))
 
+(defn- index-tuples [tuples arity]
+  (reduce (fn [index tuple]
+            (reduce (fn [index position]
+                      (update-in index [:positions position (nth tuple position)]
+                                 (fnil conj #{}) tuple))
+                    index (range arity)))
+          {:positions (vec (repeat arity {}))}
+          tuples))
+
+(defn- indexed-rule-candidates [row clause]
+  (let [terms (:terms clause)
+        index (:tuple-index clause)
+        constraints (keep-indexed (fn [position term]
+                                    (let [value (value-of row term)]
+                                      (when (some? value) [position value])))
+                                  terms)
+        candidates (reduce (fn [best [position value]]
+                             (let [posting (get-in index [:positions position value] #{})]
+                               (if (or (nil? best) (< (count posting) (count best)))
+                                 posting best)))
+                           nil constraints)]
+    (or candidates (:tuples clause))))
+
 (defn- pattern-estimate [estimate row clause]
   (let [terms (:terms clause)
         lookup (lookup-for row terms)]
     (case (:kind clause)
       :pattern (estimate (into lookup (repeat (- 3 (count lookup)) nil)))
-      :rule (count (filter #(match-row row terms %) (:tuples clause)))
+      :rule (count (filter #(match-row row terms %)
+                           (indexed-rule-candidates row clause)))
       0)))
 
 (defn- pattern-candidates [probe row clause]
@@ -181,11 +206,17 @@
     (case (:kind clause)
       :pattern (let [[e a v] (into lookup (repeat (- 3 (count lookup)) nil))]
                  (probe e a v))
-      :rule (:tuples clause)
+      :rule (filter #(match-row row terms %) (indexed-rule-candidates row clause))
       [])))
 
 (defn- choose-pattern [estimate row patterns]
-  (if (= 1 (count patterns))
+  (if (and (empty? row) (= :rule (:kind (first patterns))))
+    ;; A query that starts with a binary rule call often supplies the useful
+    ;; join anchor (for example, an edge relation before two same-key lookups).
+    ;; Choosing a slightly smaller but weakly selective lookup relation can
+    ;; create a large cross product before this anchor is reached.
+    [0 (first patterns)]
+    (if (= 1 (count patterns))
     [0 (first patterns)]
     (reduce-kv (fn [[_ _ best-count :as best] i terms]
                  (let [n (pattern-estimate estimate row terms)]
@@ -194,6 +225,7 @@
                      (or (nil? best-count) (< n best-count)) [i terms n]
                      :else best)))
                nil patterns)))
+    )
 
 (defn- check-expression-vars [available expressions]
   (loop [available available remaining expressions]
@@ -219,7 +251,7 @@
 (defn- expression-rows [probe row clause]
   (cond
     (:reach clause) (keep #(match-row row (:terms clause) %) ((:reach clause) probe row))
-    (:logical clause) (*nested-evaluator* clause row)
+    (or (:logical clause) (:bound-rule clause)) (*nested-evaluator* clause row)
     (:output clause) (when-some [value ((:run clause) row probe)]
                        (inputs/expand row (:output clause) value))
     :else (if-let [{:keys [op inputs outputs]} (:relation clause)]
@@ -470,10 +502,22 @@
         {:keys [parsed clauses] :as compiled} (if (instance? PreparedQuery query) query (prepare query))]
     (let [{:keys [qfind qin]} parsed
           {:keys [rows scalars variables rules]} (inputs/prepare qin args)
-          clauses (reach/specialize clauses variables rules)
+          clauses (-> clauses (reach/specialize variables rules) (bound-rules/specialize variables rules))
           compiled-rule-calls (filterv #(= :rule (:kind %)) clauses)
+          goal-rows (if (seq compiled-rule-calls)
+                      (into (vec rows)
+                            (mapcat (fn [row]
+                                      (mapcat (fn [clause]
+                                                (let [terms (:terms clause)
+                                                      [e a v] (lookup-for row terms)]
+                                                  (when (and (= :pattern (:kind clause))
+                                                             (or (some? e) (some? v)))
+                                                    (keep #(match-row row terms %) (probe e a v)))))
+                                              (filter #(= :pattern (:kind %)) clauses)))
+                                    rows))
+                      rows)
           rule-goals (vec (for [{:keys [name terms]} compiled-rule-calls
-                                row rows]
+                                row goal-rows]
                             {:name name
                              :constraints (reduce-kv (fn [constraints i [kind x]]
                                                        (case kind
@@ -491,8 +535,9 @@
                                                  rule-goals))
           patterns (mapv (fn [clause]
                            (if (= :rule (:kind clause))
-                             (assoc clause :tuples
-                                    (rule-engine/rule-tuples rule-relations (:name clause)))
+                             (let [tuples (rule-engine/rule-tuples rule-relations (:name clause))]
+                               (assoc clause :tuples tuples
+                                      :tuple-index (index-tuples tuples (count (:terms clause)))))
                              clause))
                          (filter #(contains? #{:pattern :rule} (:kind %)) clauses))
           select-window (window/prepare parsed scalars)
@@ -514,8 +559,10 @@
                                {:bound variables :expressions []} clauses))
           _ (check-expression-vars available expressions)
           nested (fn [clause row]
-                   (branches/rows clause row scalars rules prepare
-                                  (fn [q params] (execute-with q params probe estimate))))
+                   (let [execute (fn [q params] (execute-with q params probe estimate))]
+                     (if (:bound-rule clause)
+                       (bound-rules/rows clause row prepare execute match-row)
+                       (branches/rows clause row scalars rules prepare execute))))
           collect (fn [accumulate initial]
                     (binding [*nested-evaluator* nested]
                       (reduce (fn [out row]

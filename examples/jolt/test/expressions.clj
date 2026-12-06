@@ -96,7 +96,7 @@
                  #(d/q '[:find ?e :where [?e :item/name ?name] [(or true (foreign/call ?name))]] db))
   (verify-error! "unbound predicate variable"
                  #(d/q '[:find ?e :where [?e :item/name "no match"] [(or true (= ?unknown 2))]] db))
-  (verify-error! "Unsupported Jolt query function binding"
+  (verify-error! "Value does not match query input binding"
                  #(d/q '[:find ?x :where [(get-else $ 1 :item/year 0) [?x ...]]] db))
   (check-like! db))
 
