@@ -51,3 +51,23 @@ The original seed-42 mixed KV schedule was also run at both published strict-WAL
 | async | Jolt `bd49ca67` | 638.61 | 1,565.89 | 547.993 / 1,009.104 ms | 665.76 s / 479,182,848 B |
 
 The asynchronous call latency measures enqueue time, while completion latency includes the eventual callback. The Jolt result therefore shows a large queue/drain cost under this one-caller million-request schedule even though its enqueue calls return quickly; it should not be read as a synchronous per-request latency. The benchmark records the native strict WAL profile and logical environment flags (`:nordahead`, `:nosync`, `:notls`); `:nosync` is an LMDB environment flag, while the Datalevin WAL strict profile explicitly flushes each journal record. The code calls the native flush API, but these runs did not trace kernel `fsync` syscalls. Both engines share the host and the cases were captured sequentially, so process-wide RSS includes runtime and verification work outside the measured phase. [Sync pair receipts](mixed-kv-sync-wal-strict-b1000-t1.tar.gz) · [Async pair receipts](mixed-kv-async-wal-strict-b1000-t1.tar.gz). These archives retain both reports, public state audit, 48-value reopen comparison, process logs, source revisions and exact workload metadata; the live output directory used for the capture was `/private/tmp/dtlv-write-84-bd49ca67`.
+# Pure KV single-put, relaxed WAL (JOLT-91)
+
+The two original batch-1 single-threaded cells were run sequentially on seed 42, each with one million submitted writes and fresh independent stores. Jolt source was `bd49ca67be48f02ead76cfd67bdf131074da5148`; JVM source was `fc56446e29e0384e4ce5e373c29b6c524c263255`. Both used the published relaxed WAL configuration (`:wal? true`, `[:nordahead :nosync :notls]`), and each engine passed the original public reopen check on 48 sampled keys. Raw process logs, native result manifests, matched sample vectors, and matrix receipts are in [the compact receipt archive](pure-kv-relaxed-b1-t1-jvm122-receipt.tar.gz).
+
+| Cell | Engine | Writes / requests | Measurement time | Writes/s | Call mean | Completion mean | Reopen samples |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Sync | JVM | 1,000,000 / 1,000,000 | 61.121 s | 16,361 | 0.0606 ms | 0.0604 ms | 48/48 |
+| Sync | Jolt | 1,000,000 / 1,000,000 | 132.795 s | 7,530 | 0.1266 ms | 0.1253 ms | 48/48 |
+| Async | JVM | 1,000,000 / 1,000,000 | 10.266 s | 97,413 | 0.000320 ms | 9.923 ms | 48/48 |
+| Async | Jolt | 1,000,000 / 1,000,000 | 130.210 s | 7,680 | 0.00454 ms | 130.097 ms | 48/48 |
+
+The async cell reports separate enqueue and completion costs, with an in-flight limit of 1,000. These are single-process measurements, not repeated timing distributions. End-to-end process times and peak RSS from the preserved process logs were: sync JVM 75.25 s / 836,993,024 B and Jolt 139.60 s / 300,023,808 B; async JVM 27.19 s / 844,693,504 B and Jolt 136.46 s / 307,658,752 B. Process times include startup and reopen validation, unlike measurement times.
+
+## JVM native-binding classpath control
+
+The supplied `write-jvm.cp` exposed a pinned-artifact mismatch. `benchmarks/write-bench/deps.edn` pins all `dtlvnative` platform jars at 1.1.6, but the root `deps.edn` for the same JVM source requires 1.2.2. The original 1.1.6 JVM runs completed all one million writes and recorded timings, then failed while reopening for sample validation with `ClassNotFoundException: datalevin.dtlvnative.DTLV$MDB_copy`. That class is absent from the 1.1.6 macOS arm64 jar and present in 1.2.2.
+
+The successful JVM rows above are therefore labeled as an **engine-dependency control**: they retain the pinned source and all original benchmark settings, with only the copied JVM classpath's four `dtlvnative` artifacts replaced by 1.2.2. No shared classpath or original checkout was modified. The original 1.1.6 attempt and its post-measurement failure are retained in the archive as a separate directory; do not treat its unverified timing as the paired result. The Jolt rows use the requested frozen Jolt revision unchanged.
+
+The run command used the original `examples/jolt/parity/write/matrix.py`, both named cases, `--records 1000000`, and the specified Jolt/JVM sources. The successful verification replay used a copied JVM classpath with the 1.2.2 jars; `jar tf` confirmed `datalevin/dtlvnative/DTLV$MDB_copy.class` before replay. Archive paths preserve the exact source SHA, per-run manifests, process telemetry, configuration, reopened values, and both `matched` markers.

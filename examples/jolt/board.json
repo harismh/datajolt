@@ -2423,7 +2423,7 @@
       "parent": "JOLT-46",
       "role": "luna",
       "owner": "luna_parity",
-      "state": "active",
+      "state": "done",
       "requires": [
         "JOLT-52"
       ],
@@ -2432,7 +2432,15 @@
         "examples/jolt/parity/write/**"
       ],
       "accept": "Run original pure-kv-sync-wal-relaxed-b1-t1 then pure-kv-async-wal-relaxed-b1-t1 using fresh independent stores, up to one million submitted single-put requests and completions in each original configuration, original watermark/durability and 48 reopened sample gates. Use original Write matrix.py and shared matched markers under /private/tmp/dtlv-write-84-bd49ca67 at Jolt bd49ca67be48f02ead76cfd67bdf131074da5148 and JVM fc56446e29e0384e4ce5e373c29b6c524c263255. Capture raw resources per case. This partition is independent of root JOLT-89 and Sol JOLT-87.",
-      "claim": "f5c7424594ee4d0daab28209e84f809a"
+      "evidence": {
+        "paths": [
+          "examples/jolt/parity/write/README.md",
+          "examples/jolt/parity/write/pure-kv-relaxed-b1-t1-jvm122-receipt.tar.gz"
+        ],
+        "check": "Ran the original matrix.py sequentially for pure-kv-sync-wal-relaxed-b1-t1 and pure-kv-async-wal-relaxed-b1-t1, 1,000,000 records, seed 42, Jolt bd49ca67be48f02ead76cfd67bdf131074da5148, JVM fc56446e29e0384e4ce5e373c29b6c524c263255. Canonical supplied JVM classpath 1.1.6 completed one million measurements but both cases failed after measurement during reopen validation because DTLV$MDB_copy is absent. Verified a separate JVM dependency control by copying the JVM classpath and replacing only its four dtlvnative 1.1.6 artifacts with 1.2.2; jar inspection confirmed datalevin/dtlvnative/DTLV$MDB_copy.class. Fresh matrix run with the copied classpath passed both engine comparisons and WRITE-REOPENED-SAMPLES-MATCH 48 for each case. Outputs preserved separately, including initial failures, successful raw result/verified EDNs, process logs, matched markers, and source/config receipts. Measurement results: sync JVM 61.121s/16,361 writes/s, Jolt 132.795s/7,530 writes/s; async JVM 10.266s/97,413 writes/s, Jolt 130.210s/7,680 writes/s. No shared checkout or original JVM cp was modified.",
+        "result": "JOLT-91 evidence frozen in README and compact receipt tarball. Successful JVM values are explicitly a 1.2.2 native-binding dependency control, not represented as the pinned 1.1.6 artifact run."
+      },
+      "verification": "Independently re-read the four archived verified EDN raw public results in released Jolt v0.8.33. Each original operation/durability configuration, million writes, million requests and all 48 fresh reopen samples matched. The initial JVM benchmark-classpath 1.1.6 attempts and subsequent root-product-declared dtlvnative 1.2.2 reference controls are separately preserved and labeled. Reviewed both full source commit hashes and raw process times."
     },
     {
       "id": "JOLT-92",
@@ -2506,6 +2514,22 @@
         "examples/jolt/parity/write/**"
       ],
       "accept": "Root-owned pure-kv-sync-wal-strict-b1-t1 and pure-kv-async-wal-strict-b1-t1. Run complete one million requests on independent Jolt bd49ca67be48f02ead76cfd67bdf131074da5148 and JVM fc56446e29e0384e4ce5e373c29b6c524c263255 stores. Compare original count/completion and relaxed-independent strict durability configurations, all 48 slots after fresh reopen. Capture distinct phase/resource receipts and preserve and label any original JVM project/native-version mismatch."
+    },
+    {
+      "id": "JOLT-96",
+      "parent": "JOLT-46",
+      "role": "luna",
+      "owner": "luna_parity",
+      "state": "active",
+      "requires": [
+        "JOLT-52"
+      ],
+      "title": "Verify strict single-record Datalog writes with one, two and four callers",
+      "paths": [
+        "examples/jolt/parity/write/**"
+      ],
+      "accept": "Run pure-dl-sync-wal-strict-b1-t1, pure-dl-sync-wal-strict-b1-t2 and pure-dl-sync-wal-strict-b1-t4, one native cell at a time, from fresh stores. Run the million-record original workload on Jolt bd49ca67be48f02ead76cfd67bdf131074da5148 and JVM fc56446e29e0384e4ce5e373c29b6c524c263255. Verify actual original count checks, complete callbacks and the 48 reopened samples, preserving wall/peak RSS and hashes. Record early committed record counters and elapsed on the single-caller run for ETA calibration. Preserve any native dependency failure verbatim and identify any rerun against the declared JVM 1.2.2 native library in separate artifacts. Keep other Write and parity runs disjoint.",
+      "claim": "64505c4d972a4e0a973b8e0bf9bb3dcb"
     }
   ]
 }
