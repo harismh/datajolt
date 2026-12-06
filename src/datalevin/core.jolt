@@ -7,6 +7,7 @@
             [datalevin.jolt.idoc :as idoc]
             [datalevin.jolt.idoc-index :as idoc-index]
             [datalevin.jolt.lmdb :as lmdb]
+            [datalevin.jolt.prepared :as prepared]
             [datalevin.jolt.query :as query]
             [datalevin.jolt.query-source :as source]
             [datalevin.jolt.transaction :as tx]))
@@ -549,6 +550,26 @@
     (source/run-query database query-form args)
     (binding [query/*unindexed-attrs* (unindexed-attrs (:schema database))]
       (embedded-q query-form database args))))
+
+(def execute-prepared prepared/execute)
+
+(defn prepare-q [^Database database form]
+  (when-not (db? database)
+    (throw (ex-info "Expected a transactional database for prepare-q" {})))
+  (let [compiled (query/prepare form)
+        qin (get-in compiled [:parsed :qin])
+        _ (when-not (= '$ (get-in (first qin) [:variable :symbol]))
+            (throw (ex-info "Expected a database as first :in binding" {:error :prepared/query-inputs})))
+        expected (dec (count qin))]
+    (prepared/prepared-read
+      (fn [inputs]
+        (when-not (and (vector? inputs) (= expected (count inputs)))
+          (throw (ex-info "Prepared query input vector has incorrect arity"
+                          {:error :prepared/query-inputs :expected expected})))
+        (let [execute #(apply q compiled % inputs)]
+          (if (or (.-scope database) (neg? (.-revision database)))
+            (execute database)
+            (with-db (.-conn database) execute)))))))
 
 (defn count-query
   "Count a relation directly on an immutable bulk snapshot. The supported

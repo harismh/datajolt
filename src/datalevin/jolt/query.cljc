@@ -316,6 +316,15 @@
     (throw (ex-info (str "Attribute " a " has :db/noindex true; bind the entity before reading it")
                     {:attribute a}))))
 
+(defrecord PreparedQuery [parsed clauses])
+
+(defn prepare [query]
+  (let [qm (if (map? query) query (p/query->map query))]
+    (when-not (every? #{:find :in :where :with :order-by :limit :offset} (keys qm))
+      (unsupported "section" (keys qm)))
+    (let [parsed (p/parse-query qm)]
+      (->PreparedQuery parsed (mapv compile-clause (:qwhere parsed))))))
+
 (defn execute-with [query args probe estimate]
   (let [restricted *unindexed-attrs*
         estimate (if (empty? restricted) estimate
@@ -325,11 +334,8 @@
                 (fn [e a v]
                   (when (nil? e) (check-value-search a))
                   (probe e a v)))
-        qm (if (map? query) query (p/query->map query))]
-    (when-not (every? #{:find :in :where :with :order-by :limit :offset} (keys qm))
-      (unsupported "section" (keys qm)))
-    (let [{:keys [qfind qin qwhere] :as parsed} (p/parse-query qm)
-          clauses (mapv compile-clause qwhere)
+        {:keys [parsed clauses]} (if (instance? PreparedQuery query) query (prepare query))]
+    (let [{:keys [qfind qin]} parsed
           compiled-rule-calls (filterv #(= :rule (:kind %)) clauses)
           {:keys [values rules]} (inputs qin args)
           rule-relations (when (seq compiled-rule-calls)
