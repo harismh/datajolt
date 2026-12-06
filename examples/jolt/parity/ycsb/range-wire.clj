@@ -1,5 +1,5 @@
 (require '[datalevin.core :as d]
-         [datalevin.jolt.kv-codec :as codec]
+         '[datalevin.jolt.kv-codec :as codec]
          '[datalevin.jolt.remote-wire :as wire])
 (import '[java.io ByteArrayInputStream ByteArrayOutputStream DataInputStream DataOutputStream])
 
