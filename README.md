@@ -358,6 +358,10 @@ cache for every query and a separately measured warm PostgreSQL pass.
 The benchmark README includes per-query timings and the earlier SQLite results.
 [JOB benchmark and data](benchmarks/JOB-bench/README.md#results)
 
+The [four-engine IMDb JOB rerun](benchmarks/JOB-bench/results/2026-12-06-four-engines/README.md)
+compares query latency and peak memory for Jolt Datalevin, JVM Datalevin,
+PostgreSQL and SQLite on the same host.
+
 #### Graph
 
 We compare Datalevin with Neo4j Community Embedded using the 21 read queries in
