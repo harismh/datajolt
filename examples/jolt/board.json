@@ -1075,7 +1075,7 @@
     {
       "id": "JOLT-42",
       "role": "luna",
-      "state": "active",
+      "state": "done",
       "title": "Close math and OpenRuleBench workload parity gaps",
       "requires": [
         "JOLT-33"
@@ -1089,10 +1089,18 @@
         "benchmarks/openrulebench",
         "benchmarks/math-bench"
       ],
-      "claim": "2c43e3cae1ad4c7caec7e05c2e88386a",
       "math-complete": "Original raw JSON driver on Jolt bfe2754fb41d19b672b2268b5c7106fc2e10d6ff vs original JVM fc56446e29e0384e4ce5e373c29b6c524c263255: 1,837,904 source Datoms per original disk connection. All seven full relations agree by complete name sets, including fresh-process direct queries from original test source. Evidence parity/rules/math-original. OpenRuleBench remains independently open.",
       "native-original-driver": "The original in-memory Datalevin workload, actual upstream random generator, public create-conn/transact!/analyze/q, and independent expected-result-count matched both runtime results and every generated base-fact byte digest on tiny TC, SG and Join1 controls. Full original driver matrix remains pending.",
-      "original-driver": "Jolt 33720e6b15b3a8ecc62dd97752d54851c781752d vs original JVM fc56446e29e0384e4ce5e373c29b6c524c263255: all four full default TC/SG task counts, generated digests and verification flags matched plus all 21 tiny TC/SG/Join1 cases. examples/jolt/parity/rules/original/README.md. The larger 42-task matrix including Join1 stays active."
+      "original-driver": "Jolt 33720e6b15b3a8ecc62dd97752d54851c781752d vs original JVM fc56446e29e0384e4ce5e373c29b6c524c263255: all four full default TC/SG task counts, generated digests and verification flags matched plus all 21 tiny TC/SG/Join1 cases. examples/jolt/parity/rules/original/README.md. The larger 42-task matrix including Join1 stays active.",
+      "evidence": {
+        "paths": [
+          "examples/jolt/parity/rules/original/FULL.md",
+          "examples/jolt/parity/rules/math-original/README.md"
+        ],
+        "check": "Original 42 tasks, 84 full ingestions/evaluations each on Jolt b7f66a7b901ce4c3e15ffc8b75ae9ba942060860 and JVM fc56446e29e0384e4ce5e373c29b6c524c263255; all independent counts, inputs and statuses matched. Math seven exact full name sets. Original tiny 21/21.",
+        "result": "Whole conjunction verified on original raw input and independent generator oracle."
+      },
+      "verification": "Astra independently replayed compare-full in the Jolt REPL, OPENRULEBENCH-FULL-EXACT 42 84. All 42 independent original reference counts pass, raw phase receipts and memory retained in full-42.tar.gz."
     },
     {
       "id": "JOLT-43",
