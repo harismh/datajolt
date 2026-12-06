@@ -2020,7 +2020,7 @@
     {
       "id": "JOLT-75",
       "title": "Run the original DataScript benchmark timing entry point with the published Datalevin functions",
-      "state": "active",
+      "state": "done",
       "role": "astra",
       "owner": "astra_jolt",
       "requires": [
@@ -2031,7 +2031,8 @@
         "examples/jolt/parity/datascript/**"
       ],
       "accept": "Load the actual native and pinned JVM original benchmark namespaces and run the -main Datalevin function for every declared original mode over the full original 20000-person generator input. Preserve default cache behavior, timers and original published warmup/repeats, record memory and time when measured, and explicitly retain single-evaluation row/state differential from JOLT-40. Independent external systems use their own runtimes.",
-      "red": "Jolt de4de103 namespace require failed at datalevin.util:785, Unknown class datalevin.utl.LRUCache. It imports datalevin.query solely to disable a JVM result cache."
+      "red": "Jolt de4de103 namespace require failed at datalevin.util:785, Unknown class datalevin.utl.LRUCache. It imports datalevin.query solely to disable a JVM result cache.",
+      "verification": "20/20 original -main performance calls completed with unmodified timing macros on the full original input, same 20 names and positive original medians. Jolt 601803481316f33430ee5fb7cf2cafc2705ba26c and original JVM fc56446e29e0384e4ce5e373c29b6c524c263255, prior complete 20-row-state comparisons preserved in JOLT-40. See examples/jolt/parity/datascript/TIMINGS.md."
     },
     {
       "id": "JOLT-76",
