@@ -1653,6 +1653,20 @@
       ],
       "accept": "At native 336d40d18ac4eee09e81651c29fad28fb0bfd2c2 the first original full W1 TPC-C transaction failed after 300s; no WAL append. Profile actual server begin and reader retirement. Preserve genuine retained read consistency and callbacks, concurrent client isolation, rollback and restart. Demonstrate a complete full-W1 original 20-transaction control against JVM fc56446e29e0384e4ce5e373c29b6c524c263255 reference and timed start of actual published controls. JOLT-62 owns the full deployment matrices.",
       "claim": "3448513b45e141a5b9f2ee8986eaf7ff"
+    },
+    {
+      "id": "JOLT-67",
+      "role": "luna",
+      "state": "ready",
+      "title": "Run the original DSB SF1 SQL preparation and full native benchmark CLI on all generated input",
+      "requires": [
+        "JOLT-63"
+      ],
+      "paths": [
+        "benchmarks/tpcds-bench/**",
+        "examples/jolt/parity/dsb/**"
+      ],
+      "accept": "On Jolt v0.8.33 compile all 480 original SF1 seed-42 SQL files (DSB ec9a156ceee923db1114cbe388f6183b53d49787) into normalized schema-aware plans. Compare original JVM fc56446e29e0384e4ce5e373c29b6c524c263255 compiler outputs, nested predicates, numeric/string literals, aliases and comparisons; retain rejection of unsupported SQL. Drive the actual native benchmark CLI on all 24 raw tables without a runtime JVM helper, compare every public result with the 480 published answers. JOLT-63 already covers the exported native transactional Datalog path."
     }
   ]
 }
