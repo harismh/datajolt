@@ -14,6 +14,12 @@ JVM `fc56446e29e0384e4ce5e373c29b6c524c263255` completed all 24 cases for each o
 
 Other suites ran concurrently. The remote peak covers the driver invocation.
 
+## Ordered Datalog scans
+
+The single-worker embedded workload E exceeded its 600-second warmup deadline on Jolt `95f3aef137e1517a1ec5d5bb84c68cbcb8a8e7ca`. Jolt `568871c6596677f3bd7dacb526b19bdfdd7c0d63` completed the original seed-17 warmup in 50.72 seconds and the 100,000 measured operations in 266.17 seconds. JVM `fc56446e29e0384e4ce5e373c29b6c524c263255` took 3.26 and 16.88 seconds respectively. The complete Jolt process took 334.08 seconds with a 796,278,784-byte peak RSS. Other suites ran during these measurements.
+
+Both engines performed 94,989 measured scans and 5,011 inserts. The original runner validated every ordered page, and all ten fields for all 15,011 final records matched. The warmup digest also matched across all 11,072 records. The prepared query now seeks the starting key in the attribute/value index and reads the requested cardinality-one fields together from the same snapshot. [Jolt case receipt](568871c6596677f3bd7dacb526b19bdfdd7c0d63-embedded-datalog-e-1-17.edn) · [JVM receipts](jvm-fc56446e.tar.gz)
+
 ## Generate and compare
 
 Use a Jolt v0.8.33 project with the Jolt checkout's `src` and `benchmarks/ycsb-bench/src` on its classpath and set `DATALEVIN_DLMDB_LIBRARY`. For the JVM use the pinned upstream checkout and its benchmark classpath, including `benchmarks/host-control/src` and compiled Datalevin classes. Set `parity` to the absolute path of this directory. Use full 40-character engine commit SHAs and fresh output directories.
