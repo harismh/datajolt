@@ -210,6 +210,7 @@
    "not-in"   [2 2 not-in]
    "like"     [2 3 like]
    "not-like" [2 3 not-like]
+   "tuple" [0 nil vector]
    "ground" [1 1 identity]
    "get-some" [3 nil get-some-attribute :source]
    "get-some-else" [4 nil (fn [probe e default & attrs]
