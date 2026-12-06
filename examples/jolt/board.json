@@ -1226,7 +1226,8 @@
         "JOLT-82",
         "JOLT-87",
         "JOLT-88",
-        "JOLT-89"
+        "JOLT-89",
+        "JOLT-91"
       ],
       "remote-kv-e": "Native remote KV/E at Jolt 336d40d18ac4eee09e81651c29fad28fb0bfd2c2 reached the one-terminal seed-17 deadline (600,000ms). Four preceding KV A–D one-terminal configurations passed JVM. JOLT-70 tracks diagnosis and full original retry.",
       "strict-mixed": "Original 1M-person strict mixed workload (1M requests): Jolt bd49ca67be48f02ead76cfd67bdf131074da5148 measured 5115.24s; original JVM fc56446e29e0384e4ce5e373c29b6c524c263255 measured 300.82s. Full native and JVM original cardinality checks and 48 original public reopen samples agreed. See parity/write/mixed-million-bd49ca67.tar.gz.",
@@ -2402,6 +2403,22 @@
         "result": "Across three runs, index-changes! took 1.552–1.617s of 2.323–2.452s write-materialized time (about 66%), dominating remaining fill. It reduces 100,000 indexed changes and issues AVE key/value LMDB writes. Other components: apply-tx 351–364ms, entity storage 258–288ms, AVE reduction 132–154ms, EDN spool 103–115ms, EDN parsing 106–114ms. Public init 2.583–2.766s; close <=10ms. Pinned JVM warmed public fill remains 91.8–115.1ms; no JVM internal stage profile. WAL is disabled/in-memory."
       },
       "verification": "Astra verified the source hashes from git and reapplied the published patch to pristine 60180348 blobs. Fresh standalone native run returned 100,000 triples in every arm and 26 actual index batches per fill. Independent AVE maintenance took 1.460, 1.690 and 1.457 s, 64.2–67.5% of materialized writes. All six compared traces pass exact counts."
+    },
+    {
+      "id": "JOLT-91",
+      "parent": "JOLT-46",
+      "role": "luna",
+      "owner": "luna_parity",
+      "state": "active",
+      "requires": [
+        "JOLT-52"
+      ],
+      "title": "Verify pure single-put relaxed WAL KV writes, sync and async",
+      "paths": [
+        "examples/jolt/parity/write/**"
+      ],
+      "accept": "Run original pure-kv-sync-wal-relaxed-b1-t1 then pure-kv-async-wal-relaxed-b1-t1 using fresh independent stores, up to one million submitted single-put requests and completions in each original configuration, original watermark/durability and 48 reopened sample gates. Use original Write matrix.py and shared matched markers under /private/tmp/dtlv-write-84-bd49ca67 at Jolt bd49ca67be48f02ead76cfd67bdf131074da5148 and JVM fc56446e29e0384e4ce5e373c29b6c524c263255. Capture raw resources per case. This partition is independent of root JOLT-89 and Sol JOLT-87.",
+      "claim": "f5c7424594ee4d0daab28209e84f809a"
     }
   ]
 }
