@@ -6,6 +6,8 @@ The [full query-by-query Jolt versus upstream JVM comparison](compare/README.md)
 
 The [mixed-width and bounded-candidate comparison](results/2026-12-06/mixed-width/README.md) reports the subsequent 8.107-second retained suite, all 339 result checks per build, and memory limits.
 
+The Linux runs compare the frozen Jolt baseline, mixed-width Jolt and upstream JVM with guest file-cache pages charged to each engine's 2 GiB or 4 GiB budget. [Memory-limited JOB results](limits/README.md)
+
 ## Selective immutable joins
 
 A new process ran all 113 original public `d/q` calls three times on the same 277,878,454-fact snapshot for each build. Every pass matched the independently generated JVM rows: 108 nonempty relations and five empty. The old and new series used the same query order, arm64 host and Jolt v0.8.33. OS pages could be warm from earlier runs. [Per-query timings for both builds](results/2026-12-06/native-perf.csv)

@@ -739,7 +739,7 @@
     {
       "id": "JOLT-30",
       "role": "coordinator",
-      "state": "active",
+      "state": "done",
       "title": "Measure constrained full IMDb on original immutable Jolt, candidate immutable Jolt and original JVM",
       "requires": [
         "JOLT-24"
@@ -747,7 +747,22 @@
       "paths": [
         "examples/jolt/full/limits/*"
       ],
-      "accept": "Coordinator owns Linux 2 GiB/4 GiB matrix, source/binary/input provenance, exact original query results, resource measurements and operating conditions, recording any actual limit or unavailable engine."
+      "accept": "Coordinator owns Linux 2 GiB/4 GiB matrix, source/binary/input provenance, exact original query results, resource measurements and operating conditions, recording any actual limit or unavailable engine.",
+      "evidence": {
+        "paths": [
+          "examples/jolt/full/limits/README.md",
+          "examples/jolt/full/limits/per-query.csv",
+          "examples/jolt/full/limits/all-queries.md",
+          "examples/jolt/full/limits/provenance.json",
+          "examples/jolt/full/limits/measure.py",
+          "examples/jolt/full/limits/compare.py",
+          "examples/jolt/full/limits/runs/validation/linux-spill-fixtures.log",
+          "examples/jolt/full/limits/runs/validation/jvm-provenance.log"
+        ],
+        "check": "Run original 113 JOB queries three times per cell in persistent REPLs on native Linux ARM64. Verify fresh 2 or 4 GiB cgroups with charged file cache, zero swap and per-run kernel counters. Compare captured EDN rows and ordered query forms against upstream. Repeat the candidate with dedicated ext4 scratch and exercise the forced-spill fixture.",
+        "result": "All 2,034 primary answers matched. Mean retained suite seconds at 2 GiB were 15.953 baseline Jolt, 9.657 optimized Jolt and 656.801 upstream JVM. At 4 GiB they were 9.718, 7.569 and 387.489. All six cells finished with zero kernel OOM events and zero swap. All 678 disk-scratch repeat observations matched. Full JOB created no spill files at the default threshold, and the forced-spill fixture passed."
+      },
+      "verification": "The independent live Jolt REPL verified all 2,034 primary rows and 678 disk-scratch repeat rows against the frozen oracle. The original JVM REPL verified 113 ordered query forms. The six raw cgroups show the exact limits, zero swap and zero OOM events. Regenerating the 226 query/limit comparisons produced byte-identical CSV and Markdown tables."
     }
   ]
 }
