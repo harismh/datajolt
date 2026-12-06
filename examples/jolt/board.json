@@ -1230,7 +1230,8 @@
       ],
       "remote-kv-e": "Native remote KV/E at Jolt 336d40d18ac4eee09e81651c29fad28fb0bfd2c2 reached the one-terminal seed-17 deadline (600,000ms). Four preceding KV A–D one-terminal configurations passed JVM. JOLT-70 tracks diagnosis and full original retry.",
       "strict-mixed": "Original 1M-person strict mixed workload (1M requests): Jolt bd49ca67be48f02ead76cfd67bdf131074da5148 measured 5115.24s; original JVM fc56446e29e0384e4ce5e373c29b6c524c263255 measured 300.82s. Full native and JVM original cardinality checks and 48 original public reopen samples agreed. See parity/write/mixed-million-bd49ca67.tar.gz.",
-      "ycsb-final": "YCSB complete: 48/48 embedded cases across seeds 17 and 42, plus all 24/24 separately served published cases at seed 17 against original JVM fc56446e29e0384e4ce5e373c29b6c524c263255. Original full operation counts and deadline, exact final fields where deterministic and original invariants for concurrent writes. See examples/jolt/parity/ycsb/README.md and final JOLT-79/74/73 receipts. Product SHAs by case are in the archives."
+      "ycsb-final": "YCSB complete: 48/48 embedded cases across seeds 17 and 42, plus all 24/24 separately served published cases at seed 17 against original JVM fc56446e29e0384e4ce5e373c29b6c524c263255. Original full operation counts and deadline, exact final fields where deterministic and original invariants for concurrent writes. See examples/jolt/parity/ycsb/README.md and final JOLT-79/74/73 receipts. Product SHAs by case are in the archives.",
+      "pure-batch1000": "ae8a8f4c captures all 19/19 original pure batch-1000 million-record cases at Jolt bd49ca67be48f02ead76cfd67bdf131074da5148 vs original JVM fc56446e29e0384e4ce5e373c29b6c524c263255, all original checks and 48 reopened slots per case. Other batch sizes remain."
     },
     {
       "id": "JOLT-47",
@@ -2051,7 +2052,7 @@
     {
       "id": "JOLT-76",
       "role": "astra",
-      "state": "active",
+      "state": "done",
       "title": "Explain time and memory gaps between native Jolt and original JVM workloads",
       "owner": "astra_jolt",
       "requires": [],
@@ -2066,7 +2067,14 @@
         "JOLT-81",
         "JOLT-83",
         "JOLT-86"
-      ]
+      ],
+      "verification": "Original DSB, ORB, TPC-C, strict Write, remote KV C/E, Search subset and DataScript with distributed source-pinned public-REPL traces. Exact DSB planning vs C++ visits, recursive frontier ABBA, physical TPC-C group/cardinality and scoped-view test, strict WAL/async commit grouping, TCP pool topology, posting cache rejection and independent three-arm DataScript init. Identified which causes the controls establish and which need full-schedule profiling. Original full parity continues on open JOLT-43/44/46.",
+      "evidence": {
+        "paths": [
+          "examples/jolt/parity/performance/README.md"
+        ],
+        "check": "Original DSB, ORB, TPC-C, strict Write, remote KV C/E, Search subset and DataScript with distributed source-pinned public-REPL traces. Exact DSB planning vs C++ visits, recursive frontier ABBA, physical TPC-C group/cardinality and scoped-view test, strict WAL/async commit grouping, TCP pool topology, posting cache rejection and independent three-arm DataScript init. Identified which causes the controls establish and which need full-schedule profiling. Original full parity continues on open JOLT-43/44/46."
+      }
     },
     {
       "id": "JOLT-77",
@@ -2227,7 +2235,7 @@
       "id": "JOLT-83",
       "role": "astra",
       "owner": "astra_jolt",
-      "state": "active",
+      "state": "done",
       "parent": "JOLT-76",
       "title": "Explain original DataScript benchmark differences at paired pinned revisions",
       "requires": [],
@@ -2239,7 +2247,14 @@
         "JOLT-84",
         "JOLT-85",
         "JOLT-90"
-      ]
+      ],
+      "verification": "Paired original source/20 timings plus probes of qpred1/2, q5, wide rules, init and add-1. Every functional result checked. Required children JOLT-84, JOLT-85, JOLT-90 accepted, including extra native fresh-process replay and original JVM parse/plan/store cache controls.",
+      "evidence": {
+        "paths": [
+          "examples/jolt/parity/performance/datascript/README.md"
+        ],
+        "check": "Paired original source/20 timings plus probes of qpred1/2, q5, wide rules, init and add-1. Every functional result checked. Required children JOLT-84, JOLT-85, JOLT-90 accepted, including extra native fresh-process replay and original JVM parse/plan/store cache controls."
+      }
     },
     {
       "id": "JOLT-84",
@@ -2369,14 +2384,24 @@
       "parent": "JOLT-83",
       "role": "luna",
       "owner": "luna_parity",
-      "state": "active",
+      "state": "done",
       "requires": [],
       "title": "Account for DataScript bulk-fill time outside transaction application",
       "paths": [
         "examples/jolt/parity/performance/datascript/fill-*"
       ],
-      "accept": "Take the successful isolated frozen core.jolt instrumentation and place nonoverlapping per-batch clocks around AVE index-changes!, store-entity! doseq, in-memory AVE reduce, text/document maintenance, and whole write-materialized-forms!; include discrepancy with whole public fill and optionally staged-input spool/body if material. Avoid per-fact profiling, retain all 100,000 triples on 60180348, compare measured JDBC/JVM fill evidence already accepted at fc56446e, link raw output and exact patch. Two or more independent runs if feasible. Diagnostic changes only.",
-      "claim": "cae22d0be0994d6985721ac16314289f"
+      "accept": "Take the successful isolated frozen core.jolt instrumentation and place nonoverlapping per-batch clocks around AVE index-changes!, store-entity! doseq, in-memory AVE reduce, text/document maintenance, and whole write-materialized-forms!; include discrepancy with whole public fill and optionally staged-input spool/body if material. Avoid per-fact profiling, retain all 100,000 triples on 60180348, compare measured JVM fill evidence already accepted at fc56446e, link raw output and exact patch. Two or more independent runs if feasible. Diagnostic changes only.",
+      "evidence": {
+        "paths": [
+          "examples/jolt/parity/performance/datascript/fill-profile.jolt",
+          "examples/jolt/parity/performance/datascript/fill-report.md",
+          "examples/jolt/parity/performance/datascript/fill-stage-runs.edn",
+          "examples/jolt/parity/performance/datascript/fill-stage-instrumentation.patch"
+        ],
+        "check": "Three fresh public init-db runs at Jolt 601803481316f33430ee5fb7cf2cafc2705ba26c on the 100,000-Datom input each returned exactly 100,000 triples. Non-overlapping stage totals were collected around existing batch expressions only; no per-Datom timing. Clean frozen source SHA-256: core.jolt c430b14ea7581feb6e2cf1c42a2622b7c564975d661c41d3dc6122476b5608cb; bulk.cljc 3f4c2c80391b2d4cbc650a0657910385a078a2beabf8d374ec60964f38854a02. The repository-relative patch passed patch --dry-run -p1 and was applied to copies of those exact blobs; resulting hashes matched the instrumented runtime source. Jolt v0.8.33 command: DATALEVIN_ROOT=<repo> DATALEVIN_PEOPLE20K_EDN=<seed> DATALEVIN_FILL_OUTPUT=<out> DATALEVIN_DLMDB_LIBRARY=<native-lib> JOLT run <repo>/examples/jolt/parity/performance/datascript/fill-profile.jolt, from a project checkout pinned to 60180348 after applying fill-stage-instrumentation.patch.",
+        "result": "Across three runs, index-changes! took 1.552–1.617s of 2.323–2.452s write-materialized time (about 66%), dominating remaining fill. It reduces 100,000 indexed changes and issues AVE key/value LMDB writes. Other components: apply-tx 351–364ms, entity storage 258–288ms, AVE reduction 132–154ms, EDN spool 103–115ms, EDN parsing 106–114ms. Public init 2.583–2.766s; close <=10ms. Pinned JVM warmed public fill remains 91.8–115.1ms; no JVM internal stage profile. WAL is disabled/in-memory."
+      },
+      "verification": "Astra verified the source hashes from git and reapplied the published patch to pristine 60180348 blobs. Fresh standalone native run returned 100,000 triples in every arm and 26 actual index batches per fill. Independent AVE maintenance took 1.460, 1.690 and 1.457 s, 64.2–67.5% of materialized writes. All six compared traces pass exact counts."
     }
   ]
 }
