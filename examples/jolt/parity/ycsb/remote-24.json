@@ -1,0 +1,257 @@
+{
+  "jvm_commit": "fc56446e29e0384e4ce5e373c29b6c524c263255",
+  "mode": "separate server",
+  "seed": 17,
+  "initial_records_per_phase": 10000,
+  "warmup_operations_per_case": 20000,
+  "measured_operations_per_case": 100000,
+  "phase_timeout_ms": 600000,
+  "accepted_cases": 24,
+  "comparison_counts": {
+    "exact-final-values": 14,
+    "concurrent-invariants": 10
+  },
+  "cases": [
+    {
+      "api": "datalog",
+      "workload": "a",
+      "workers": 1,
+      "jolt_commit": "336d40d18ac4eee09e81651c29fad28fb0bfd2c2",
+      "comparison": "exact-final-values",
+      "jolt_measured_seconds": 323.651701,
+      "jvm_measured_seconds": 13.225595708,
+      "receipt": "remote-datalog-1t-336d40d1-fc56446e.json"
+    },
+    {
+      "api": "datalog",
+      "workload": "a",
+      "workers": 8,
+      "jolt_commit": "109f5945a0cca1ed9e09d940d3bdceaa67969cba",
+      "comparison": "concurrent-invariants",
+      "jolt_measured_seconds": 88.047029,
+      "jvm_measured_seconds": 6.711237167,
+      "receipt": "remote-8-workers-abcdf-109f5945-fc56446e.tar.gz#full-datalog-a/comparison.edn"
+    },
+    {
+      "api": "datalog",
+      "workload": "b",
+      "workers": 1,
+      "jolt_commit": "336d40d18ac4eee09e81651c29fad28fb0bfd2c2",
+      "comparison": "exact-final-values",
+      "jolt_measured_seconds": 331.663819,
+      "jvm_measured_seconds": 5.427416709,
+      "receipt": "remote-datalog-1t-336d40d1-fc56446e.json"
+    },
+    {
+      "api": "datalog",
+      "workload": "b",
+      "workers": 8,
+      "jolt_commit": "109f5945a0cca1ed9e09d940d3bdceaa67969cba",
+      "comparison": "concurrent-invariants",
+      "jolt_measured_seconds": 52.541544,
+      "jvm_measured_seconds": 2.171938834,
+      "receipt": "remote-8-workers-abcdf-109f5945-fc56446e.tar.gz#full-datalog-b/comparison.edn"
+    },
+    {
+      "api": "datalog",
+      "workload": "c",
+      "workers": 1,
+      "jolt_commit": "336d40d18ac4eee09e81651c29fad28fb0bfd2c2",
+      "comparison": "exact-final-values",
+      "jolt_measured_seconds": 288.604621,
+      "jvm_measured_seconds": 3.69784275,
+      "receipt": "remote-datalog-1t-336d40d1-fc56446e.json"
+    },
+    {
+      "api": "datalog",
+      "workload": "c",
+      "workers": 8,
+      "jolt_commit": "109f5945a0cca1ed9e09d940d3bdceaa67969cba",
+      "comparison": "exact-final-values",
+      "jolt_measured_seconds": 46.026462,
+      "jvm_measured_seconds": 1.917178666,
+      "receipt": "remote-8-workers-abcdf-109f5945-fc56446e.tar.gz#full-datalog-c/comparison.edn"
+    },
+    {
+      "api": "datalog",
+      "workload": "d",
+      "workers": 1,
+      "jolt_commit": "336d40d18ac4eee09e81651c29fad28fb0bfd2c2",
+      "comparison": "exact-final-values",
+      "jolt_measured_seconds": 157.677427,
+      "jvm_measured_seconds": 4.229109834,
+      "receipt": "remote-datalog-1t-336d40d1-fc56446e.json"
+    },
+    {
+      "api": "datalog",
+      "workload": "d",
+      "workers": 8,
+      "jolt_commit": "109f5945a0cca1ed9e09d940d3bdceaa67969cba",
+      "comparison": "concurrent-invariants",
+      "jolt_measured_seconds": 61.762539,
+      "jvm_measured_seconds": 1.979143666,
+      "receipt": "remote-8-workers-abcdf-109f5945-fc56446e.tar.gz#full-datalog-d/comparison.edn"
+    },
+    {
+      "api": "datalog",
+      "workload": "e",
+      "workers": 1,
+      "jolt_commit": "9f2275ab091a8187015f1e87a241cd1e573401cb",
+      "comparison": "exact-final-values",
+      "jolt_measured_seconds": 467.826051,
+      "jvm_measured_seconds": 67.433564584,
+      "receipt": "remote-datalog-e-1t-9f2275ab-fc56446e.tar.gz#comparison.edn"
+    },
+    {
+      "api": "datalog",
+      "workload": "e",
+      "workers": 8,
+      "jolt_commit": "109f5945a0cca1ed9e09d940d3bdceaa67969cba",
+      "comparison": "concurrent-invariants",
+      "jolt_measured_seconds": 247.839051,
+      "jvm_measured_seconds": 11.296903041,
+      "receipt": "remote-datalog-e-8t-109f5945-fc56446e.tar.gz#comparison.edn"
+    },
+    {
+      "api": "datalog",
+      "workload": "f",
+      "workers": 1,
+      "jolt_commit": "336d40d18ac4eee09e81651c29fad28fb0bfd2c2",
+      "comparison": "exact-final-values",
+      "jolt_measured_seconds": 280.567335,
+      "jvm_measured_seconds": 12.398833042,
+      "receipt": "remote-datalog-1t-336d40d1-fc56446e.json"
+    },
+    {
+      "api": "datalog",
+      "workload": "f",
+      "workers": 8,
+      "jolt_commit": "109f5945a0cca1ed9e09d940d3bdceaa67969cba",
+      "comparison": "concurrent-invariants",
+      "jolt_measured_seconds": 118.84544,
+      "jvm_measured_seconds": 15.379279834,
+      "receipt": "remote-8-workers-abcdf-109f5945-fc56446e.tar.gz#full-datalog-f/comparison.edn"
+    },
+    {
+      "api": "kv",
+      "workload": "a",
+      "workers": 1,
+      "jolt_commit": "336d40d18ac4eee09e81651c29fad28fb0bfd2c2",
+      "comparison": "exact-final-values",
+      "jolt_measured_seconds": 363.579656,
+      "jvm_measured_seconds": 13.731551,
+      "receipt": "remote-kv-1t-336d40d1-fc56446e.json"
+    },
+    {
+      "api": "kv",
+      "workload": "a",
+      "workers": 8,
+      "jolt_commit": "109f5945a0cca1ed9e09d940d3bdceaa67969cba",
+      "comparison": "concurrent-invariants",
+      "jolt_measured_seconds": 187.273098,
+      "jvm_measured_seconds": 7.649255042,
+      "receipt": "remote-8-workers-abcdf-109f5945-fc56446e.tar.gz#full-kv-a/comparison.edn"
+    },
+    {
+      "api": "kv",
+      "workload": "b",
+      "workers": 1,
+      "jolt_commit": "336d40d18ac4eee09e81651c29fad28fb0bfd2c2",
+      "comparison": "exact-final-values",
+      "jolt_measured_seconds": 253.832949,
+      "jvm_measured_seconds": 6.543808667,
+      "receipt": "remote-kv-1t-336d40d1-fc56446e.json"
+    },
+    {
+      "api": "kv",
+      "workload": "b",
+      "workers": 8,
+      "jolt_commit": "109f5945a0cca1ed9e09d940d3bdceaa67969cba",
+      "comparison": "concurrent-invariants",
+      "jolt_measured_seconds": 83.165969,
+      "jvm_measured_seconds": 1.969823708,
+      "receipt": "remote-8-workers-abcdf-109f5945-fc56446e.tar.gz#full-kv-b/comparison.edn"
+    },
+    {
+      "api": "kv",
+      "workload": "c",
+      "workers": 1,
+      "jolt_commit": "336d40d18ac4eee09e81651c29fad28fb0bfd2c2",
+      "comparison": "exact-final-values",
+      "jolt_measured_seconds": 221.101694,
+      "jvm_measured_seconds": 4.297057666,
+      "receipt": "remote-kv-1t-336d40d1-fc56446e.json"
+    },
+    {
+      "api": "kv",
+      "workload": "c",
+      "workers": 8,
+      "jolt_commit": "109f5945a0cca1ed9e09d940d3bdceaa67969cba",
+      "comparison": "exact-final-values",
+      "jolt_measured_seconds": 88.157995,
+      "jvm_measured_seconds": 1.551819084,
+      "receipt": "remote-8-workers-abcdf-109f5945-fc56446e.tar.gz#full-kv-c/comparison.edn"
+    },
+    {
+      "api": "kv",
+      "workload": "d",
+      "workers": 1,
+      "jolt_commit": "336d40d18ac4eee09e81651c29fad28fb0bfd2c2",
+      "comparison": "exact-final-values",
+      "jolt_measured_seconds": 235.494302,
+      "jvm_measured_seconds": 7.663491167,
+      "receipt": "remote-kv-1t-336d40d1-fc56446e.json"
+    },
+    {
+      "api": "kv",
+      "workload": "d",
+      "workers": 8,
+      "jolt_commit": "109f5945a0cca1ed9e09d940d3bdceaa67969cba",
+      "comparison": "concurrent-invariants",
+      "jolt_measured_seconds": 77.962802,
+      "jvm_measured_seconds": 2.265017167,
+      "receipt": "remote-8-workers-abcdf-109f5945-fc56446e.tar.gz#full-kv-d/comparison.edn"
+    },
+    {
+      "api": "kv",
+      "workload": "e",
+      "workers": 1,
+      "jolt_commit": "693aff025fb1a601b4f5874ac6e2780041b7a0db",
+      "comparison": "exact-final-values",
+      "jolt_measured_seconds": 414.382494,
+      "jvm_measured_seconds": 30.313021,
+      "receipt": "range-jlp2-full.edn"
+    },
+    {
+      "api": "kv",
+      "workload": "e",
+      "workers": 8,
+      "jolt_commit": "109f5945a0cca1ed9e09d940d3bdceaa67969cba",
+      "comparison": "concurrent-invariants",
+      "jolt_measured_seconds": 120.68368,
+      "jvm_measured_seconds": 5.373422958,
+      "receipt": "range-e8-comparison.edn"
+    },
+    {
+      "api": "kv",
+      "workload": "f",
+      "workers": 1,
+      "jolt_commit": "336d40d18ac4eee09e81651c29fad28fb0bfd2c2",
+      "comparison": "exact-final-values",
+      "jolt_measured_seconds": 297.083397,
+      "jvm_measured_seconds": 21.171491916,
+      "receipt": "remote-kv-1t-336d40d1-fc56446e.json"
+    },
+    {
+      "api": "kv",
+      "workload": "f",
+      "workers": 8,
+      "jolt_commit": "109f5945a0cca1ed9e09d940d3bdceaa67969cba",
+      "comparison": "concurrent-invariants",
+      "jolt_measured_seconds": 139.283808,
+      "jvm_measured_seconds": 6.483458417,
+      "receipt": "remote-8-workers-abcdf-109f5945-fc56446e.tar.gz#full-kv-f/comparison.edn"
+    }
+  ],
+  "note": "Each row names the Jolt source that ran that case. JVM timings come from the paired original receipt and include runs made at different times on a shared host. A fragment after an archive filename is its member path."
+}

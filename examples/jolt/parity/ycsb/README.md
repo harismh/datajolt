@@ -1,5 +1,7 @@
 # YCSB parity
 
+All 24 published remote configurations at seed 17 and all 24 embedded configurations at seeds 17 and 42 have passed against JVM `fc56446e29e0384e4ce5e373c29b6c524c263255`. Each matrix has 14 deterministic cases that match the exact final fields in both phases, plus ten concurrent-write cases that passed the original checks for legal operation interleavings. The remote matrix lists the Jolt commit used for each case. [24 remote cases, times and source SHAs](remote-24.json) · [Final single-worker Datalog E replay](range-Datalog-E.md)
+
 The Jolt and JVM drivers use the original workload generator and Datalevin KV and Datalog handlers. Each case loads its own database for warmup and a separate database for measurement. After each phase, both drivers read every application key through the public store and hash all ten fields. The original driver also checks the final record count, the shape of every field, and the complete ordered pages in workload E.
 
 The published configuration uses seed 17, 10,000 initial records, 20,000 warmup operations, 100,000 measured operations, one and eight workers, batch size one, and strict durability. The second capture uses seed 42. Each seed and connection mode has 24 cases from six workloads, two worker counts and two APIs. [Upstream YCSB benchmark](../../../../benchmarks/ycsb-bench/README.md)
