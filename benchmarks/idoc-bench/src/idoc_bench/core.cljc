@@ -4,27 +4,31 @@
    [clojure.java.io :as io]
    [clojure.pprint :as pprint]
    [clojure.string :as str]
-   [datalevin.constants :as c]
    [datalevin.core :as d]
-   [datalevin.idoc :as idoc]
-   [datalevin.util :as u]
-   [jsonista.core :as json]
-   [next.jdbc :as jdbc]
-   [next.jdbc.result-set :as rs]
-   [next.jdbc.sql :as sql])
+   #?@(:jolt [[datalevin.jolt.benchmark-info :as c]
+              [datalevin.jolt.files :as u]
+              [datalevin.jolt.digest :as digest]
+              [datalevin.jolt.idoc :as idoc]]
+       :clj [[datalevin.constants :as c]
+             [datalevin.idoc :as idoc]
+             [datalevin.util :as u]
+             [jsonista.core :as json]
+             [next.jdbc :as jdbc]
+             [next.jdbc.result-set :as rs]
+             [next.jdbc.sql :as sql]]))
   (:import
-   [com.mongodb WriteConcern]
-   [com.mongodb.client MongoClients]
-   [com.mongodb.client.model Filters Projections]
-   [datalevin.cpp Util]
+   #?@(:jolt [] :clj [[com.mongodb WriteConcern]
+                       [com.mongodb.client MongoClients]
+                       [com.mongodb.client.model Filters Projections]
+                       [datalevin.cpp Util]
+                       [org.bson Document]
+                       [org.postgresql.util PGobject]])
    [java.lang.management ManagementFactory]
    [java.nio.charset StandardCharsets]
    [java.security MessageDigest]
    [java.time Instant]
    [java.util ArrayList Random UUID]
-   [java.util.concurrent Callable ExecutionException Executors TimeUnit]
-   [org.bson Document]
-   [org.postgresql.util PGobject]))
+   [java.util.concurrent Callable ExecutionException Executors TimeUnit]))
 
 (def schema
   {:mem/doc {:db/valueType :db.type/idoc
@@ -118,6 +122,8 @@
    :mongo-db    "idoc_bench"
    :mongo-coll  "docs"})
 
+#?(:jolt nil
+   :clj (do
 (def ^:private json-mapper
   (json/object-mapper {:encode-key-fn name
                        :decode-key-fn keyword}))
@@ -128,7 +134,7 @@
 
 (defn- decode-json
   [^String s]
-  (json/read-value s json-mapper))
+  (json/read-value s json-mapper))))
 
 (defn- rand-choice
   [^Random r coll]
@@ -279,8 +285,8 @@
 
 (defn- schedule-digest
   [schedule]
-  (let [digest (.digest (MessageDigest/getInstance "SHA-256")
-                        (.getBytes (pr-str schedule) StandardCharsets/UTF_8))]
+  (let [bytes (.getBytes (pr-str schedule) "UTF-8")
+        digest #?(:jolt (digest/sha256 bytes) :clj (.digest (MessageDigest/getInstance "SHA-256") bytes))]
     (apply str (map #(format "%02x" (bit-and (int %) 0xff)) digest))))
 
 (defn- percentile
@@ -414,6 +420,8 @@
                                            docs))]
     (d/transact! conn batch)))
 
+#?(:jolt nil
+   :clj (do
 (defn- pg-jsonb
   [^String s]
   (doto (PGobject.)
@@ -730,7 +738,7 @@
      {:document-storage :bson
       :write-concern (if (= :strict durability-profile)
                        {:w 1 :journal true}
-                       {:w 1 :journal false})}}))
+                       {:w 1 :journal false})}}))))
 
 (defn- datalevin-handlers
   [opts docs]
@@ -774,7 +782,7 @@
      :label        label
      :storage      {:engine :datalevin-datalog
                     :datalevin-version c/version
-                    :native-version (Util/version)
+                    :native-version #?(:jolt (c/native-version) :clj (Util/version))
                     :configuration
                     {:document-storage :db.type/idoc
                      :wal? (nil? dtlv-uri)
@@ -816,6 +824,8 @@
                        (when-not (u/windows?)
                          (u/delete-files dir))))}))
 
+#?(:jolt nil
+   :clj (do
 (defn- postgres-handlers
   [opts docs]
   (let [{:keys [batch-size keep-db? pg-url pg-user
@@ -1027,7 +1037,7 @@
                        (.close client)
                        (do
                          (.drop coll)
-                         (.close client))))}))
+                         (.close client))))}))))
 
 (defn- canonical-doc
   [value]
@@ -1160,9 +1170,9 @@
   [system opts docs]
   (case system
     :datalevin (datalevin-handlers opts docs)
-    :postgres  (postgres-handlers opts docs)
-    :sqlite    (sqlite-handlers opts docs)
-    :mongo     (mongo-handlers opts docs)
+    #?@(:jolt [] :clj [:postgres (postgres-handlers opts docs)
+                        :sqlite (sqlite-handlers opts docs)
+                        :mongo (mongo-handlers opts docs)])
     (throw (ex-info "Unsupported system" {:system system}))))
 
 (defn- execute-operation!
@@ -1466,11 +1476,11 @@
    :jvm-instance-id jvm-instance-id
    :clojure    (clojure-version)
    :datalevin  c/version
-   :datalevin-native (Util/version)
+   :datalevin-native #?(:jolt (c/native-version) :clj (Util/version))
    :java       (System/getProperty "java.version")
    :vm         (System/getProperty "java.vm.name")
-   :jvm-arguments (vec (.getInputArguments
-                         (ManagementFactory/getRuntimeMXBean)))
+   :jvm-arguments #?(:jolt [] :clj (vec (.getInputArguments
+                                          (ManagementFactory/getRuntimeMXBean))))
    :os         (System/getProperty "os.name")
    :os-version (System/getProperty "os.version")
    :arch       (System/getProperty "os.arch")

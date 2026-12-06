@@ -692,25 +692,31 @@
     (throw (ex-info "idoc-match requires an Idoc attribute" {:attribute attr})))
   (when-not (or (nil? options) (= {} options))
     (throw (ex-info "Unsupported idoc-match options" {:options options})))
-  (let [{:keys [matches?] :as plan} (idoc/compile-match form)
+  (let [trace idoc/*trace*
+        start (when trace (System/nanoTime))
+        {:keys [matches?] :as plan} (idoc/compile-match form)
         indexed (when txn (idoc-index/candidates txn attr plan))
-        get-doc #(first (get (lookup-entity txn %) attr))]
-    (if indexed
-      (let [known (:matched indexed)
-            proven (mapv (fn [eid] [eid attr (when document-value? (get-doc eid))]) known)]
-        (reduce (fn [out eid]
-                  (if (contains? known eid)
-                    out
-                    (let [doc (get-doc eid)]
-                      (if (and doc (matches? doc))
-                        (conj out [eid attr (when document-value? doc)])
-                        out))))
-                proven (:recheck indexed)))
-      (into []
-            (keep (fn [[eid a doc]]
-                    (when (matches? doc)
-                      [eid a (when document-value? doc)])))
-            (query/facts (snapshot-data database) nil attr nil)))))
+        get-doc #(first (get (lookup-entity txn %) attr))
+        known (:matched indexed)
+        verify-ids (when indexed (remove known (:recheck indexed)))
+        facts (when-not indexed (query/facts (snapshot-data database) nil attr nil))
+        rows (if indexed
+               (reduce (fn [out eid]
+                         (let [doc (get-doc eid)]
+                           (if (and doc (matches? doc))
+                             (conj out [eid attr (when document-value? doc)]) out)))
+                       (mapv (fn [eid] [eid attr (when document-value? (get-doc eid))]) known)
+                       verify-ids)
+               (into [] (keep (fn [[eid a doc]]
+                                (when (matches? doc) [eid a (when document-value? doc)]))) facts))]
+    (when trace
+      (let [verify-count (if indexed (count verify-ids) (count facts))]
+        (trace {:event :idoc-match-domain :domain (get-in database [:schema attr :db/domain])
+                :candidate-count (+ (count known) verify-count)
+                :verify-count verify-count :exact? (zero? verify-count)
+                :doc-fetch-count (+ verify-count (if document-value? (count known) 0))
+                :match-count (count rows) :elapsed-ns (- (System/nanoTime) start)})))
+    rows))
 
 (def ^:private vector-cache (atom nil))
 

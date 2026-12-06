@@ -2,6 +2,8 @@
   "EDN document values, patches and matching for the embedded store."
   (:require [clojure.edn :as edn]))
 
+(def ^:dynamic *trace* nil)
+
 (defn- invalid [message form]
   (throw (ex-info message {:form form})))
 

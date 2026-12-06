@@ -1,0 +1,7 @@
+(ns datalevin.jolt.benchmark-info
+  (:require [datalevin.jolt.lmdb] [jolt.ffi :as ffi]))
+
+(def version (or (System/getenv "DATALEVIN_JOLT_REVISION") "Datalevin/Jolt"))
+(def default-env-flags #{:nordahead :notls})
+(ffi/defcfn mdb-version "mdb_version" [:pointer :pointer :pointer] :string)
+(defn native-version [] (mdb-version ffi/null ffi/null ffi/null))

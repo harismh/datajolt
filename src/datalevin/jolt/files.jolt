@@ -10,3 +10,6 @@
       (when (and (.isDirectory file) (not (Files/isSymbolicLink (.toPath file))))
         (doseq [child (.listFiles file)] (delete-files child)))
       (io/delete-file file))))
+
+(defn tmp-dir [name] (str (io/file (System/getProperty "java.io.tmpdir") name)))
+(defn windows? [] (.startsWith (System/getProperty "os.name") "Windows"))

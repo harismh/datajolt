@@ -19,13 +19,19 @@
 
 (defn document [db id] (:mem/doc (d/entity db id)))
 
-(defn replay! [root path workload]
-  (let [meta (edn/read-string (slurp (io/file root (str workload "-metadata.edn"))))
+(defn replay! [root path workload profile]
+  (let [enabled? (not= profile :off)
+        options (if enabled? {:wal? true :wal-durability-profile profile
+                              :kv-opts {:flags #{:nordahead :notls}}} {:wal? false})
+        meta (edn/read-string (slurp (io/file root (str workload "-metadata.edn"))))
         operations (atom {})
         shapes (atom {})]
-    (with-open [conn (d/create-conn path schema {:wal? false})
+    (with-open [conn (d/create-conn path schema options)
                 input (io/reader (io/file root "docs.ednl"))
                 trace (io/reader (io/file root (str workload ".ednl")))]
+      (when enabled?
+        (let [w (d/txlog-watermarks (d/datalog-kv conn))]
+          (assert (= [true true profile] [(:wal? w) (:write-path-enabled? w) (:durability-profile w)]))))
       (doseq [batch (partition-all 1000 (map-indexed
                                         (fn [i row] {:db/id (inc i) :mem/doc (edn/read-string row)})
                                         (line-seq input)))]
@@ -57,6 +63,10 @@
     (let [reopen-checks (edn/read-string (slurp (io/file root (str workload "-reopen.edn"))))]
       (with-open [conn (d/get-conn path)
                   final (io/reader (io/file root (str workload "-final.ednl")))]
+        (when enabled?
+          (let [w (d/txlog-watermarks (d/datalog-kv conn))]
+            (assert (= profile (:durability-profile w)))
+            (assert (pos? (:last-durable-lsn w)))))
         (d/with-db conn
           (fn [db]
             (doseq [[position row] (map-indexed vector (line-seq final))]
@@ -64,13 +74,13 @@
                       [workload :final-document (inc position)]))
             (doseq [{:keys [spec query expected]} reopen-checks]
               (check! expected (result-ids db query) [workload :reopened spec])))))
-      (let [result (assoc meta :jolt-storage :dlmdb-sync-without-wal
+      (let [result (assoc meta :jolt-storage (if enabled? profile :dlmdb-sync-without-wal)
                           :reopened-document-checks (:records meta)
                           :reopened-query-checks (count reopen-checks) :status :matched)]
         (spit (io/file root (str workload "-jolt.edn")) (pr-str result))
         (prn result)
         result))))
 
-(let [[root path workload] *command-line-args*]
-  (replay! root path workload)
+(let [[root path workload profile] *command-line-args*]
+  (replay! root path workload (keyword (or profile "off")))
   (println "IDOC-TRACE-OK" workload))

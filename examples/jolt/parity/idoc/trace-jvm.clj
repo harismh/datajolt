@@ -76,5 +76,7 @@
   (with-open [out (io/writer (io/file root "docs.ednl"))]
     (doseq [doc docs] (write-row! out doc)))
   (doseq [workload (clojure.string/split workloads #",")]
-    (capture! root docs (assoc opts :workload (keyword workload)) (= "strict-jvm" mode))))
+    (capture! root docs (assoc opts :workload (keyword workload)
+                               :durability-profile (if (= "relaxed-jvm" mode) :relaxed :strict))
+              (#{"strict-jvm" "relaxed-jvm"} mode))))
 (shutdown-agents)

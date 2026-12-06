@@ -37,6 +37,9 @@ def main():
     parser.add_argument("--records", default=10000, type=int)
     parser.add_argument("--warmup", default=1000, type=int)
     parser.add_argument("--ops", default=10000, type=int)
+    parser.add_argument("--durability", choices=("off", "strict", "relaxed"), default="strict")
+    parser.add_argument("--jolt-revision", default=os.environ.get("JOLT_REPLAY_REVISION"),
+                        help="source commit for a git archive without repository metadata")
     args = parser.parse_args()
     root = args.jvm_root.resolve()
     if revision(root) != PINNED:
@@ -53,19 +56,19 @@ def main():
            for pkg in ("java.lang", "java.nio", "java.util", "sun.nio.ch")],
          "-cp", os.pathsep.join(classpath), "clojure.main", HERE / "trace-jvm.clj",
          output, str(args.records), str(args.warmup), str(args.ops),
-         ",".join(WORKLOADS), "strict-jvm"],
+         ",".join(WORKLOADS), ("relaxed-jvm" if args.durability == "relaxed" else "strict-jvm")],
         cwd=root, check=True,
     )
     for workload in WORKLOADS:
         subprocess.run(
             [args.jolt, "parity/idoc/trace-jolt.clj", output,
-             output / f"jolt-db-{workload}", workload],
+             output / f"jolt-db-{workload}", workload, args.durability],
             cwd=JOLT_PROJECT, check=True,
         )
         if not (output / f"{workload}-jolt.edn").is_file():
             raise SystemExit(f"missing successful Jolt capture for {workload}")
     files = sorted(output.glob("*.edn")) + sorted(output.glob("*.ednl"))
-    summary = {"pinned_jvm_revision": PINNED, "jolt_worktree_head": revision(JOLT_PROJECT),
+    summary = {"pinned_jvm_revision": PINNED, "jolt_durability": args.durability, "jolt_worktree_head": args.jolt_revision or revision(JOLT_PROJECT),
                "capture_sha256": {path.name: digest(path) for path in files}}
     (output / "manifest.json").write_text(json.dumps(summary, indent=2) + "\n")
 
