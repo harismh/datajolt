@@ -77,8 +77,11 @@
 
 (defn- snapshot! [session view]
   (let [views @(:views session)
-        id (or (some (fn [[id entry]] (when (identical? entry view) id)) views)
+        recent @(:last-snapshot session)
+        id (or (when (identical? (get views recent) view) recent)
+               (some (fn [[id entry]] (when (identical? entry view) id)) views)
                (remember! session :views view))]
+    (vreset! (:last-snapshot session) id)
     {:token id :details (select-keys
                           {:schema (:schema view) :opts (:opts view)
                            :revision (:revision view) :high-id (:high-id view)}
@@ -95,6 +98,7 @@
                    (d/get-conn (.getPath path) schema options)
                    (d/open-kv (.getPath path) options))]
       (try
+        (when (= kind :datalog) (d/enable-bounded-remote-writes! handle))
         (when-not (.exists marker) (spit marker (name kind)))
         handle
         (catch Exception e (close handle) (throw e))))))
@@ -320,7 +324,7 @@
                     (apply store! {:root root :pool pool :account account} args)
                     (fail :remote/operation "Expected a named store open"))
           session (assoc session :streams streams :socket socket :sequence (atom 0)
-                         :views (atom {}) :readers (atom {}) :queries (atom {}))
+                         :views (atom {}) :last-snapshot (volatile! nil) :readers (atom {}) :queries (atom {}))
           closed? (atom false)
           release! (fn []
                      (when (compare-and-set! closed? false true) (release-store! session))

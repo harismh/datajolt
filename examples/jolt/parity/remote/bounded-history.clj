@@ -1,0 +1,59 @@
+(require '[datalevin.core :as d])
+
+(def schema
+  {:item/id {:db/valueType :db.type/long :db/unique :db.unique/value}
+   :item/key {:db/valueType :db.type/tuple :db/tupleAttrs [:item/id :item/code]
+              :db/unique :db.unique/value}
+   :item/code {:db/valueType :db.type/long}
+   :item/target {:db/valueType :db.type/ref :db/unique :db.unique/value}})
+
+(def codes '[:find ?e ?v :where [?e :item/code ?v]])
+
+(let [[path] *command-line-args*]
+  ;; Produce an ordinary pre-existing database, with untouched records in the legacy format.
+  (with-open [legacy (d/create-conn path schema)]
+    (d/transact! legacy [{:db/id 1 :item/id 1 :item/code 10}
+                         {:db/id 2 :item/id 2 :item/code 20}]))
+  (with-open [owner (d/get-conn path)]
+    (d/enable-bounded-remote-writes! owner)
+    (let [old @owner
+          enumeration (atom 0)]
+      (with-redefs-fn
+        {(ns-resolve 'datalevin.core 'read-entities)
+         (fn [& _] (swap! enumeration inc)
+           (throw (ex-info "Whole-entity enumeration is forbidden" {})))}
+        (fn []
+          (with-open [peer (d/get-conn path)]
+            (let [old-peer @peer
+                  pinned-result
+                  (d/with-db peer
+                    (fn [pinned]
+                      (d/with-transaction [tx owner]
+                        (let [begin @tx
+                              staged (:db-after (d/transact! tx [[:db/add 2 :item/code 21]]))]
+                          (assert (= 20 (:item/code (d/entity begin 2))))
+                          (assert (= 21 (:item/code (d/entity staged 2))))
+                          (assert (= 2 (d/entid staged [:item/key [2 21]])))
+                          (d/transact! tx [[:db/add 2 :item/code 22]
+                                           {:db/id -1 :item/id 3 :item/code 30}
+                                           {:db/id -2 :item/id 4 :item/target -1}])
+                          (assert (= #{[1 10] [2 21]} (d/q codes staged)))
+                          (assert (= #{[1 10] [2 22] [3 30]} (d/q codes @tx)))))
+                      (d/q codes pinned)))]
+              (assert (= #{[1 10] [2 20]} pinned-result (d/q codes old) (d/q codes old-peer)))
+              (assert (= 2 (d/entid old [:item/key [2 20]])))
+              (assert (nil? (d/entid @peer [:item/key [2 20]])))
+              (d/with-transaction [tx owner]
+                (d/transact! tx [[:db/add 1 :item/code 11] [:db.fn/retractEntity 2]])
+                (assert (nil? (d/entity @tx 2)))
+                (d/abort-transact tx))
+              (assert (= #{[1 10] [2 22] [3 30]} (d/q codes @peer)))
+              (d/transact! owner [[:db/add 1 :item/code 12]])
+              (assert (= 10 (:item/code (d/entity old-peer 1))))
+              (assert (= 12 (:item/code (d/entity @peer 1))))))
+          (d/close owner)
+          (assert (= #{[1 10] [2 20]} (d/q codes old)))
+          (with-open [reopened (d/get-conn path)]
+            (assert (= #{[1 12] [2 22] [3 30]} (d/q codes @reopened))))
+          (assert (zero? @enumeration)))))))
+(println "BOUNDED-TRANSACTIONAL-HISTORY-VERIFIED")

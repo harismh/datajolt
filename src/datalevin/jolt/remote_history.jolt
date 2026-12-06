@@ -1,0 +1,158 @@
+(ns datalevin.jolt.remote-history
+  "Revisioned records for ordinary remote stores and bounded transaction admission."
+  (:require [clojure.edn :as edn]
+            [datalevin.jolt.ave :as ave]
+            [datalevin.jolt.lmdb :as lmdb]
+            [datalevin.jolt.sparse :as sparse]
+            [datalevin.jolt.transaction :as tx]))
+
+(defn enabled? [schema]
+  (not-any? (fn [[_ spec]]
+              (or (:db/fulltext spec)
+                  (#{:db.type/idoc :db.type/vec} (:db/valueType spec))))
+            schema))
+
+(defn- prefix [eid]
+  (str "remote-history/" (ave/entity-key eid) "/"))
+
+(defn- record-at [native eid revision record]
+  (if (or (map? record) (<= (first record) revision))
+    (sparse/attrs record)
+    (let [start (prefix eid)
+          end (ave/upper-bound (str start (ave/entity-key revision)))]
+      (lmdb/reduce-bytes native false (.getBytes ^String end "UTF-8") false
+                         (.getBytes ^String start "UTF-8") true
+                         (fn [_ _ raw] (reduced (edn/read-string (String. raw "UTF-8")))) nil))))
+
+(defn entity [native eid revision]
+  (when-let [raw (lmdb/lookup native (str "e/" eid))]
+    (not-empty (record-at native eid revision (edn/read-string raw)))))
+
+(defn put-entity! [native eid previous-revision revision attrs]
+  (let [key (str "e/" eid)]
+    (when-let [raw (lmdb/lookup native key)]
+      (let [row (edn/read-string raw)
+            [prior prior-attrs] (if (map? row) [previous-revision row] row)]
+        (when (< prior revision)
+          (lmdb/store! native (str (prefix eid) (ave/entity-key prior))
+                       (sparse/encode prior-attrs)))))
+    (lmdb/store! native key (sparse/encode [revision (or attrs {})]))))
+
+(defn visit-eav [native revision attr value]
+  (letfn [(visit [step init]
+            (lmdb/reduce-entries native "e/" "e/~"
+              (fn [acc key raw]
+                (let [eid (parse-long (subs key 2))
+                      attrs (record-at native eid revision (edn/read-string raw))
+                      rows (if attr [[attr (get attrs attr)]] attrs)]
+                  (reduce (fn [acc [a v]]
+                            (let [acc (step acc [eid a v])]
+                              (if (reduced? acc) (reduced acc) acc)))
+                          acc
+                          (for [[a values] rows, v values :when (or (nil? value) (= value v))]
+                            [a v]))))
+              init))]
+    (reify
+      clojure.lang.Seqable
+      (seq [_] (seq (visit conj [])))
+      clojure.lang.IReduceInit
+      (reduce [_ step init] (visit step init)))))
+
+(defn- lookup-ref? [x]
+  (and (vector? x) (= 2 (count x)) (keyword? (first x))))
+
+(defn- entity-id? [x]
+  (and (integer? x) (<= 0 x Long/MAX_VALUE)))
+
+(defn- target [form]
+  (if (map? form) (:db/id form) (second form)))
+
+(defn- fields [form]
+  (if (map? form)
+    (dissoc form :db/id)
+    (when (= 4 (count form)) [[(nth form 2) (nth form 3)]])))
+
+(defn- pairs [schema form]
+  (let [eid (target form)]
+    (concat
+      (when (lookup-ref? eid) [eid])
+      (mapcat
+        (fn [[attr value]]
+          (let [spec (schema attr)]
+            (concat
+              (when (and (:db/unique spec) (some? value)
+                         (or (not= :db.type/ref (:db/valueType spec))
+                             (entity-id? value)))
+                [[attr value]])
+              (when (= :db.type/ref (:db/valueType spec))
+                (cond
+                  (lookup-ref? value) [value]
+                  (and (map? form) (= :db.cardinality/many (:db/cardinality spec))
+                       (coll? value))
+                  (filter lookup-ref? value))))))
+        (fields form)))))
+
+(defn- fallback []
+  (throw (ex-info "The mutation needs an unbounded index fallback" {::fallback true})))
+
+(defn plan [native h forms rows]
+  (when (and (enabled? (:schema h))
+             (every? #(or (map? %) (and (vector? %)
+                                        (#{:db/add :db/retract :db/retractEntity :db.fn/retractEntity}
+                                         (first %))))
+                     forms))
+    (try
+      (let [schema (:schema h)
+            index (volatile! {})
+            owner (fn [[attr value :as pair]]
+                    (if (contains? @index pair)
+                      (get @index pair)
+                      (let [value (if (and (= :db.type/double (get-in schema [attr :db/valueType]))
+                                           (number? value))
+                                    (let [n (double value)] (if (zero? n) 0.0 n))
+                                    value)
+                            triples (if (nil? value) [] (rows attr value))]
+                        (when (nil? triples) (fallback))
+                        (let [id (ffirst triples)]
+                          (vswap! index assoc pair id)
+                          id))))
+            pairs (into #{} (mapcat #(pairs schema %)) forms)
+            _ (run! owner pairs)
+            ids (into (set (keep (fn [form]
+                                  (let [eid (target form)] (when (entity-id? eid) eid)))
+                                forms))
+                      (keep val)
+                      @index)
+            deletions (keep (fn [form]
+                              (when (and (vector? form)
+                                         (#{:db/retractEntity :db.fn/retractEntity} (first form)))
+                                (let [id (target form)
+                                      existing (if (lookup-ref? id) (owner id) id)]
+                                  (when-not (entity-id? existing) (fallback))
+                                  existing)))
+                            forms)
+            refs (keep (fn [[attr spec]] (when (= :db.type/ref (:db/valueType spec)) attr)) schema)
+            ids (reduce (fn [ids eid]
+                          (if (entity-id? eid)
+                            (reduce (fn [ids attr]
+                                      (let [triples (rows attr eid)]
+                                        (when (nil? triples) (fallback))
+                                        (into ids (map first) triples)))
+                                    ids refs)
+                            ids))
+                        ids deletions)
+            initial (into {} (keep (fn [eid]
+                                      (when-let [attrs (entity native eid (:revision h))] [eid attrs])))
+                          ids)
+            identities (into (tx/identity-index schema initial) (filter (comp some? val)) @index)
+            result (tx/apply-tx schema initial (:high-id h) forms identities)]
+        (doseq [{:keys [e a v added]} (:tx-data result)
+                :when (and added (get-in schema [a :db/unique]))
+                :let [existing (owner [a v])]
+                :when (and existing (not= e existing)
+                           (or (not (contains? initial existing))
+                               (contains? (get-in result [:entities existing a]) v)))]
+          (throw (ex-info "Conflicting unique value" {:attribute a :value v :owner existing})))
+        result)
+      (catch Exception e
+        (when-not (::fallback (ex-data e)) (throw e))))))

@@ -23,6 +23,7 @@
             [datalevin.jolt.stats-count :as stats-count]
             [datalevin.jolt.ranked-sources :as ranked]
             [datalevin.jolt.remote-client :as remote]
+            [datalevin.jolt.remote-history :as history]
             [datalevin.jolt.text-index :as text-index]
             [datalevin.jolt.transaction :as tx]
             [datalevin.jolt.wal :as wal]))
@@ -88,7 +89,7 @@
 (def ^:private header-key "datalevin/jolt/header")
 (def ^:private connections (atom {}))
 
-(declare db close entid snapshot-data with-snapshot-txn lookup-entity sparse-update! sparse-forms?)
+(declare db close entid snapshot-data with-snapshot-txn lookup-entity sparse-update! sparse-forms? ava-scan logical-header)
 (deftype Connection [path env cached scopes members closed writes]
   clojure.lang.IDeref
   (deref [this] (db this))
@@ -160,9 +161,10 @@
    :identity-index (tx/identity-index schema entities)})
 
 (defn- database-options [header]
-  (cond-> (vary-meta (:opts header {}) dissoc ::column-base ::sparse-base)
+  (cond-> (vary-meta (:opts header {}) dissoc ::column-base ::sparse-base ::remote-history)
     (:transactional-base header) (vary-meta assoc ::column-base (:transactional-base header))
-    (:sparse-base header) (vary-meta assoc ::sparse-base (:sparse-base header))))
+    (:sparse-base header) (vary-meta assoc ::sparse-base (:sparse-base header))
+    (:remote-history header) (vary-meta assoc ::remote-history (:remote-history header))))
 
 (defn- column-base [^Database database]
   (::column-base (meta (.-options database))))
@@ -170,8 +172,11 @@
 (defn- sparse-base [^Database database]
   (::sparse-base (meta (.-options database))))
 
+(defn- remote-history [^Database database]
+  (::remote-history (meta (.-options database))))
+
 (defn- disk-versioned? [database]
-  (or (sparse-base database) (column-base database)))
+  (or (sparse-base database) (column-base database) (remote-history database)))
 
 (defn- snapshot [conn header data]
   (Database. conn (:schema header) (database-options header) (:revision header) (:high-id header) (atom data) nil))
@@ -249,10 +254,12 @@
   (resolve (symbol "datalevin.jolt.transactional-columns" (name op))))
 
 (defn- native-entity-view [schema txn h]
-  (let [overlay (if (and (:sparse-base h) (:head-revision h))
+  (let [overlay (if (and (:head-revision h) (or (:sparse-base h) (:remote-history h)))
                   (reduce (fn [out [e a v]] (update-in out [e a] (fnil conj #{}) v))
-                          {} (sparse/visit-eav txn (:revision h) nil nil))
-                  (read-entities txn))
+                          {} ((if (:remote-history h) history/visit-eav sparse/visit-eav)
+                              txn (:revision h) nil nil))
+                  (let [current (read-entities txn)]
+                    (if (:remote-history h) (into {} (remove (comp empty? val)) current) current)))
         entities (if (:transactional-base h)
                    (let [base ((transactional-column :entities) txn (get-in h [:transactional-base :groups]))]
                      (if (:head-revision h)
@@ -426,7 +433,11 @@
                                             (identical? (:owner scope) (Thread/currentThread))))
           (throw (ex-info "Scoped database view has expired" {:revision (.-revision database)})))
         (or @state
-            (let [data (native-entity-view (:schema database) (:txn scope) (:header scope))]
+            (let [txn (:txn scope)
+                  h (if (and (:owner scope) (remote-history database))
+                      (logical-header database (header txn))
+                      (:header scope))
+                  data (native-entity-view (:schema database) txn h)]
               (reset! state data)
               data)))
       (or @state
@@ -579,12 +590,32 @@
 (defn with-db [conn f]
   (if (remote/handle? conn) (remote/with-db conn f) (local-with-db conn f)))
 
+(defn enable-bounded-remote-writes!
+  "Enable lazy per-entity revision history on an ordinary native store."
+  [^Connection conn]
+  (locking (.-env conn)
+    (let [env (open-env! conn)
+          h (lmdb/transact env false header)]
+      (when (and (not (:remote-history h)) (not (:transactional-base h))
+                 (not (:sparse-base h)) (history/enabled? (:schema h)))
+        (retire-reader! conn false)
+        (wal/transact-growing env (constantly true)
+          (fn [txn]
+            (let [h (header txn)]
+              (lmdb/store! txn header-key
+                (encode (assoc h :remote-history
+                                 {:id (str (java.util.UUID/randomUUID))
+                                  :started (:revision h)}))))))
+        (reset! (.-cached conn) nil))))
+  nil)
+
 (defn- store-entity! [txn h revision eid attrs]
   (let [base? (:transactional-base h)
         value (when (or base? attrs) (encode (or attrs {})))]
-    (if (:sparse-base h)
-      (sparse/put-entity! txn eid revision attrs)
-      (lmdb/store! txn (str "e/" eid) value))
+    (cond
+      (:sparse-base h) (sparse/put-entity! txn eid revision attrs)
+      (:remote-history h) (history/put-entity! txn eid (get-in h [:remote-history :started]) revision attrs)
+      :else (lmdb/store! txn (str "e/" eid) value))
     (when base?
       (lmdb/store! txn (str (history-prefix eid) (ave/entity-key revision)) value))))
 
@@ -657,19 +688,45 @@
       (store-entity! txn h (:revision after-h) id (get entities id)))
     (lmdb/store! txn header-key (encode after-h))
     {:db-before before
-     :db-after (snapshot source-conn after-h
-                         {:entities entities
-                          :identity-index identity-index :text-index text-index
-                          :ave (reduce query/index-change (:ave before) changes)})
+     :db-after (let [materialized {:entities entities
+                                   :identity-index identity-index :text-index text-index
+                                   :ave (reduce query/index-change (:ave before) changes)}]
+                 (if-let [scope (when (and prior (:remote-history h)) (.-scope ^Database prior))]
+                   (Database. source-conn schema (database-options after-h) (:revision after-h)
+                              high-id (atom materialized) scope)
+                   (snapshot source-conn after-h materialized)))
      :tempids (assoc tempids :db/current-tx (inc (:revision after-h)))
      :tx-data (mapv (fn [{:keys [e a v added]}]
                       (datom e a v (inc (:revision after-h)) added))
                     tx-data)}))
 
+(defn- write-revision-points! [source-conn txn h prior forms revision]
+  (let [schema (tx/schema-for-tx (:schema h) (get-in h [:opts :closed-schema?]) forms)]
+    (when-let [{:keys [entities high-id changed tx-data tempids]}
+               (history/plan txn (assoc h :schema schema) forms
+                             (fn [attr value]
+                               (when-not (get-in schema [attr :db/noindex])
+                                 (ava-scan txn (assoc h :schema schema) attr value))))]
+      (let [changes (remove :report-only tx-data)
+            overflow (reduce (partial maintain-index! txn schema) (:ave-overflow h) changes)
+            next-h (assoc h :schema schema :revision revision :high-id high-id :ave-overflow overflow)
+            scope (when prior (.-scope ^Database prior))
+            before (if (and prior (= (:revision prior) (:revision h))) prior (snapshot source-conn h nil))
+            after (Database. source-conn schema (database-options next-h) revision high-id (atom nil) scope)]
+        (doseq [id changed] (store-entity! txn h revision id (get entities id)))
+        (lmdb/store! txn header-key (encode next-h))
+        {:db-before before :db-after after
+         :tempids (assoc tempids :db/current-tx (inc revision))
+         :tx-data (mapv (fn [{:keys [e a v added]}] (datom e a v (inc revision) added)) tx-data)}))))
+
 (defn- write-forms! [source-conn txn prior forms & [revision]]
   (let [h (header txn)
         next-revision (or revision (inc (:revision h)))]
     (cond
+      (:remote-history h)
+      (or (write-revision-points! source-conn txn h prior forms next-revision)
+          (write-materialized-forms! source-conn txn h prior forms next-revision))
+
       (and source-conn (:sparse-base h) (sparse-forms? (:schema h) forms))
       (let [{after :header :keys [tx-data tempids]}
             (sparse-update! txn (assoc h :revision next-revision) forms)]
@@ -1022,9 +1079,11 @@
   (let [revision (:revision database)
         head (:revision h)]
     (cond
+      (and (remote-history database) (not= (remote-history database) (:remote-history h))) nil
       (= revision head) h
-      (and (sparse-base database) (= (sparse-base database) (:sparse-base h)) (< revision head))
-      (assoc h :revision revision :head-revision head)
+      (or (and (sparse-base database) (= (sparse-base database) (:sparse-base h)) (< revision head))
+          (and (remote-history database) (= (remote-history database) (:remote-history h)) (< revision head)))
+      (assoc h :revision revision :head-revision head :schema (:schema database))
       (and (column-base database)
            (= (:identity (column-base database)) (get-in h [:transactional-base :identity]))
            (<= revision head))
@@ -1036,7 +1095,11 @@
       (when-not (and @(:active scope) (or (nil? (:owner scope))
                                           (identical? (:owner scope) (Thread/currentThread))))
         (throw (ex-info "Scoped database view has expired" {:revision (.-revision database)})))
-      (f (:txn scope) (:header scope)))
+      (let [txn (:txn scope)
+            h (if (and (:owner scope) (remote-history database))
+                (logical-header database (header txn))
+                (:header scope))]
+        (f txn h)))
     (when-let [conn (.-conn database)]
       (let [layout (disk-versioned? database)
             result (locking (.-env ^Connection conn)
@@ -1059,7 +1122,7 @@
                   (fn [current]
                     (let [scope (.-scope ^Database current)
                           h (logical-header database (:header scope))]
-                      (when-not (and h (= layout (or (:sparse-base h) (:transactional-base h))))
+                      (when-not (and h (= layout (or (:sparse-base h) (:transactional-base h) (:remote-history h))))
                         (throw (ex-info "Transactional snapshot storage was replaced" {:revision (:revision database)})))
                       (f (:txn scope) h))))
                 (finally (close reader))))))))))
@@ -1097,9 +1160,10 @@
 (defn- lookup-entity
   ([txn eid] (lookup-entity txn eid nil))
   ([txn eid h]
-   (if (:sparse-base h)
-     (not-empty (sparse/read-entity txn eid (:revision h)))
-     (let [current (lmdb/lookup txn (str "e/" eid))
+   (cond
+     (:sparse-base h) (not-empty (sparse/read-entity txn eid (:revision h)))
+     (:remote-history h) (history/entity txn eid (:revision h))
+     :else (let [current (lmdb/lookup txn (str "e/" eid))
          overlay (if (and current (:head-revision h))
                    (versioned-entity txn eid (:revision h))
                    current)]
@@ -1216,7 +1280,11 @@
                           (fn [txn h]
                             (if (:transactional-base h)
                               [(column-key-owner txn h a v)]
-                              (when-some [rows (ava-scan txn h a v)] [(ffirst rows)]))))]
+                              (if-let [rows (ava-scan txn h a v)]
+                                [(ffirst rows)]
+                                (when (:remote-history h)
+                                  [(reduce (fn [_ [e]] (reduced e)) nil
+                                           (history/visit-eav txn (:revision h) a v))])))))]
           (first result)
           (get (:identity-index (snapshot-data database)) [a v]))))
     :else (throw (ex-info "Invalid entity identifier" {:entity id}))))
@@ -1300,6 +1368,11 @@
                        (not (contains? (:ave-overflow h) a))))
             (sparse/visit-ave txn lower)
             (sparse/visit-eav txn (:revision h) a v)))
+        (:remote-history h)
+        (or (when a (ava-scan txn h a v))
+            (when (and (nil? a) (nil? v) (empty? query/*unindexed-attrs*))
+              (scan-ave txn h nil ave/prefix (ave/upper-bound ave/prefix)))
+            (history/visit-eav txn (:revision h) a v))
         a (ava-scan txn h a v)
         (and (nil? v) (empty? query/*unindexed-attrs*))
         (scan-ave txn h nil ave/prefix (ave/upper-bound ave/prefix)))
@@ -1526,7 +1599,7 @@
               (some? e) (count (native-probe txn h database (volatile! {}) e a v))
               (and (:sparse-base h) (nil? (:head-revision h)) (nil? v))
               (if a (get-in h [:fact-counts a] 0) (reduce + 0 (vals (:fact-counts h))))
-              (:sparse-base h)
+              (or (:sparse-base h) (:remote-history h))
               (reduce (fn [n _] (inc n)) 0 (native-probe txn h database (volatile! {}) e a v))
               (and (nil? v) (= (:revision h) (get-in h [:transactional-base :revision])))
               (if a (get-in h [:transactional-base :attributes a] 0)
@@ -1573,7 +1646,7 @@
   [(ave/attribute-prefix a) (or (ave/value-key (get-in schema [a :db/valueType]) v) (encode v)) e])
 
 (defn- sparse-index-results [database e a v xform]
-  (when (sparse-base database)
+  (when (or (sparse-base database) (remote-history database))
     (with-snapshot-txn database
       (fn [txn h]
         (into [] xform (native-probe txn h database (volatile! {}) e a v))))))
