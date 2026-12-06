@@ -326,11 +326,12 @@
 (def ^:dynamic *access-methods* #{:ave :idoc :fulltext :vector})
 (def ^:dynamic *access-source* nil)
 (def ^:dynamic *access-observer* nil)
+(def ^:dynamic *entity-access* nil)
 
-(defn- rank-bound [parsed row rank]
+(defn- rank-bound [parsed row rank operators]
   (some (fn [clause]
           (when (and (instance? datalevin.parser.Predicate clause)
-                     (= '<= (get-in clause [:fn :symbol]))
+                     (contains? operators (get-in clause [:fn :symbol]))
                      (= 2 (count (:args clause))))
             (let [[left right] (:args clause)]
               (when (and (instance? datalevin.parser.Variable left)
@@ -344,7 +345,9 @@
   (let [{:keys [qfind qlimit qoffset qorder qwith]} parsed
         order-key (first qorder)
         direction (second qorder)
-        row (first rows)]
+        row (first rows)
+        qlimit (if (symbol? qlimit) (get row qlimit) qlimit)
+        qoffset (if (symbol? qoffset) (get row qoffset) qoffset)]
     (when (and (= 1 (count rows)) (instance? datalevin.parser.FindRel qfind)
                (empty? qwith) (not-any? p/aggregate? (p/find-elements qfind))
                (pos-int? qlimit) (or (nil? qoffset) (= 0 qoffset))
@@ -377,12 +380,13 @@
                          (nil? e) (keyword? a)
                          (or (and (nil? order-key) (= :constant (first value))
                                   (not-any? :relation clauses))
-                             (and (= [:var order-key] value) #{:asc :desc} direction
+                             (and (= [:var order-key] value) (#{:asc :desc} direction)
                                   (not (contains? row order-key)))))
                     (assoc base :method :ave :mode (if order-key :adaptive-top-k :adaptive-limit)
                            :attribute a :terms terms
                            :primary-index (when order-key 2) :direction direction :order-key order-key
-                           :value (if order-key (rank-bound parsed row order-key) (second value))))))
+                           :lower (when order-key (rank-bound parsed row order-key #{'>= '>}))
+                           :value (if order-key (rank-bound parsed row order-key #{'<= '<}) (second value))))))
               clauses)]
         (or (some #(when (not= :ave (:method %)) %) alternatives)
             (first alternatives))))))
@@ -391,16 +395,44 @@
   (let [compiled (if (instance? PreparedQuery query) query (prepare query))]
     (choose-access compiled (:rows (inputs/prepare (get-in compiled [:parsed :qin]) args)))))
 
+(defn- entity-projection [plan row patterns expressions]
+  (when (and *entity-access* (= :ave (:method plan)) (seq patterns))
+    (let [{:keys [read-entity schema]} *entity-access*
+          [entity :as driving] (:terms plan)
+          bound (into (set (keys row)) (keep (fn [[kind x]] (when (= kind :var) x))) driving)
+          ;; A cardinality-one field with a fresh variable cannot multiply a row.
+          fields (mapv (fn [{[e [ak a] [vk v]] :terms}]
+                         (when (and (= entity e) (= ak :constant) (keyword? a)
+                                    (contains? schema a)
+                                    (not= :db.cardinality/many (get-in schema [a :db/cardinality]))
+                                    (= vk :var) (not (contains? bound v)))
+                           [a v]))
+                       patterns)]
+      (when (and (= :var (first entity)) (every? some? fields)
+                 (= (count fields) (count (into #{} (map second) fields)))
+                 (every? #(and (:run %) (not (:binding %)) (not (:output %))
+                               (every? bound (:vars %))) expressions))
+        (fn [bindings probe]
+          (when (every? #((:run %) bindings probe) expressions)
+            (let [attrs (read-entity (get bindings (second entity)))]
+              (reduce (fn [bindings [a v]]
+                        (if-some [value (first (get attrs a))]
+                          (assoc bindings v value)
+                          (reduced nil)))
+                      bindings fields))))))))
+
 (defn- adaptive-results [plan row clauses probe estimate columns]
   (let [{:keys [clause-index terms primary-index limit order-key direction]} plan
         remaining (into (subvec clauses 0 clause-index) (subvec clauses (inc clause-index)))
         patterns (filterv #(= :pattern (:kind %)) remaining)
         expressions (filterv #(= :expression (:kind %)) remaining)
+        project-entity (entity-projection plan row patterns expressions)
         add (fn [out bindings] (conj out (mapv bindings columns)))
         result (volatile! #{})
         visited (volatile! 0)
         column (when order-key (.indexOf columns order-key))
-        better? (if (= direction :asc) < >)
+        better? (if (= direction :asc)
+                  #(neg? (compare %1 %2)) #(pos? (compare %1 %2)))
         cutoff (fn []
                  (when (and column (<= limit (count @result)))
                    (nth (sort (if (= direction :asc) compare #(compare %2 %1))
@@ -415,8 +447,11 @@
                        (do
                          (vswap! visited inc)
                          (when-let [bound (match-row row terms tuple)]
-                           (vswap! result
-                                   #(join-results probe estimate add % bound patterns expressions)))
+                           (if project-entity
+                             (when-let [projected (project-entity bound probe)]
+                               (vswap! result add projected))
+                             (vswap! result
+                                     #(join-results probe estimate add % bound patterns expressions))))
                          (or primary-index (< (count @result) limit)))))))]
     (when (*access-source* plan consume)
       (when *access-observer*

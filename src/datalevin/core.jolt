@@ -1212,16 +1212,28 @@
     (native-probe-cost probe)
     (if a (get counts a 0) (reduce + 0 (vals counts)))))
 
-(defn- access-eligible? [txn h database {:keys [method attribute direction value inputs]}]
+(defn- ascii-string? [value]
+  (and (string? value) (every? #(< (int %) 128) value)))
+
+(defn- ordered-ave-key [type value]
+  (when (and (some? value) (or (not= type :db.type/string) (ascii-string? value)))
+    (ave/value-key type value)))
+
+(defn- ave-bounds [type {:keys [attribute direction value lower]}]
+  (let [prefix (ave/attribute-prefix attribute)
+        key (if direction (ordered-ave-key type value)
+                (when (some? value) (ave/value-key type value)))]
+    (when (or direction key)
+      [(str prefix (if direction (ordered-ave-key type lower) key))
+       (ave/upper-bound (str prefix key))])))
+
+(defn- access-eligible? [txn h database {:keys [method attribute direction inputs] :as plan}]
   (case method
     :ave (let [type (get-in database [:schema attribute :db/valueType])
-               prefix (ave/attribute-prefix attribute)
-               encoded (when (some? value) (ave/value-key type value))]
-           (and txn (not (get-in database [:schema attribute :db/noindex]))
-                (if direction
-                  (contains? #{:db.type/long :db.type/double} type)
-                  (some? encoded))
-                (native-ave-range? txn h attribute (str prefix encoded))))
+               bounds (ave-bounds type plan)]
+           (and txn bounds (not (get-in database [:schema attribute :db/noindex]))
+                (or (nil? direction) (contains? #{:db.type/long :db.type/double :db.type/string} type))
+                (every? #(native-ave-range? txn h attribute %) bounds)))
     :idoc (let [[attr form options] inputs]
             (and txn (= :db.type/idoc (get-in database [:schema attr :db/valueType]))
                  (or (nil? options) (= {} options))
@@ -1235,23 +1247,26 @@
     false))
 
 (defn- native-access [txn h database
-                      {:keys [method attribute direction value inputs terms op] :as plan} consume]
+                      {:keys [method attribute direction inputs terms op] :as plan} consume]
   (when (access-eligible? txn h database plan)
     (case method
       :ave
       (let [type (get-in database [:schema attribute :db/valueType])
-            prefix (ave/attribute-prefix attribute)
-            encoded (when (some? value) (ave/value-key type value))
-            lower (if direction prefix (str prefix encoded))
-            upper (ave/upper-bound (if encoded (str prefix encoded) prefix))
+            [lower upper] (ave-bounds type plan)
             reverse? (= :desc direction)
             utf8 #(.getBytes ^String % "UTF-8")]
         (lmdb/reduce-bytes txn (not reverse?)
                            (utf8 (if reverse? upper lower)) (not reverse?)
                            (utf8 (if reverse? lower upper)) reverse?
                            (fn [_ _ raw]
-                             (when-not (consume (edn/read-string (String. raw "UTF-8")))
-                               (reduced nil)))
+                             (let [tuple (edn/read-string (String. raw "UTF-8"))
+                                   key (nth tuple 2)]
+                               ;; UTF-8 and UTF-16 agree on either side of any ASCII
+                               ;; key. A non-ASCII key alone cannot prove a cutoff.
+                               (when-not (if (and direction (= type :db.type/string))
+                                           (consume tuple (when (ascii-string? key) key))
+                                           (consume tuple))
+                                 (reduced nil))))
                            nil)
         true)
 
@@ -1291,7 +1306,9 @@
                       ;; Wrap the result to distinguish a nil scalar from a stale view.
                       (binding [query/*document-query* (partial document-tuples txn database)
                                 query/*ranked-query* (partial ranked-tuples txn database)
-                                query/*access-source* (partial native-access txn h database)]
+                                query/*access-source* (partial native-access txn h database)
+                                query/*entity-access* {:schema (:schema database)
+                                                       :read-entity #(lookup-entity txn % h)}]
                         (let [form (if (instance? datalevin.jolt.query.PreparedQuery query-form)
                                      (:original-form query-form) query-form)
                               base (:transactional-base h)
