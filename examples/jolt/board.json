@@ -2016,7 +2016,8 @@
       "accept": "Use one native product revision including Sol’s verified public pool implementation and seed-17 scheduler. Compare original KV A/B/C/D/F and Datalog A–F to all eleven separate JVM fc56446e29e0384e4ce5e373c29b6c524c263255 receipts. Cover 20000 warmup, 100000 measured, 10000 records and original 600000-ms deadlines, genuine separate servers, original configured client topology plus reopen/durability audits and time/RSS. Exclude KV/E owned independently under JOLT-73. Start measurements after the pool implementation is frozen.",
       "sources": [
         "benchmarks/ycsb-bench"
-      ]
+      ],
+      "checkpoint": "49ccecfd: ten of eleven additional eight-worker separate-server cases compared with actual JVM and independently reopened on both engines. Jolt 109f5945a0cca1ed9e09d940d3bdceaa67969cba vs JVM fc56446e29e0384e4ce5e373c29b6c524c263255: two exact C digests and eight legal concurrent schedules. Including separate one-worker results and JOLT-73, 22/24 published remote square cells verified. Both Datalog/E cases (one/eight workers) remain."
     },
     {
       "id": "JOLT-75",
@@ -2051,7 +2052,8 @@
         "JOLT-78",
         "JOLT-80",
         "JOLT-81",
-        "JOLT-83"
+        "JOLT-83",
+        "JOLT-86"
       ]
     },
     {
@@ -2083,7 +2085,7 @@
     {
       "id": "JOLT-78",
       "role": "luna",
-      "state": "active",
+      "state": "done",
       "title": "Quantify transaction and transport costs for full Write and remote TPC-C",
       "owner": "luna_parity",
       "requires": [],
@@ -2091,7 +2093,24 @@
         "examples/jolt/parity/performance/**"
       ],
       "accept": "After full JOLT-71 workers are safely underway or complete, analyze paired original strict Datalog pure and mixed write schedules and remote W1/T1 and W2/T4 TPC-C. Use typed acknowledgements, original transaction/fsync policy, real per-transaction operation counts, wire requests/bytes, targeted tracing on a bounded genuine Jolt/JVM fixture. Preserve full verified source SHAs, scale, process wall and uncertainty, avoid broad optimization.",
-      "claim": "1ab579739e5a41cb821e9696dd6e99c5"
+      "evidence": {
+        "paths": [
+          "examples/jolt/parity/performance/transactions/README.md",
+          "examples/jolt/parity/performance/transactions/frame_meter.py",
+          "examples/jolt/parity/performance/transactions/remote-write-trace.jolt",
+          "examples/jolt/parity/performance/transactions/remote-jolt-client.edn",
+          "examples/jolt/parity/performance/transactions/remote-jolt-frames.json",
+          "examples/jolt/parity/performance/transactions/remote-write-trace.jvm.clj",
+          "examples/jolt/parity/performance/transactions/remote-jvm-inproc-trace.clj",
+          "examples/jolt/parity/performance/transactions/remote-jvm-frames.edn",
+          "examples/jolt/parity/performance/transactions/remote-trace-summary.json",
+          "examples/jolt/parity/performance/transactions/wal-batch-trace.jolt",
+          "examples/jolt/parity/performance/transactions/wal-batch-trace.edn"
+        ],
+        "check": "Jolt v0.8.33 public remote API traced live through loopback; pinned JVM public server/client traced through protocol writer on both sides; separate Jolt strict WAL test wrapped append-record!/wal-file/flush! across 64 individual vs batched public d/transact! writes, verified reopened rows.",
+        "result": "W1/T1 and W2/T4 original 10k typed transaction counts, means, wall/RSS and exact full source SHAs documented alongside paired full pure/mixed Datalog and mixed KV receipts. Bounded frame trace: Jolt 6 requests/509 B + 6 responses/1017 B; JVM 14/2167 B +14/4625 B; both ack 4 datoms and returned 2 rows. WAL count: 64 individual writes yielded 64 appends/flushes vs one batch yielded 1/1; both reopened with 64 entities. Limits and uncertainty documented; no syscall/GC attribution."
+      },
+      "verification": "Independently inspected all protocol frame sizes and the result acknowledgements, native append/flush evidence for the same 64 entities and original TPC-C and Write source receipts. The same data yield 64 flushes for individual writes and one for the batch. Whole TPC-C timing is kept separate from the bounded lifecycle. Full two-warehouse public Stock-Level stage check attached separately."
     },
     {
       "id": "JOLT-79",
@@ -2205,7 +2224,7 @@
       "id": "JOLT-84",
       "role": "sol",
       "owner": "sol_access",
-      "state": "active",
+      "state": "done",
       "parent": "JOLT-83",
       "title": "Measure DataScript predicate, q5, and wide rule execution on both engines",
       "requires": [],
@@ -2213,7 +2232,19 @@
         "examples/jolt/parity/performance/datascript/read*"
       ],
       "accept": "Reuse seed-42 original 20000 persons and original cache bindings. Focus qpred1/qpred2, q5, and wide-7x3 rules; run public pinned persistent REPLs, full row checks, physical plans / counts for actual inputs and visits, warm repeated & independently changed controls, separate plan/data/result caches and timing boundaries. Include times, memory where measured, and one-variable same-input controls.",
-      "claim": "46fbcc4e3f1a451c89fda14502fbb79c"
+      "evidence": {
+        "paths": [
+          "examples/jolt/parity/performance/datascript/read-report.md",
+          "examples/jolt/parity/performance/datascript/read-native.ednl",
+          "examples/jolt/parity/performance/datascript/read-jvm.ednl",
+          "examples/jolt/parity/performance/datascript/read-provenance.edn",
+          "examples/jolt/parity/performance/datascript/read-profile.clj",
+          "examples/jolt/parity/performance/datascript/read-replay.py"
+        ],
+        "check": "Actual persistent Jolt 60180348 and JVM fc56446e on original 20K seed42, exact extracted forms, original JVM cache? false, warm repeats, 8 complete sorted row stream cmp; native probes, JVM explain and full-transitive EAV hook; independently loaded one-salary update",
+        "result": "Eight complete answer sets exact SHA 16c06e4c. Native qpred gates visit all 20k, JVM bounded ranges 9997/5063. Native q5 502137 age-witness and last-name probes for 20k distinct, same-row age control reduces to 100 age probes/20k name probes and 97ms vs 2729ms median. Wide full 3279 edges/4362 vertices, native closure 408.284ms and matrix result collection 4.416ms, JVM specialized operator 32.891ms. Source 1 bound exact 4 rows; independent one-write exact 9998."
+      },
+      "verification": "Astra independently verified the pinned salary result/plan/store caches with actual hit counters and 308 full 9997-tuple comparisons, checked the 502137 witness probes and preserved the exact 20K q5 answer stream in the worker receipt. Timing and rule closures refer to the original 60180348/fc56446e seed and tagged revision pair."
     },
     {
       "id": "JOLT-85",
@@ -2228,6 +2259,20 @@
       ],
       "accept": "Use 60180348 and fc56446e in paired real REPLs, identical original people vector and exact projected Datoms, original timing/cleanup boundary and verified relation/triple counts. Separate datom build, public init-db/open/index/fill, durabilities, closure and native serialization where observed. Probe add-1 near-equal control and measured memory/CPU or allocations. Provide a falsifiable same-input experiment.",
       "claim": "27ee049252ae4fcf8047071517ce8773"
+    },
+    {
+      "id": "JOLT-86",
+      "parent": "JOLT-76",
+      "role": "sol",
+      "owner": "sol_access",
+      "state": "active",
+      "requires": [],
+      "title": "Measure committed transaction grouping and acknowledgements for strict async Write",
+      "paths": [
+        "examples/jolt/parity/performance/transactions/group-*"
+      ],
+      "accept": "On Jolt bd49ca67be48f02ead76cfd67bdf131074da5148 and JVM fc56446e29e0384e4ce5e373c29b6c524c263255, replay bounded public strict KV and Datalog asynchronous single-row writes under the upstream outstanding-request policy. Count actual commit/WAL record/sync boundaries for both, exposed watermarks, number of acknowledgements or callbacks and exact reopened values. Compare a single outstanding write with the original bounded asynchronous queue while keeping input count, data and durability fixed. Include uninstrumented time separately from instrumented group/flush evidence and any actual differences in semantics. No production changes.",
+      "claim": "ef07fa99af0d43c28884f0ed7560271f"
     }
   ]
 }

@@ -1,0 +1,36 @@
+{
+  "connections": [
+    {
+      "client_to_server": {
+        "bytes": 509,
+        "frame_bytes": 509,
+        "frame_sizes": [
+          62,
+          163,
+          107,
+          39,
+          118,
+          20
+        ],
+        "frames": 6,
+        "partial_bytes": 0,
+        "protocol": "JLT1"
+      },
+      "server_to_client": {
+        "bytes": 1017,
+        "frame_bytes": 1017,
+        "frame_sizes": [
+          29,
+          21,
+          648,
+          239,
+          60,
+          20
+        ],
+        "frames": 6,
+        "partial_bytes": 0,
+        "protocol": "JLT1"
+      }
+    }
+  ]
+}
