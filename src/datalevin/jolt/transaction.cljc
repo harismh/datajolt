@@ -23,24 +23,50 @@
   (and (edn-keyword? attr)
        (or (= :db/add attr) (not= "db" (namespace attr)))))
 
+(def ^:private tuple-types
+  #{:db.type/long :db.type/ref :db.type/string :db.type/keyword
+    :db.type/boolean :db.type/double :db.type/instant})
+
+(defn- valid-tuple-spec? [schema attr spec]
+  (let [sources (:db/tupleAttrs spec)
+        types (:db/tupleTypes spec)]
+    (if (= :db.type/tuple (:db/valueType spec))
+      (cond
+        (and (sequential? sources) (seq sources) (nil? types))
+        (and (not= :db.cardinality/many (:db/cardinality spec))
+             (every? (fn [source]
+                       (let [column (get schema source)]
+                         (and (attribute? source) (not= source attr)
+                              (not (:db/tupleAttrs column))
+                              (not= :db.cardinality/many (:db/cardinality column))
+                              (or (nil? (:db/valueType column))
+                                  (tuple-types (:db/valueType column)))))) sources))
+
+        (and (nil? sources) (sequential? types) (< 1 (count types)))
+        (every? tuple-types types)
+
+        :else false)
+      (not (or (contains? spec :db/tupleAttrs) (contains? spec :db/tupleTypes))))))
+
 (defn check-schema [schema]
   (when-not (map? schema) (invalid "Expected an attribute schema map" schema))
   (doseq [[attr spec] schema]
     (when-not (and (attribute? attr) (map? spec)
                    (every? (if (= :db.type/idoc (:db/valueType spec))
                              #{:db/valueType :db/cardinality :db/domain :db/idocFormat}
-                             #{:db/valueType :db/cardinality :db/unique :db/noindex})
+                             #{:db/valueType :db/cardinality :db/unique :db/noindex :db/tupleAttrs :db/tupleTypes})
                            (keys spec))
                    (or (not= :db.type/idoc (:db/valueType spec))
                        (and (= :db.cardinality/one (:db/cardinality spec :db.cardinality/one))
                             (= :edn (:db/idocFormat spec :edn))
                             (or (nil? (:db/domain spec)) (string? (:db/domain spec)))))
+                   (valid-tuple-spec? schema attr spec)
                    (or (nil? (:db/noindex spec))
                        (and (boolean? (:db/noindex spec))
                             (or (false? (:db/noindex spec))
                                 (not (or (:db/unique spec) (= :db.type/ref (:db/valueType spec)))))))
                    (#{:db.type/string :db.type/boolean :db.type/keyword
-                      :db.type/long :db.type/double :db.type/ref :db.type/instant :db.type/edn :db.type/idoc}
+                      :db.type/long :db.type/double :db.type/ref :db.type/instant :db.type/tuple :db.type/edn :db.type/idoc}
                     (:db/valueType spec :db.type/edn))
                    (#{:db.cardinality/one :db.cardinality/many}
                      (:db/cardinality spec :db.cardinality/one))
@@ -101,6 +127,7 @@
     :db.type/long (and (integer? v) (<= Long/MIN_VALUE v Long/MAX_VALUE))
     :db.type/ref (eid? v)
     :db.type/instant (instance? java.util.Date v)
+    :db.type/tuple (vector? v)
     :db.type/edn (edn-value? v)
     :db.type/idoc (or (map? v) (vector? v))
     false))
@@ -141,7 +168,11 @@
   (loop [remaining map-forms, owners existing-index, aliases {}, prepared []]
     (if-let [entity (first remaining)]
       (let [raw-id (:db/id entity)
-            lookup-id (when (lookup-ref? raw-id) (resolve-lookup owners schema raw-id))
+            lookup-id (when (lookup-ref? raw-id) (if (and (get-in schema [(first raw-id) :db/tupleAttrs])
+                                    (get-in schema [(first raw-id) :db/unique]))
+                             ;; A preceding transaction form can create this derived key.
+                             (get owners raw-id raw-id)
+                             (resolve-lookup owners schema raw-id)))
             raw-target (or lookup-id raw-id)
             pairs (vec (identity-pairs schema entity))
             matched (into #{} (keep #(get owners %)) pairs)
@@ -154,7 +185,7 @@
                 (invalid (str "Conflicting upsert: identity resolves to " matched-id
                               ", but entity already has :db/id " raw-target)
                          entity))
-            _ (when-not (or (eid? target) (tempid? target))
+            _ (when-not (or (eid? target) (tempid? target) (lookup-ref? target))
                 (invalid "An entity map requires :db/id or a unique identity" entity))
             _ (when (and (lookup-ref? raw-id) (not= lookup-id target))
                 (invalid "Conflicting upsert for lookup-ref entity id" entity))
@@ -196,6 +227,23 @@
               {:owners owners :aliases aliases}))
           {:owners owners :aliases aliases} direct-ops))
 
+(defn- explicit-tuple [types raw tempids form]
+  (when-not (and (vector? raw) (= (count types) (count raw)))
+    (invalid "Wrong typed tuple length" form))
+  (mapv (fn [t value]
+          (when (some? value)
+            (let [value (case t
+                          :db.type/ref (resolve-id tempids {} value)
+                          :db.type/double (if (number? value) (double value) value)
+                          value)]
+              (when-not (value? t value) (invalid "Invalid typed tuple component" form))
+              value))) types raw))
+
+(defn- tuple-refs [schema a value]
+  (when-let [types (get-in schema [a :db/tupleTypes])]
+    (when (sequential? value)
+      (keep (fn [[t v]] (when (= :db.type/ref t) v)) (map vector types value)))))
+
 (defn- change [schema unique identity-lookup tempids state [op raw-e a raw-v :as form]]
   (let [e (if (lookup-ref? raw-e)
             (or (get identity-lookup raw-e) (invalid "Nothing found for entity id" raw-e))
@@ -208,6 +256,8 @@
               (resolve-id tempids identity-lookup raw-v))
             (case type
               :db.type/idoc (idoc/normalize raw-v)
+              :db.type/tuple (if-let [types (get-in schema [a :db/tupleTypes])]
+                               (explicit-tuple types raw-v tempids form) raw-v)
               :db.type/double (if (number? raw-v)
                                 (let [n (double raw-v)] (if (zero? n) 0.0 n))
                                 raw-v)
@@ -306,6 +356,28 @@
       (invalid "Idoc patch requires an existing document" form))
     (apply-op schema unique tempids state [:db/add e attr (idoc/patch prior operations)])))
 
+(defn- tuple-value [entities e attrs]
+  (mapv (fn [a] (first (get-in entities [e a]))) attrs))
+
+(defn- check-tuple-form [schema tempids state [_ raw-e a v :as form]]
+  (let [e (resolve-id tempids (::identity-lookup state) raw-e)
+        expected (tuple-value (:entities state) e (get-in schema [a :db/tupleAttrs]))]
+    (when-not (and (every? some? expected) (= expected v))
+      (invalid "Cannot modify derived tuple attributes directly" form))
+    state))
+
+(defn- flush-tuples [schema unique tempids dependents state]
+  (let [changes (subvec (:tx-data state) (::tuple-cursor state 0))
+        affected (distinct (for [{:keys [e a]} changes, target (get dependents a)] [e target]))
+        state (reduce (fn [current [e a]]
+                        (let [v (tuple-value (:entities current) e (get-in schema [a :db/tupleAttrs]))
+                              old (first (get-in current [:entities e a]))]
+                          (cond
+                            (some some? v) (apply-op schema unique tempids current [:db/add e a v])
+                            old (apply-op schema unique tempids current [:db/retract e a old])
+                            :else current))) state affected)]
+    (assoc state ::tuple-cursor (count (:tx-data state)))))
+
 (defn- canonical-tempid [aliases id]
   (loop [id id, seen #{}]
     (cond
@@ -328,7 +400,9 @@
   (let [[high assigned]
         (reduce (fn [state [op entity attr value]]
                   (if (= :db/add op)
-                    (let [state (allocate-id aliases state entity true)]
+                    (let [state (reduce #(allocate-id aliases %1 %2 false) state
+                                        (tuple-refs schema attr value))
+                          state (allocate-id aliases state entity true)]
                       (if (= :db.type/ref (get-in schema [attr :db/valueType]))
                         (allocate-id aliases state value false)
                         state))
@@ -349,7 +423,10 @@
   ([schema entities high-id tx-data existing-index]
    (apply-tx schema entities high-id tx-data existing-index nil))
   ([schema entities high-id tx-data existing-index ave]
-   (let [raw-ops (operations tx-data)
+   (let [dependents (reduce-kv (fn [out attr spec]
+                                 (reduce #(update %1 %2 (fnil conj []) attr)
+                                         out (:db/tupleAttrs spec))) {} schema)
+        raw-ops (operations tx-data)
         map-count (count (filter #(and (= :db/map (first %))
                                        (not (contains? (second %) :db/id))) raw-ops))
         caller-ids (mapcat (fn [op]
@@ -367,6 +444,12 @@
                                    (= :db.type/ref (get-in schema [a :db/valueType])) [e v]
                                    :else [e]))))
                            raw-ops)
+        tuple-ids (when (some :db/tupleTypes (vals schema))
+                    (mapcat (fn [[op e a v]]
+                              (if (= op :db/map)
+                                (mapcat (fn [[attr value]] (tuple-refs schema attr value)) e)
+                                (tuple-refs schema a v))) raw-ops))
+        caller-ids (concat caller-ids tuple-ids)
         caller-negatives (distinct (filter #(and (integer? %) (neg? %)) caller-ids))
         ;; Avoid collisions with caller tempids by continuing below the smallest one.
         first-implicit (dec (reduce min 0 caller-negatives))
@@ -396,8 +479,10 @@
                                                   (not (and (= :db.type/ref (get-in schema [a :db/valueType]))
                                                             (lookup-ref? value)))) value [value])]
                                    [:db/add target a v])]
-                    (recur (next remaining) (next prepared) (into out expanded)))
-                  (recur (next remaining) prepared (conj out op)))
+                    (recur (next remaining) (next prepared) (cond-> (into out expanded)
+                                                              (seq dependents) (conj [::flush-tuples]))))
+                  (recur (next remaining) prepared (cond-> (conj out op)
+                                                       (seq dependents) (conj [::flush-tuples]))))
                 out))
         {:keys [high tempids]} (allocate-tempids schema high-id aliases ops tempid-keys)]
     (let [unique (unique-attrs schema)
@@ -405,9 +490,12 @@
                  (ref-sources schema entities ave))
           result (reduce (fn [state [op id :as form]]
                            (case op
+                             ::flush-tuples (flush-tuples schema unique tempids dependents state)
                              :db/retractEntity (retract-entity schema unique tempids state id)
                              :db.fn/patchIdoc (patch-idoc schema unique tempids state form)
-                             (apply-op schema unique tempids state form)))
+                             (if (get-in schema [(nth form 2) :db/tupleAttrs])
+                               (check-tuple-form schema tempids state form)
+                               (apply-op schema unique tempids state form))))
                          {:entities entities :changed #{} :tx-data []
                           ::identity-lookup existing-index ::ref-sources refs} ops)]
       (doseq [id (vals tempids)]
@@ -415,6 +503,6 @@
           (invalid "Unresolved temporary entity" id)))
       (-> result
           (assoc :identity-index (::identity-lookup result))
-          (dissoc ::identity-lookup ::ref-sources)
+          (dissoc ::identity-lookup ::ref-sources ::tuple-cursor)
           (assoc :tempids (apply dissoc tempids (filter (set implicit-ids) (keys tempids)))
                  :high-id high))))))

@@ -23,8 +23,23 @@
 (defn- integer-key [x]
   (format "%020d" (+ (bigint x) 9223372036854775808N)))
 
+(declare value-key)
+
+(defn- component-key [v]
+  (cond
+    (nil? v) "0"
+    (integer? v) (str "1" (integer-key v))
+    (double? v) (str "2" (value-key :db.type/double v))
+    (string? v) (str "3" (value-key :db.type/string v))
+    (keyword? v) (str "4" (keyword-key v))
+    (boolean? v) (if v "51" "50")
+    (instance? java.util.Date v) (str "6" (integer-key (.getTime ^java.util.Date v)))))
+
 (defn value-key [type value]
   (case type
+    :db.type/tuple (when (vector? value)
+                     (let [parts (mapv component-key value)]
+                       (when (every? some? parts) (str (apply str parts) "!"))))
     :db.type/string (when (string? value) (str (utf8-key value) "!"))
     :db.type/boolean (when (boolean? value) (if value "1!" "0!"))
     :db.type/keyword (when (keyword? value) (keyword-key value))
