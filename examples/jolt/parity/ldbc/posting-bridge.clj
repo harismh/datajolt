@@ -13,7 +13,7 @@
   (binding [d/*sparse-fill* true]
     (d/fill-db initial
                (concat (map #(apply d/datom %) facts)
-                       (map #(d/datom % :who 8) (range 100 2250))
+                       (map #(d/datom % :who 8) (range 100 8500))
                        [(d/datom 2210 :group 1) (d/datom 2230 :owner 8) (d/datom 2230 :section 1)])))
   (d/close-db initial)
   (with-open [conn (d/get-conn dir)]

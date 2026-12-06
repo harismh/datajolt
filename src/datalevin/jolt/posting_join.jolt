@@ -2,12 +2,12 @@
   "Intersect bounded exact AVE postings within one live sparse read transaction."
   (:require [datalevin.jolt.sparse :as sparse]))
 
-(defn- read-posting [txn schema attr value]
+(defn- read-posting [txn schema attr value maximum]
   (when (sparse/exact-index-value? schema attr value)
     (when-let [lower (sparse/av-bound txn schema attr value)]
       (when (<= (count lower) (nth txn 2))
         (reduce (fn [ids [e]]
-                  (if (< (count ids) 2048) (conj ids e) (reduced nil)))
+                  (if (< (count ids) maximum) (conj ids e) (reduced nil)))
                 #{} (sparse/visit-ave txn lower))))))
 
 (defn- group-posting [txn ids attr]
@@ -28,7 +28,7 @@
                   (let [k [a v]]
                     (if (contains? @cache k)
                       (get @cache k)
-                      (let [ids (read-posting txn schema a v)]
+                      (let [ids (read-posting txn schema a v 2048)]
                         (when (= 512 (count @cache)) (vreset! cache {}))
                         (vswap! cache assoc k ids)
                         ids))))]
@@ -51,10 +51,10 @@
 
 (defn bridge-reader [txn schema]
   (fn [a b c d value]
-    (when-some [left (read-posting txn schema a value)]
+    (when-some [left (read-posting txn schema a value 8192)]
       (if (empty? left)
         []
-        (when-some [right (read-posting txn schema c value)]
+        (when-some [right (read-posting txn schema c value 8192)]
           (if (empty? right)
             []
             (when-some [left-groups (group-posting txn left b)]
