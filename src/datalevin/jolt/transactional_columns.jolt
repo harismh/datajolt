@@ -15,6 +15,8 @@
 (ffi/defcfn read-entity "dtlv_bulk_entity" [:pointer :uint64] :string)
 (ffi/defcfn read-entities "dtlv_bulk_entities" [:pointer] :string)
 (ffi/defcfn scan "dtlv_bulk_scan" [:pointer :string :uint64 :uint] :string)
+(ffi/defcfn check-key "dtlv_bulk_check_key" [:pointer :string :string :string :int] :int)
+(ffi/defcfn key-owner "dtlv_bulk_key_owner" [:pointer :string :int64 :int64] :string)
 
 (defn- checked-edn [result]
   (when (.startsWith result "!")
@@ -50,7 +52,9 @@
                                    (not-any? p/aggregate? (p/find-elements find)))]
       [(if unordered-relation? (set rows) rows)])
     (catch clojure.lang.ExceptionInfo e
-      (when-not (contains? (ex-data e) :form) (throw e)))))
+      (when-not (or (contains? (ex-data e) :form)
+                    (= "Tuple columns require the general Datalog evaluator" (ex-message e)))
+        (throw e)))))
 
 (defn entity [txn groups eid]
   (with-columns txn groups #(checked-edn (read-entity % eid))))
@@ -69,6 +73,22 @@
 
 (defn summary [txn groups]
   (with-columns txn groups #(checked-edn (summarize %))))
+
+(defn validate-keys! [txn groups schema]
+  (let [keys (filter (fn [[_ spec]] (or (:db/unique spec) (:db/tupleAttrs spec))) schema)]
+    (when (seq keys)
+      (with-columns txn groups
+        (fn [handle]
+          (doseq [[a spec] keys
+                  :let [[left right] (:db/tupleAttrs spec)]]
+            (when-not (zero? (check-key handle (str a) (if left (str left) "")
+                                       (if right (str right) "") (if (:db/unique spec) 1 0)))
+              (throw (ex-info (columns/last-error) {:attribute a})))))))))
+
+(defn owner [txn groups attr v]
+  (let [[first second] (if (vector? v) v [v 0])]
+    (when (and (integer? first) (integer? second))
+      (with-columns txn groups #(checked-edn (key-owner % (str attr) first second))))))
 
 (defn stage! [[txn dbi :as native] dir group]
   (let [directory (io/file dir)

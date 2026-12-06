@@ -111,7 +111,7 @@ int main(int argc, char **argv) {
       require(bool(manifest >> type), "Incomplete attribute schema");
       require(names.emplace(name, true).second,
               "Duplicate attribute in schema");
-      require(type == 's' || type == 'l' || type == 'r' || type == 'd',
+      require(type == 's' || type == 'l' || type == 'r' || type == 'd' || type == 't',
               "Unknown type for " + name);
       cols.emplace_back(name, type);
     }
@@ -154,6 +154,12 @@ int main(int argc, char **argv) {
           }
           offset = checked_add(offset, checked_add(4, n, "string record size"),
                                "string offsets");
+        } else if (col.type == 't') {
+          auto tuple = read(16);
+          value = offset;
+          if (pass)
+            strings.write(tuple, 16);
+          offset = checked_add(offset, 16, "tuple offsets");
         } else {
           value = be64(read(8));
           if (col.type == 'r' && (!value || value > INT64_MAX))

@@ -557,15 +557,32 @@
                    (every? #(contains? schema %) attrs))))
           forms))
 
+(defn- column-key-owner [txn h attr value]
+  (let [e ((transactional-column :owner) txn (get-in h [:transactional-base :groups]) attr value)]
+    (if (and e (contains? (get (lookup-entity txn e h) attr) value))
+      e
+      (lmdb/reduce-entries txn "e/" "e/~"
+        (fn [_ key _]
+          (let [id (parse-long (subs key 2))]
+            (when (contains? (get (lookup-entity txn id h) attr) value)
+              (reduced id))))
+        nil))))
+
 (defn- write-column-points! [^Connection conn txn h prior forms revision]
   (let [schema (:schema h)
         before (if (and prior (= (:revision h) (:revision prior))) prior (snapshot conn h nil))
         ids (distinct (map #(if (map? %) (:db/id %) (second %)) forms))
         start (into {} (keep (fn [e] (when-let [attrs (lookup-entity txn e h)] [e attrs]))) ids)
         {:keys [entities high-id tempids changed tx-data]}
-        (tx/apply-tx schema start (:high-id h) forms {})
+        (tx/apply-tx schema start (:high-id h) forms (tx/identity-index schema start))
         revision (or revision (inc (:revision h)))
         after (assoc h :revision revision :high-id high-id)]
+    (doseq [{:keys [e a v added]} tx-data :when (and added (get-in schema [a :db/unique]))]
+      (when-let [owner (column-key-owner txn h a v)]
+        (when (and (not= e owner)
+                   (or (not (contains? start owner))
+                       (contains? (get-in entities [owner a]) v)))
+          (throw (ex-info "Conflicting unique column value" {:attribute a :value v :owner owner})))))
     (doseq [e changed] (store-entity! txn h revision e (get entities e)))
     (lmdb/store! txn header-key (encode after))
     {:db-before before
@@ -858,6 +875,19 @@
                   (reset! (.-cached ^Connection conn) {:view after})
                   after)))))))))
 
+(defn- column-schema? [schema]
+  (every? (fn [[_ {:keys [db/valueType db/unique db/tupleAttrs] :as spec}]]
+            (and (every? #{:db/valueType :db/unique :db/tupleAttrs} (keys spec))
+                 (or (nil? unique) (and (= unique :db.unique/value)
+                                       (#{:db.type/long :db.type/ref :db.type/tuple} valueType)))
+                 (if (= :db.type/tuple valueType)
+                   (and (= 2 (count tupleAttrs))
+                        (every? #(#{:db.type/ref :db.type/long} (get-in schema [% :db/valueType]))
+                                tupleAttrs))
+                   (and (nil? tupleAttrs)
+                        (#{:db.type/long :db.type/ref :db.type/string :db.type/double} valueType)))))
+          schema))
+
 (defn fill-transactional-columns!
   "Admit prepared single-valued typed facts into a transactional store.
    Later admissions may add disjoint attributes until an ordinary write.
@@ -877,12 +907,8 @@
                                      (and (:groups prior) (= (:revision h) (:revision prior))))
                                  (not (get-in h [:opts :wal?]))
                                  (not (get-in h [:opts :kv-opts :wal?]))
-                                 (every? (fn [[_ spec]]
-                                           (and (= #{:db/valueType} (set (keys spec)))
-                                                (contains? #{:db.type/long :db.type/ref :db.type/string :db.type/double}
-                                                           (:db/valueType spec))))
-                                         schema))
-                    (throw (ex-info "Typed Datom admission requires a plain-schema store without ordinary writes or WAL" {})))
+                                 (column-schema? schema))
+                    (throw (ex-info "Typed Datom admission requires a supported single-valued schema without ordinary writes or WAL" {})))
                   (let [{:keys [facts high-id attributes] types :schema :as receipt}
                         ((transactional-column :stage!) txn dir revision)
                         declared (update-vals schema :db/valueType)
@@ -898,6 +924,7 @@
                                 :identity (or (:identity prior) (str (java.util.UUID/randomUUID)))}
                           after (assoc h :revision revision :high-id (max high-id (:high-id h))
                                          :transactional-base base)]
+                      ((transactional-column :validate-keys!) txn (:groups base) schema)
                       (lmdb/store! txn header-key (encode after))
                       (with-meta (assoc receipt :revision revision) {::admission-header after}))))))]
         (reset! (.-cached conn) nil)
@@ -1129,7 +1156,10 @@
         (throw (ex-info "Lookup ref requires a unique attribute" {:lookup id})))
       (when (some? v)
         (if-let [result (with-snapshot-txn database
-                          (fn [txn h] (when-some [rows (ava-scan txn h a v)] [(ffirst rows)])))]
+                          (fn [txn h]
+                            (if (:transactional-base h)
+                              [(column-key-owner txn h a v)]
+                              (when-some [rows (ava-scan txn h a v)] [(ffirst rows)]))))]
           (first result)
           (get (:identity-index (snapshot-data database)) [a v]))))
     :else (throw (ex-info "Invalid entity identifier" {:entity id}))))

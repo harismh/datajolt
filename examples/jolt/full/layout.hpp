@@ -11,7 +11,7 @@ inline constexpr char v2_magic[] = "DTLV-JOLT-BULK-MIXED-LE-V2";
 inline uint8_t value_width(char type, uint64_t maximum, bool force_wide = false) {
   if (type == 'l' || type == 'd')
     return 8; // preserve signed integers and IEEE-754 doubles
-  if (type != 's' && type != 'r')
+  if (type != 's' && type != 'r' && type != 't')
     throw std::runtime_error("Invalid value type for width selection");
   if (force_wide || maximum > std::numeric_limits<uint32_t>::max())
     return 8;
@@ -21,7 +21,7 @@ inline uint8_t value_width(char type, uint64_t maximum, bool force_wide = false)
 inline bool valid_value_width(char type, uint8_t width) {
   if (type == 'l' || type == 'd')
     return width == 8;
-  return (type == 's' || type == 'r') && (width == 4 || width == 8);
+  return (type == 's' || type == 'r' || type == 't') && (width == 4 || width == 8);
 }
 
 inline uint64_t checked_add(uint64_t a, uint64_t b, const std::string &what) {

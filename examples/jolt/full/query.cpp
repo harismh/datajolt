@@ -65,7 +65,7 @@ struct Store {
                   (n ? lo > 0 && n <= hi - lo + 1 : lo == 0 && hi == 0),
               "Invalid attribute range");
       require(seen.insert(name).second &&
-                  std::string(mixed ? "slrd" : "slr").find(type) != std::string::npos,
+                  std::string(mixed ? "slrdt" : "slr").find(type) != std::string::npos,
               "Invalid attribute");
       require(n <= facts - total, "Incomplete bulk catalog");
       auto next = std::make_unique<Column>(source, a++, name, type, width, lo, hi, n);
@@ -84,13 +84,18 @@ struct Store {
     require(f.eof() && total == facts && !columns.empty(),
             "Incomplete bulk catalog");
   }
-  const Column *col(const std::string &name) const {
+  const Column *raw_col(const std::string &name) const {
     auto it = columns.find(name);
     require(it != columns.end(), "Unknown bulk attribute " + name);
     return it->second.get();
   }
+  const Column *col(const std::string &name) const {
+    const auto *c = raw_col(name);
+    require(c->type != 't', "Tuple columns require the general Datalog evaluator");
+    return c;
+  }
 };
-enum Kind { Nil, Int, String, Key, Bool, Double };
+enum Kind { Nil, Int, String, Key, Bool, Double, Pair };
 struct Val {
   Kind k = Nil;
   int64_t i = 0;
@@ -110,6 +115,11 @@ Val cell(const Store &store, const Column *c, uint64_t e) {
     std::memcpy(&value, &raw, sizeof(value));
     return real(value);
   }
+  if (c->type == 't') {
+    const auto &pool = *c->strings;
+    require(raw <= pool.size && pool.size - raw >= 16, "Invalid tuple offset");
+    return {Pair, 0, {pool.data + raw, 16}};
+  }
   if (c->type != 's')
     return num(static_cast<int64_t>(raw));
   const auto &strings = *c->strings;
@@ -120,6 +130,9 @@ Val cell(const Store &store, const Column *c, uint64_t e) {
   if (n > strings.size - raw - 4)
     throw std::runtime_error("Invalid string length");
   return {String, 0, {p + 4, n}};
+}
+static std::pair<int64_t, int64_t> pair_values(Val v) {
+  return {static_cast<int64_t>(be64(v.s.data())), static_cast<int64_t>(be64(v.s.data() + 8))};
 }
 double floating(Val v) { return v.k == Int ? static_cast<double>(v.i) : v.d; }
 bool numeric(Val v) { return v.k == Int || v.k == Double; }
@@ -144,10 +157,16 @@ int order(Val a, Val b) {
         return 3;
       case String:
         return 4;
+      case Pair:
+        return 5;
       }
       return 0;
     };
     return rank(a.k) < rank(b.k) ? -1 : 1;
+  }
+  if (a.k == Pair) {
+    const auto x = pair_values(a), y = pair_values(b);
+    return (x > y) - (x < y);
   }
   if (a.k != String && a.k != Key)
     return (a.i > b.i) - (a.i < b.i);
@@ -1322,6 +1341,10 @@ struct Plan {
     }
     if (v.k == Key)
       return std::string(v.s);
+    if (v.k == Pair) {
+      const auto [first, second] = pair_values(v);
+      return "[" + std::to_string(first) + " " + std::to_string(second) + "]";
+    }
     if (v.k == Bool)
       return v.i ? "true" : "false";
     require(v.k == String, "Unexpected aggregate output type");
@@ -1508,11 +1531,80 @@ extern "C" const char *dtlv_bulk_summary(void *ptr) {
       case 'l': schema += ":db.type/long "; break;
       case 'r': schema += ":db.type/ref "; break;
       case 'd': schema += ":db.type/double "; break;
+      case 't': schema += ":db.type/tuple "; break;
       default: throw std::runtime_error("Invalid transactional column type");
       }
     }
     result = "{:facts " + std::to_string(facts) + " :high-id " +
              std::to_string(highest) + " :schema " + schema + "} :attributes " + counts + "}}";
+  } catch (const std::exception &e) {
+    result = "!" + std::string(e.what());
+  }
+  return result.c_str();
+}
+
+extern "C" int dtlv_bulk_check_key(void *ptr, const char *attribute,
+                                      const char *first, const char *second,
+                                      int unique) {
+  try {
+    const auto &store = *static_cast<Store *>(ptr);
+    const auto *key = store.raw_col(attribute);
+    const bool derived = *first != 0;
+    std::vector<std::pair<int64_t, int64_t>> values;
+    if (unique)
+      values.reserve(key->count);
+    if (derived) {
+      const auto *a = store.raw_col(first);
+      const auto *b = store.raw_col(second);
+      require(key->type == 't' && (a->type == 'l' || a->type == 'r') &&
+                  (b->type == 'l' || b->type == 'r'), "Invalid derived pair schema");
+      const Column *shorter = a->count <= b->count ? a : b;
+      uint64_t complete = 0;
+      for (uint64_t e = shorter->lo; shorter->count && e <= shorter->hi; ++e)
+        if (a->has(e) && b->has(e)) {
+          require(key->has(e), "Missing derived pair in " + key->name);
+          ++complete;
+        }
+      require(complete == key->count, "Extra derived pair in " + key->name);
+      for (uint64_t e = key->lo; key->count && e <= key->hi; ++e)
+        if (key->has(e)) {
+          const auto value = pair_values(cell(store, key, e));
+          require(a->has(e) && b->has(e) &&
+                      value.first == static_cast<int64_t>(a->raw(e)) &&
+                      value.second == static_cast<int64_t>(b->raw(e)),
+                  "Derived pair differs from source fields in " + key->name);
+          if (unique)
+            values.push_back(value);
+        }
+    } else if (unique) {
+      require(key->type == 'l' || key->type == 'r', "Unsupported unique column type");
+      for (uint64_t e = key->lo; key->count && e <= key->hi; ++e)
+        if (key->has(e))
+          values.emplace_back(static_cast<int64_t>(key->raw(e)), 0);
+    }
+    std::sort(values.begin(), values.end());
+    require(std::adjacent_find(values.begin(), values.end()) == values.end(),
+            "Duplicate unique value in " + key->name);
+    return 0;
+  } catch (const std::exception &e) {
+    result = e.what();
+    return 1;
+  }
+}
+
+extern "C" const char *dtlv_bulk_key_owner(void *ptr, const char *attribute,
+                                            int64_t first, int64_t second) {
+  try {
+    const auto &store = *static_cast<Store *>(ptr);
+    const auto *key = store.raw_col(attribute);
+    result = "nil";
+    for (uint64_t e = key->lo; key->count && e <= key->hi; ++e)
+      if (key->has(e) &&
+          (key->type == 't' ? pair_values(cell(store, key, e)) == std::pair{first, second}
+                            : static_cast<int64_t>(key->raw(e)) == first)) {
+        result = std::to_string(e);
+        break;
+      }
   } catch (const std::exception &e) {
     result = "!" + std::string(e.what());
   }
