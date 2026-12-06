@@ -240,6 +240,168 @@
         "result": "Standalone, interactive native fixture and full regression suite passed. Native retained d/q returned ([\"𐀀\" 1 :x false]) with independently folded columns, a sequential empty (), tuple and scalar nil on empty, and [] for empty collection. Verified tuple, scalar and collection populated shapes, UTF-16 string MIN, false and nil value handling, mixed typed columns, rejection of grouped/unsupported forms, unchanged variable relations, native AVE probes without full entity enumeration, and pre-write snapshot fallback. The join retains only the current minima vector rather than collecting joined rows."
       },
       "verification": "Astra ran 15 unchanged upstream JOB queries on JVM and Jolt against an empty DB and a reopened 41-entity, 84-fact DB. All 30 public results matched, with 13 nonempty on the populated DB. Original 2b and triple-MIN 32a selected U+10000 over U+E000; 13a combined independent minima from two joined rows. Checked empty and populated relation, tuple, scalar and collection shapes, nil and false values, and reran the full native regression suite with minimum.clj included."
+    },
+    {
+      "id": "JOLT-12",
+      "role": "astra",
+      "state": "done",
+      "title": "Execute and verify all 113 unchanged native JOB queries",
+      "paths": [
+        "examples/jolt/*",
+        "src/datalevin/jolt/*"
+      ],
+      "accept": "Compare every public Jolt result after reopen with a separate JVM oracle on representative fixtures covering nonempty joins and missing values. Deliver a separate full-data replay and per-query timed results; track independently from fixture parity. No JVM answer delegation or query-name special cases.",
+      "requires": [
+        "JOLT-13",
+        "JOLT-14",
+        "JOLT-15",
+        "JOLT-16",
+        "JOLT-17"
+      ],
+      "evidence": {
+        "paths": [
+          "examples/jolt/README.md",
+          "examples/jolt/full/README.md",
+          "examples/jolt/full/results/2026-12-06/timings.csv",
+          "examples/jolt/full/results/2026-12-06/jvm-rows.edn"
+        ],
+        "check": "script/test-jolt; python3 examples/jolt/test/job.py; python3 examples/jolt/full/test_bulk.py; python3 examples/jolt/full/extract.py --self-test; complete raw CSV export, native bulk build, fresh JVM oracle and native full/run.clj --series as documented.",
+        "result": "113/113 original queries match on empty and reopened transactional Jolt DLMDB fixtures (26 nonempty; known and all-null years verified). All 113 match on the full 277,878,454-fact immutable column store in each timed pass (108 nonempty). Full canonical export replicated from all 21 CSVs with exact bytes. Retained native d/q totals 27.851447 and 27.802364 seconds. Sol and Luna dispatched on real separate cards."
+      },
+      "verification": "Coordinator independently verified transactional fixtures, full public JVM/canonical results, all 339 retained-series Jolt comparisons including warm-up, the complete per-query timing table, and the fresh data provenance. All implementation, cross-engine tests and full-data cards are accepted."
+    },
+    {
+      "id": "JOLT-13",
+      "role": "sol",
+      "state": "done",
+      "title": "Implement JOB predicates, nested calls, and scalar function bindings",
+      "paths": [
+        "src/datalevin/jolt/query.cljc",
+        "src/datalevin/jolt/expressions.cljc",
+        "examples/jolt/test/expressions.clj"
+      ],
+      "accept": "Audit upstream forms. Add genuine public native expression evaluation, including multi-arity comparisons, nested boolean calls, SQL pattern/membership and get-else binding. Coordinate qualified nullable aggregate support with Astra. Probe error paths, Unicode and missing values in a real REPL.",
+      "requires": [
+        "JOLT-11"
+      ],
+      "evidence": {
+        "paths": [
+          "src/datalevin/jolt/query.cljc",
+          "src/datalevin/jolt/expressions.cljc",
+          "examples/jolt/test/expressions.clj"
+        ],
+        "check": "Using Jolt v0.8.33 with DATALEVIN_DLMDB_LIBRARY set, from examples/jolt ran jolt run test/expressions.clj <fresh-db>, and in the interactive Jolt REPL evaluated (binding [*command-line-args* [<fresh-db>]] (load-file \"test/expressions.clj\")). From the branch root ran script/test-jolt. Audited all 113 original benchmark q-* definitions with strings/comments masked and read upstream LikeFSM, built-ins and query resolver.",
+        "result": "Targeted CLI and native REPL passed, and the existing full smoke suite passed. Inventory found 190 like, 17 not-like, 114 in, 77 <, 28 <=, 41 or, 15 and, 24 not=, 4 =, 9 missing?, 1 get-else, and one qualified nullable SQL MIN alongside ordinary MIN. Native tests verified multiarg comparisons, nested eager Boolean calls, resolved/unbound variables, scalar outputs matched against existing bindings, false versus nil, missing properties, rejected nil defaults, Unicode LIKE codepoint matching and literal/escape handling, and stale/current snapshot consistency. Nullable mixed MIN returned ([\"A🧪\\\\nB%_!\" 1995]); a real group with entirely SQL-null year returned ([\"Zebra\" nil]); an empty group returned (). Source calls use the query reader and numeric entity IDs. No regex calls appeared in the 113 audited definitions."
+      },
+      "verification": "Astra independently ran the full native Jolt suite with expressions.clj and compared all 113 original DLMDB queries against the JVM through a real Jolt REPL, including known-year and all-null-year cases."
+    },
+    {
+      "id": "JOLT-14",
+      "role": "luna",
+      "state": "done",
+      "title": "Compare all original JOB forms with diverse native and JVM fixtures",
+      "paths": [
+        "examples/jolt/test/job.clj",
+        "examples/jolt/test/job-jvm.clj",
+        "examples/jolt/test/job.py"
+      ],
+      "accept": "Replace the 15-case allowlist by all 113 resolved original forms, use genuine benchmark schema, and compare exact rows. Include meaningful nonempty witnesses across families and nullable get-else, with cold reopen. Exercise a persistent Jolt REPL and independently generate JVM oracle.",
+      "requires": [
+        "JOLT-11"
+      ],
+      "evidence": {
+        "paths": [
+          "examples/jolt/test/job.clj",
+          "examples/jolt/test/job-jvm.clj",
+          "examples/jolt/test/job.py"
+        ],
+        "check": "env DATALEVIN_DLMDB_LIBRARY=<native-dlmdb> JOLT=<jolt-binary> python3 test/job.py --jvm-root <upstream> --jvm-cp <jvm-cp-file> (from examples/jolt)",
+        "result": "Real JVM and Jolt public APIs matched exact machine-readable rows for all 113 original unchanged JOB forms on empty and populated data. JVM oracle: all 113 empty, 26 populated nonempty. Jolt reports JOB-CHECK-PASSED 113; reopened populated fixture has 74 input maps and 165 datoms, join control [\"Alpha\" \"Zulu\"]. q-1a known year [[\"(co-production)\" \"Zulu\" 2012]], all-null separate reopened q-1a [[\"(co-production)\" \"Only Null Year\" nil]]. Nested q-7a/q-7c, missing? q-11a/q-11b, public shapes, and every other query match. No authentic benchmark query was changed."
+      },
+      "verification": "Astra independently ran job.py on Jolt v0.8.33 and JVM fc56446e; all 113 named rows matched on empty and reopened 74-entity, 165-fact fixtures, with 26 nonempty; the separate all-null q1a returned the JVM nil year."
+    },
+    {
+      "id": "JOLT-15",
+      "role": "astra",
+      "state": "done",
+      "title": "Load full IMDb and measure the 113 native Jolt queries",
+      "paths": [
+        "examples/jolt/full/*",
+        "src/datalevin/core.jolt",
+        "src/datalevin/jolt/*",
+        "examples/jolt/README.md"
+      ],
+      "accept": "Use the complete local data in a separate Jolt store or compatible native read-only access, collect actual public native per-query execution timings and exact rows against the independent full JVM oracle; report data and any concrete scale limits.",
+      "requires": [
+        "JOLT-11"
+      ],
+      "evidence": {
+        "paths": [
+          "src/datalevin/core.jolt",
+          "src/datalevin/jolt/columns.jolt",
+          "src/datalevin/jolt/query_source.cljc",
+          "examples/jolt/full/build",
+          "examples/jolt/full/import.cpp",
+          "examples/jolt/full/query.cpp",
+          "examples/jolt/full/columns.hpp",
+          "examples/jolt/full/schema.clj",
+          "examples/jolt/full/run.clj",
+          "examples/jolt/full/oracle.clj",
+          "examples/jolt/full/oracle.py",
+          "examples/jolt/full/results/2026-12-06/timings.csv",
+          "examples/jolt/full/results/2026-12-06/jvm-rows.edn"
+        ],
+        "check": "Build examples/jolt/full/build, import the complete canonical facts.bin, regenerate all 113 JVM rows with full/oracle.py, then jolt run full/run.clj STORE QUERIES ORACLE PREFIX --series. Full commands and sizes are in examples/jolt/full/README.md.",
+        "result": "277,878,454 facts, 81 attributes, 4,796,402,795 bytes, and 12.77 seconds to import after CSV extraction. All 113 exact through public native Jolt d/q, with 108 nonempty and five empty. Sum of native d/q times: 27.878024s warm-up, 27.851447s and 27.802364s retained. Reader is the separately identified immutable native EAV-column snapshot."
+      },
+      "verification": "Fresh full JVM rows equal the 113 original upstream assertions. Final native code at b6404cad matched all 113 on each of three warm-page passes and retained complete per-query timings. Sol independent JOLT-16 and Astra replay verified 17 adversarial bulk/DLMDB queries and malformed-store rejection."
+    },
+    {
+      "id": "JOLT-16",
+      "role": "sol",
+      "state": "done",
+      "title": "Validate immutable bulk joins and resource ownership independently",
+      "requires": [
+        "JOLT-11"
+      ],
+      "paths": [
+        "examples/jolt/full/test_bulk.py",
+        "examples/jolt/full/test_bulk.clj"
+      ],
+      "accept": "Build synthetic native typed EAV input and exercise both acyclic and cyclic queries, including a cycle with no compatible tuple despite arc consistency, null values and closure/reopen. Test rejected duplicate cardinality-one input and incomplete stream fail before publishing. Use actual Jolt public d/q.",
+      "evidence": {
+        "paths": [
+          "examples/jolt/full/test_bulk.py",
+          "examples/jolt/full/test_bulk.clj"
+        ],
+        "check": "With DATALEVIN_DLMDB_LIBRARY=/Users/hareisu/Developer/datalevin/common-lisp/.cache/native/libdlmdb.dylib, run python3 examples/jolt/full/test_bulk.py --jolt /private/tmp/dtlv-jolt-dec06-PhW4cA/jolt-v0.8.33-aarch64-macos/jolt. The harness rebuilds both C++ targets privately and runs assertions in actual Jolt REPL.",
+        "result": "Passed 17 public bulk d/q comparisons against independently executing ordinary native LMDB d/q, using the same 59 verified facts with manually asserted expected answers. Three-way cyclic fixture has identical nonempty marginal support but no witness for the rotating edges; adding two true edges returns Able/-10/300 from valid witnesses and excludes an invalid lower candidate. Also passed disconnected components (including unsatisfiable/empty), acyclic and cyclic independently attained minima, repeated references, optional shared reference default vs stored, missing/get-else and SQL nullable/all-null minima, signed endpoints and UTF-16/escaped/empty strings. Two open handles, double-close, close rejection and reopen passed. Negative and zero refs, invalid IDs/attrs, exact/conflicting duplicates, truncated facts/schema, duplicate schema and attempted overwrite were rejected without staging leftovers or publication. Missing store, truncated column, trailing incomplete catalog row and invalid catalog range were rejected."
+      },
+      "verification": "Astra rebuilt both C++ binaries from source and replayed test_bulk.py with Jolt v0.8.33. Seventeen ordinary-DLMDB comparisons, including real/rejected cyclic witnesses and optional references, passed; malformed, duplicated, truncated and pre-existing output checks passed."
+    },
+    {
+      "id": "JOLT-17",
+      "role": "luna",
+      "state": "done",
+      "title": "Replay extraction from the 21 upstream raw IMDb CSVs",
+      "requires": [
+        "JOLT-11"
+      ],
+      "paths": [
+        "examples/jolt/full/extract.clj",
+        "examples/jolt/full/extract.py",
+        "examples/jolt/full/oracle.py"
+      ],
+      "accept": "Add a fresh-checkout exporter of the canonical EAV stream directly from upstream Datalevin JOB table mappings without invoking Datalog or loading a DB. Verify small extraction against independent expected encodings and document full reproduction.",
+      "evidence": {
+        "paths": [
+          "examples/jolt/full/extract.clj",
+          "examples/jolt/full/extract.py"
+        ],
+        "check": "python3 full/extract.py <21-csv-directory> <fresh-output-dir> --jvm-root <upstream-checkout> --jvm-cp <jvm-cp-file>; then run env JOLT=<jolt-binary> python3 full/extract.py --self-test --jvm-root <upstream-checkout> --jvm-cp <jvm-cp-file> (from examples/jolt)",
+        "result": "Added examples/jolt/full/extract.clj and full/extract.py; fact generation reuses the upstream 21 table add functions, schema, and validate-ids! directly, with no database or query calls. Fact and manifest outputs stage in a fresh sibling directory and publish by atomic rename. Also factored shared JVM classpath/launch helpers in full/oracle.py under integrator scope, preserving its CLI and fresh output protections. Tiny probe: 21 one-row CSVs produced 81 facts/1,383 bytes; exact independent big-endian typed EAV bytes matched; Jolt full/schema.clj accepted all 81 attributes; real upstream validator rejected an out-of-range title ID and no output/stage remained. Full command: python3 full/extract.py /private/tmp/sol-bench-sources.vDKIua/job-csv /private/tmp/dtlv-jolt-dec06-PhW4cA/qualified-export --jvm-root /private/tmp/dtlv-dec06-bench-3o9oai1g/upstream --jvm-cp /private/tmp/dtlv-jolt-dec06-PhW4cA/jvm.cp (from examples/jolt). Completed in 1m50.70s: 277,878,454 facts, 81 attributes, 5,991,691,152 bytes. Full stream SHA-256 dafe600fad3b950bcdfc22a0d514df03d81fdbe7e592df76ed547e51cfa5b52c exactly matches job-facts.bin, byte-for-byte; schema.edn SHA-256 09330392b5bfe88d6c2a11fb95103804981e70f7a84d84d2b1cd3191cfb017e5 exactly matches job-schema.edn."
+      },
+      "verification": "Astra replayed the standalone 21-table self-test and compared the regenerated full stream and schema against their independent predecessors byte for byte; all matched. The final JVM runner also checked every public result against original upstream test assertions."
     }
   ]
 }

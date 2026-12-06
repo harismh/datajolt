@@ -1,0 +1,72 @@
+# Full IMDb JOB on Jolt
+
+All 113 unchanged Datalevin JOB forms returned the same rows as a separate JVM run on the May 2013 IMDb dataset. There were 108 nonempty relations and five empty relations. This run used Jolt v0.8.33 on a 14-core Apple M4 Pro with 24 GiB of RAM running macOS 27.0.1 with Apple clang 21.0.0. The shared Datalog parser and benchmark query registry descend from upstream commit `fc56446e29e0384e4ce5e373c29b6c524c263255`. [Upstream benchmark](https://github.com/datalevin/datalevin/tree/fc56446e29e0384e4ce5e373c29b6c524c263255/benchmarks/JOB-bench)
+
+| Sum of 113 public `d/q` calls | Warm-up | First retained pass | Second retained pass | Retained mean |
+| --- | ---: | ---: | ---: | ---: |
+| Jolt with immutable native columns | 27.878 s | 27.851 s | 27.802 s | 27.827 s |
+| Upstream JVM on DLMDB, same host and data | 24.878 s | 24.563 s | 30.606 s | 27.584 s |
+
+Jolt’s two retained totals fall within the two JVM observations. Each timer starts before parsing the original form and stops when its rows return. The oracle comparison, startup, data loading, and snapshot open/close are outside the timers. One Jolt process runs the three passes against the same mapping with no query-result cache. All 113 freshly generated JVM results also match the original upstream test assertions. The two earlier JVM control passes used sampling seeds 397 and 396 with the result cache disabled and the plan cache cleared per query. Host page caches were warm. These timings cover the read-only benchmark. The [per-query data](results/2026-12-06/timings.csv) and [independently regenerated JVM rows](results/2026-12-06/jvm-rows.edn) are included.
+
+## What executed
+
+The little-endian snapshot format stores entity-offset arrays, presence bitmaps, and UTF-8 value bytes. The importer read all **277,878,454** facts from the canonical 21-table stream. It wrote an immutable 81-attribute snapshot of **4,796,402,795 bytes** in **12.77 s** across two passes over the pre-existing binary stream. The separate raw-CSV extraction pass took 110.70 s and reproduced the canonical binary stream and schema byte for byte. The mutable port uses DLMDB and has its own independently verified [113-query fixture](../README.md#imdb-join-order-benchmark-coverage).
+
+Public `datalevin.core/q` dispatches on the supplied snapshot. For an immutable column snapshot, Jolt parses and validates the Datalog and lowers its patterns, scalar conditions, function bindings and aggregates. The project's C++17 library evaluates this plan directly over memory-mapped columns. It groups patterns that bind the same entity, applies literal and predicate filters, and repeatedly intersects the sets of values on shared join variables. On an acyclic join, the surviving rows have full witnesses. On a cyclic join, the executor verifies a complete consistent binding before accepting each minimum. Each output column computes its own minimum. The runner passes the original form and native database to `d/q`. It reads the saved JVM rows separately to check the answer.
+
+The bulk format supports one value per entity and attribute for strings, signed 64-bit integers and positive entity references. Presence bitmaps distinguish missing values from stored numeric values. Values are addressed by entity offset within each attribute, which suits the dense table-local ID ranges in this dataset. Shared joins support 32-bit entity IDs and references. The reader handles relational, ungrouped `min` and the JOB nullable `sql-min` projection, constant-attribute entity patterns, same-entity predicate inputs and the scalar `get-else` used by the benchmark. Use the ordinary DLMDB port for updates, cardinality-many attributes, and the wider general-purpose query shapes described in the port guide.
+
+## Reproduce
+
+From the repository root, compile the JVM classes once with `clojure -T:build compile-java`. Use the Jolt and DLMDB setup in the [port guide](../README.md#start-a-repl). The examples below assume `JOLT` is an absolute executable path and `WORK` is a writable directory with space for the raw CSVs, binary stream, bulk snapshot, and JVM store.
+
+Build the native operators in a separate output directory. Set the library path printed by the build script for the Jolt process.
+
+```sh
+export JOLT=/absolute/path/to/jolt
+export DATALEVIN_DLMDB_LIBRARY=/absolute/path/to/libdlmdb.dylib
+export WORK="$(mktemp -d)"
+export DATALEVIN_JOLT_COLUMNS_LIBRARY="$(examples/jolt/full/build "$WORK/build")"
+```
+
+Extract the 21 CSVs from the May 2013 [CWI IMDb archive](https://event.cwi.nl/da/job/imdb.tgz). The tested archive's SHA-256 is `25f9d893c54f903366e0c263f88db0d429dbc2b159d4987ebc1e203242a7e988`. The exporter evaluates upstream's table mappings to produce a typed fact stream and attribute manifest. An existing canonical stream can be passed directly to the next step.
+
+```sh
+python3 examples/jolt/full/extract.py /absolute/path/to/the/21-csvs "$WORK/input"
+```
+
+The verified binary stream is 5,991,691,152 bytes with SHA-256 `dafe600fad3b950bcdfc22a0d514df03d81fdbe7e592df76ed547e51cfa5b52c`. The attribute manifest must correspond to the same stream. To check the original CSV mappings and wire encoding on a tiny 21-table input, run `python3 examples/jolt/full/extract.py --self-test`.
+
+```sh
+(
+  cd examples/jolt
+  "$JOLT" run full/schema.clj "$WORK/input/schema.edn" "$WORK/schema.tsv"
+)
+"$WORK/build/import" "$WORK/input/facts.bin" "$WORK/schema.tsv" "$WORK/imdb-columns"
+```
+
+Prepare a separate upstream JVM database with `clj -Xdb` from the benchmark project, using the 21 CSVs in its `data/` directory and a fresh `db/` destination. The oracle script accepts its absolute database path. It loads the actual query registry, resolves its vars, and executes every unmodified query in the JVM. If classes are compiled in another checkout, pass `--jvm-root PATH`; `--jvm-cp FILE` can supply saved output from `clojure -Spath -M:dev` in that checkout.
+
+```sh
+python3 examples/jolt/full/oracle.py /absolute/path/to/populated/jvm-db \
+  "$WORK/queries.edn" "$WORK/expected.edn"
+(
+  cd examples/jolt
+  "$JOLT" run full/run.clj "$WORK/imdb-columns" "$WORK/queries.edn" \
+    "$WORK/expected.edn" "$WORK/job" --series
+)
+```
+
+The series writes `job-warm.csv`, `job-1.csv` and `job-2.csv`. A mismatch stops the run before the corresponding CSV row is recorded. For a single pass, give a new CSV filename and omit `--series`. Append query symbols such as `q-1a q-17e` to select a subset for debugging.
+
+In a Jolt REPL started from `examples/jolt`, query the immutable snapshot directly. This path requires the snapshot and query form only.
+
+```clojure
+(require '[datalevin.core :as d] '[datalevin.jolt.columns :as columns])
+(with-open [db (columns/open-db "/absolute/path/to/imdb-columns")]
+  (d/q '[:find (min ?name) :where [?e :company-type/kind ?name]] db))
+;; (["distributors"])
+```
+
+Run `python3 examples/jolt/full/test_bulk.py` for a small independent cross-check. It rebuilds the native code and compares 17 queries against the ordinary Jolt DLMDB evaluator, including a cycle whose pairwise support admits a false witness, disconnected joins, UTF-16 minima, duplicate input rejection, malformed storage, and close/reopen ownership.
