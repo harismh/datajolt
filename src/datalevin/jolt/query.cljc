@@ -1,6 +1,7 @@
 (ns datalevin.jolt.query
   "Positive Datalog patterns over an immutable entity and attribute/value snapshot."
-  (:require [datalevin.parser :as p]))
+  (:require [datalevin.jolt.expressions :as expr]
+            [datalevin.parser :as p]))
 
 (defn- bucket-cardinality [buckets]
   (reduce-kv (fn [n _ bucket] (+ n (count bucket))) 0 buckets))
@@ -59,28 +60,23 @@
     (unsupported "clause" clause))
   (into (mapv term (:pattern clause)) (repeat (- 3 (count (:pattern clause))) [:any nil])))
 
-(def ^:private comparison-ops #{"=" "not=" "<" "<=" ">" ">=" "==" "!="})
-
-(defn- predicate [clause]
-  (let [op (when (instance? datalevin.parser.PlainSymbol (:fn clause))
-             (some-> (get-in clause [:fn :symbol]) str))
-        args (:args clause)]
-    (when-not (and (instance? datalevin.parser.Predicate clause)
-                   (contains? comparison-ops op)
-                   (= 2 (count args)))
-      (unsupported "predicate" clause))
-    {:kind :predicate
-     :op op
-     :args (mapv (fn [arg]
-                   (cond
-                     (instance? datalevin.parser.Variable arg) [:var (:symbol arg)]
-                     (instance? datalevin.parser.Constant arg) [:constant (:value arg)]
-                     :else (unsupported "predicate argument" arg))) args)}))
-
 (defn- compile-clause [clause]
-  (if (instance? datalevin.parser.Pattern clause)
+  (cond
+    (instance? datalevin.parser.Pattern clause)
     {:kind :pattern :terms (pattern clause)}
-    (predicate clause)))
+
+    (instance? datalevin.parser.Predicate clause)
+    (assoc (expr/compile-call (:fn clause) (:args clause)) :kind :expression)
+
+    (instance? datalevin.parser.Function clause)
+    (let [binding (:binding clause)]
+      (when-not (and (instance? datalevin.parser.BindScalar binding)
+                     (instance? datalevin.parser.Variable (:variable binding)))
+        (unsupported "function binding (expected a scalar variable)" binding))
+      (assoc (expr/compile-call (:fn clause) (:args clause))
+             :kind :expression :binding (:symbol (:variable binding))))
+
+    :else (unsupported "clause" clause)))
 
 (defn- value-of [row [kind x]]
   (case kind :constant x :var (get row x) nil))
@@ -137,50 +133,42 @@
                      :else best)))
                nil patterns)))
 
-(defn- compare-ordered [x y]
-  ;; Comparison follows Clojure ordering for same-type values and numeric
-  ;; cross-types. Datalevin's full cross-type comparator is JVM-only.
-  (when-not (or (= (type x) (type y))
-                (and (number? x) (number? y)))
-    (unsupported "comparison types (expected matching types or numbers)" [x y]))
-  (compare x y))
+(defn- check-expression-vars [available expressions]
+  (loop [available available remaining expressions]
+    (when (seq remaining)
+      (let [ready (filterv #(every? available (:vars %)) remaining)]
+        (when (empty? ready)
+          (unsupported "unbound predicate variable"
+                       (vec (remove available (into #{} (mapcat :vars) remaining)))))
+        (recur (into available (keep :binding) ready)
+               (filterv #(not (every? available (:vars %))) remaining))))))
 
-(defn- compare-values [op x y]
-  (case op
-    "=" (= x y)
-    "not=" (not= x y)
-    "==" (clojure.core/== x y)
-    "!=" (not= x y)
-    "<" (neg? (compare-ordered x y))
-    "<=" (not (pos? (compare-ordered x y)))
-    ">" (pos? (compare-ordered x y))
-    ">=" (not (neg? (compare-ordered x y)))))
+(defn- expression-row [probe row {:keys [run binding]}]
+  (let [value (run row probe)]
+    (if binding
+      (when (some? value)
+        (if (contains? row binding)
+          (when (= value (get row binding)) row)
+          (assoc row binding value)))
+      (when value row))))
 
-(defn- ready-predicate? [row {:keys [args]}]
-  (every? (fn [[kind x]] (or (= kind :constant) (contains? row x))) args))
-
-(defn- run-predicate [row {:keys [op args]}]
-  (let [values (mapv #(value-of row %) args)]
-    (compare-values op (first values) (second values))))
-
-(defn- join-results [probe estimate accumulate result row patterns predicates]
-  (if-let [[i clause] (first (keep-indexed
-                              (fn [i clause]
-                                (when (ready-predicate? row clause) [i clause])) predicates))]
-    (if (run-predicate row clause)
-      (join-results probe estimate accumulate result row patterns
-                    (into (subvec predicates 0 i) (subvec predicates (inc i))))
+(defn- join-results [probe estimate accumulate result row patterns expressions]
+  (if-let [[i clause] (first (keep-indexed (fn [i clause]
+                                            (when (every? #(contains? row %) (:vars clause))
+                                              [i clause]))
+                                          expressions))]
+    (if-let [bindings (expression-row probe row clause)]
+      (join-results probe estimate accumulate result bindings patterns
+                    (into (subvec expressions 0 i) (subvec expressions (inc i))))
       result)
     (if (empty? patterns)
-      (if (empty? predicates)
-        (accumulate result row)
-        (unsupported "unbound predicate argument" (mapv :args predicates)))
+      (accumulate result row)
       (if-let [[i [e a v]] (choose-pattern estimate row patterns)]
         (let [terms (nth patterns i)
               remaining (into (subvec patterns 0 i) (subvec patterns (inc i)))]
           (reduce (fn [result fact]
                     (if-let [bindings (match-row row terms fact)]
-                      (join-results probe estimate accumulate result bindings remaining predicates)
+                      (join-results probe estimate accumulate result bindings remaining expressions)
                       result))
                   result (probe e a v)))
         result))))
@@ -195,15 +183,27 @@
       (unsupported "inputs (expected one default database followed by scalar arguments)" vars))
     (zipmap (rest vars) args)))
 
-(defn- minimum-var [element]
+(defn- minimum [initialized? current candidate]
+  ;; Aggregate MIN uses Clojure compare, unlike ordered query predicates.
+  (if (or (not initialized?) (neg? (compare candidate current))) candidate current))
+
+(defn- sql-minimum [_ current candidate]
+  (if (= candidate :datalevin-bench.core/sql-null)
+    current
+    (if (or (nil? current) (neg? (compare candidate current))) candidate current)))
+
+(def ^:private aggregate-steps
+  {"min" minimum
+   "datalevin-bench.core/sql-min" sql-minimum})
+
+(defn- aggregate-column [element]
   (let [f (:fn element)
+        step (when (instance? datalevin.parser.PlainSymbol f)
+               (get aggregate-steps (str (:symbol f))))
         args (:args element)]
-    (when-not (and (instance? datalevin.parser.PlainSymbol f)
-                   (= "min" (str (:symbol f)))
-                   (= 1 (count args))
-                   (instance? datalevin.parser.Variable (first args)))
-      (unsupported "aggregate (expected (min ?variable))" element))
-    (:symbol (first args))))
+    (when-not (and step (= 1 (count args)) (instance? datalevin.parser.Variable (first args)))
+      (unsupported "aggregate (expected a registered unary MIN)" element))
+    [(:symbol (first args)) step]))
 
 (defn- projection [find]
   (let [elements (p/find-elements find)]
@@ -211,7 +211,7 @@
       (do
         (when-not (every? p/aggregate? elements)
           (unsupported "grouped aggregate projection" elements))
-        [:minimum (mapv minimum-var elements)])
+        [:minimum (mapv aggregate-column elements)])
       [:variables
        (mapv (fn [element]
                (when-not (instance? datalevin.parser.Variable element)
@@ -219,16 +219,14 @@
                (:symbol element))
              elements)])))
 
-(defn- accumulate-minima [vars minima row]
+(defn- accumulate-minima [columns minima row]
   (if (nil? minima)
-    (mapv row vars)
-    (reduce-kv (fn [current i variable]
-                 (let [candidate (get row variable)]
-                   ;; MIN uses Clojure comparison, including JVM string ordering.
-                   (if (neg? (compare candidate (nth current i)))
-                     (assoc current i candidate)
-                     current)))
-               minima vars)))
+    (mapv (fn [[variable step]] (step false nil (get row variable))) columns)
+    (reduce-kv (fn [out i [variable step]]
+                 (let [current (nth out i)
+                       value (step true current (get row variable))]
+                   (if (identical? current value) out (assoc out i value))))
+               minima columns)))
 
 (defn execute-with [query args probe estimate]
   (let [qm (if (map? query) query (p/query->map query))]
@@ -237,25 +235,20 @@
     (let [{:keys [qfind qin qwhere]} (p/parse-query qm)
           clauses (mapv compile-clause qwhere)
           patterns (mapv :terms (filter #(= :pattern (:kind %)) clauses))
-          predicates (filterv #(= :predicate (:kind %)) clauses)
+          expressions (filterv #(= :expression (:kind %)) clauses)
           initial (inputs qin args)
-          predicate-vars (into #{} (mapcat (fn [clause]
-                                             (keep (fn [[kind x]] (when (= kind :var) x))
-                                                   (:args clause))) predicates))
           pattern-vars (into #{} (mapcat (fn [terms]
                                            (keep (fn [[kind x]] (when (= kind :var) x)) terms))
                                          patterns))
-          unbound-vars (seq (remove (into pattern-vars (keys initial)) predicate-vars))
-          _ (when unbound-vars
-              (unsupported "unbound predicate variable" (vec unbound-vars)))
-          [kind vars] (projection qfind)
+          _ (check-expression-vars (into pattern-vars (keys initial)) expressions)
+          [kind columns] (projection qfind)
           result (if (= :minimum kind)
-                   (if-let [minima (join-results probe estimate (partial accumulate-minima vars) nil
-                                                initial patterns predicates)]
+                   (if-let [minima (join-results probe estimate (partial accumulate-minima columns) nil
+                                                initial patterns expressions)]
                      (list minima)
                      ())
-                   (join-results probe estimate (fn [rows row] (conj rows (mapv row vars))) #{}
-                                 initial patterns predicates))]
+                   (join-results probe estimate (fn [rows row] (conj rows (mapv row columns))) #{}
+                                 initial patterns expressions))]
       (cond
         (instance? datalevin.parser.FindRel qfind) result
         (instance? datalevin.parser.FindTuple qfind) (first result)

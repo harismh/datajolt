@@ -31,13 +31,16 @@ with tempfile.TemporaryDirectory(prefix="datalevin-job-parser-") as tmp:
     root = Path(tmp)
     corpus = root / "corpus.edn"
     jvm_db, jolt_db = root / "jvm-db", root / "jolt-db"
+    jvm_null_db, jolt_null_db = root / "jvm-null-db", root / "jolt-null-db"
     jvm_db.mkdir()
     jolt_db.mkdir()
+    jvm_null_db.mkdir()
+    jolt_null_db.mkdir()
     jvm_run = subprocess.run([*java, "-cp", classpath, "clojure.main", "test/job-jvm.clj",
-                    str(corpus), str(jvm_db)], cwd=example, timeout=150)
+                    str(corpus), str(jvm_db), str(jvm_null_db)], cwd=example, timeout=150)
     if jvm_run.returncode:
         raise SystemExit(jvm_run.returncode)
-    quoted = [json.dumps(str(path), ensure_ascii=False) for path in (corpus, jolt_db)]
+    quoted = [json.dumps(str(path), ensure_ascii=False) for path in (corpus, jolt_db, jolt_null_db)]
     form = '(load-file "test/job.clj")\n(job-probe/jolt-check ' + " ".join(quoted) + ")\n"
     result = subprocess.run([args.jolt, "repl"], input=form, cwd=example, text=True,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=150)

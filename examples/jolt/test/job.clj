@@ -28,19 +28,14 @@
   (let [{:keys [qfind qin qwhere]} (p/parse-query query)]
     [(node qfind) (mapv node qin) (mapv node qwhere)]))
 
-(def min-cases
-  ;; These original forms reached projection with the previous native executor.
-  '#{q-13a q-13d q-16a q-16b q-16c q-16d q-17e q-2a q-2b q-2c q-2d
-     q-32a q-32b q-8c q-8d})
-
 (def fixture
   ;; Cross the values so separate minima can come from different joined rows.
   [{:db/id 1 :company-name/country-code "[de]"}
    {:db/id 2 :keyword/keyword "character-name-in-title"}
-   {:db/id 3 :title/title "Zulu" :title/kind 12 :title/episode-nr 71}
-   {:db/id 4 :title/title "Alpha" :title/kind 12 :title/episode-nr 55}
-   {:db/id 5 :movie-companies/company 1 :movie-companies/movie 3 :movie-companies/company-type 10}
-   {:db/id 6 :movie-companies/company 1 :movie-companies/movie 4 :movie-companies/company-type 10}
+   {:db/id 3 :title/title "Zulu" :title/kind 12 :title/episode-nr 71 :title/production-year 2012}
+   {:db/id 4 :title/title "Alpha" :title/kind 12 :title/episode-nr 55 :title/production-year 2008}
+   {:db/id 5 :movie-companies/company 1 :movie-companies/movie 3 :movie-companies/company-type 10 :movie-companies/note "(co-production)"}
+   {:db/id 6 :movie-companies/company 1 :movie-companies/movie 4 :movie-companies/company-type 10 :movie-companies/note "presents (worldwide)"}
    {:db/id 7 :movie-keyword/movie 3 :movie-keyword/keyword 2}
    {:db/id 8 :movie-keyword/movie 4 :movie-keyword/keyword 2}
    {:db/id 9 :company-name/country-code "[us]" :company-name/name "US Co"}
@@ -76,7 +71,52 @@
    {:db/id 38 :movie-keyword/movie 31 :movie-keyword/keyword 37}
    {:db/id 39 :movie-keyword/movie 32 :movie-keyword/keyword 37}
    {:db/id 40 :movie-link/movie 31 :movie-link/linked-movie 32 :movie-link/link-type 27}
-   {:db/id 41 :movie-link/movie 32 :movie-link/linked-movie 31 :movie-link/link-type 27}])
+   {:db/id 41 :movie-link/movie 32 :movie-link/linked-movie 31 :movie-link/link-type 27}
+   ;; Query 1 supplies known-year, missing-year, LIKE/OR and SQL-null witnesses.
+   {:db/id 42 :info-type/info "top 250 rank"}
+   {:db/id 43 :info-type/info "bottom 10 rank"}
+   {:db/id 44 :movie-info-idx/movie 3 :movie-info-idx/info-type 42 :movie-info-idx/info "1"}
+   {:db/id 45 :movie-info-idx/movie 4 :movie-info-idx/info-type 42 :movie-info-idx/info "2"}
+   {:db/id 46 :movie-info-idx/movie 4 :movie-info-idx/info-type 43 :movie-info-idx/info "3"}
+   {:db/id 47 :title/title "Missing Year"}
+   {:db/id 48 :movie-companies/movie 47 :movie-companies/company 1 :movie-companies/company-type 10 :movie-companies/note "presents"}
+   {:db/id 49 :movie-info-idx/movie 47 :movie-info-idx/info-type 42 :movie-info-idx/info "4"}
+   ;; Nested OR/AND/LIKE plus membership on connected cast/link/info witnesses.
+   {:db/id 50 :info-type/info "mini biography"}
+   {:db/id 51 :link-type/link "features"}
+   {:db/id 52 :link-type/link "references"}
+   {:db/id 53 :name/name "Beatrice" :name/name-pcode-cf "D000" :name/gender "f"}
+   {:db/id 54 :aka-name/person 53 :aka-name/name "Berta"}
+   {:db/id 55 :person-info/person 53 :person-info/note "Volker Boehm" :person-info/info "Biography" :person-info/info-type 50}
+   {:db/id 56 :title/title "Birdemic Feature" :title/production-year 1982}
+   {:db/id 57 :cast-info/person 53 :cast-info/movie 56}
+   {:db/id 58 :movie-link/movie 56 :movie-link/linked-movie 56 :movie-link/link-type 51}
+   {:db/id 59 :name/name "Ada Belle" :name/name-pcode-cf "A000" :name/gender "f"}
+   {:db/id 60 :aka-name/person 59 :aka-name/name "Ada"}
+   {:db/id 61 :person-info/person 59 :person-info/note "memo" :person-info/info "Biography A" :person-info/info-type 50}
+   {:db/id 62 :cast-info/person 59 :cast-info/movie 56}
+   {:db/id 63 :movie-link/movie 56 :movie-link/linked-movie 56 :movie-link/link-type 52}
+   ;; A missing-note company row for original missing? queries.
+   {:db/id 64 :company-name/country-code "[jp]" :company-name/name "Warner Film"}
+   {:db/id 65 :link-type/link "follows"}
+   {:db/id 66 :movie-companies/company 64 :movie-companies/movie 56 :movie-companies/company-type 10}
+   {:db/id 67 :movie-keyword/movie 56 :movie-keyword/keyword 2}
+   {:db/id 68 :movie-link/movie 56 :movie-link/linked-movie 56 :movie-link/link-type 65}
+   ;; A missing-note, nested-OR, exact-year and LIKE title for original q-11a/b.
+   {:db/id 70 :title/title "Money Follows" :title/production-year 1998}
+   {:db/id 71 :movie-companies/company 64 :movie-companies/movie 70 :movie-companies/company-type 10}
+   {:db/id 72 :keyword/keyword "sequel"}
+   {:db/id 73 :movie-keyword/movie 70 :movie-keyword/keyword 72}
+   {:db/id 74 :movie-link/movie 70 :movie-link/linked-movie 70 :movie-link/link-type 65}
+   {:db/id 75 :movie-info/movie 70 :movie-info/info-type 14 :movie-info/info "Germany"}])
+
+
+(def nullable-fixture
+  [{:db/id 101 :company-type/kind "production companies"}
+   {:db/id 102 :info-type/info "top 250 rank"}
+   {:db/id 103 :movie-companies/note "(co-production)" :movie-companies/company-type 101 :movie-companies/movie 104}
+   {:db/id 104 :title/title "Only Null Year"}
+   {:db/id 105 :movie-info-idx/movie 104 :movie-info-idx/info-type 102 :movie-info-idx/info "1"}])
 
 (defn join-control [db query]
   ;; Keep 2a's seven original WHERE clauses and change just the projection.
@@ -101,42 +141,46 @@
   (check (= expected actual) "JVM/Jolt original JOB rows differ"
          {:query id :expected expected :actual actual}))
 
-(defn jolt-check [corpus dir]
-  (let [{:keys [items schema empty populated empty-shapes populated-shapes]} (edn/read-string (slurp corpus))]
-    (check (= 113 (count items) (count (distinct (map first items)))) "Unexpected corpus" (count items))
+(defn jolt-check [corpus dir nullable-dir]
+  (let [{:keys [items schema empty populated empty-shapes populated-shapes nullable-all-null]}
+        (edn/read-string (slurp corpus))
+        ids (set (map first items))]
+    (check (= 113 (count items) (count ids)) "Unexpected corpus" (count items))
+    (check (= ids (set (keys empty)) (set (keys populated))) "Incomplete JVM oracle" nil)
     (doseq [[id query reference] items]
-      (let [observed (structure query)]
-        (check (= reference observed) "JVM/Jolt parsed structure differs" id)))
+      (check (= reference (structure query)) "JVM/Jolt parsed structure differs" id))
     (println "PARSED-MATCH" (count items))
     (let [clauses (mapcat #(nth (nth % 2) 2) items)
           projections (mapcat #(second (first (nth % 2))) items)]
       (println "CLAUSES" (pr-str (frequencies (map first clauses))))
       (println "PROJECTIONS" (pr-str (frequencies (map #(second (second %)) projections)))))
-    (check (= min-cases (set (keys empty)) (set (keys populated))) "Incomplete JVM oracles" nil)
     (with-open [conn (d/get-conn dir schema)]
       (let [db (d/db conn)]
         (match-rows :empty-shapes empty-shapes (shape-controls db))
-        (doseq [[id q] items :when (min-cases id)]
-          (match-rows id (get empty id) (d/q q db))))
+        (doseq [[id query] items]
+          (match-rows [:empty id] (get empty id) (d/q query db))))
       (d/transact! conn fixture))
-    ;; Exercise the real reader and query path on a freshly reopened database.
+    ;; Every query runs on the real, freshly reopened public Datalevin API.
     (with-open [conn (d/get-conn dir schema)]
       (let [db (d/db conn)
             q2a (second (first (filter #(= 'q-2a (first %)) items)))
             control (join-control db q2a)
-            run (fn [[id q]]
-                  (if (min-cases id)
-                    (do (match-rows id (get populated id) (d/q q db)) :matched)
-                    (try (d/q q db) :unexpected-success
-                         (catch Exception e (ex-message e)))))
-            outcomes (frequencies (map run items))]
+            populated-count (count (filter seq (vals populated)))]
         (match-rows :populated-shapes populated-shapes (shape-controls db))
+        (doseq [[id query] items]
+          (match-rows [:populated id] (get populated id) (d/q query db)))
         (println "EMPTY-SHAPES" (pr-str empty-shapes) "POPULATED-SHAPES" (pr-str populated-shapes))
         (println "FIXTURE" (count fixture) "ENTITIES" (d/count-datoms db nil nil nil) "FACTS")
         (println "2A-JOIN-CONTROL" (pr-str (vec (sort (map first control)))))
-        (println "EXECUTOR-OUTCOMES" (pr-str outcomes))
-        (println "MATCHED-EMPTY" (count empty) "MATCHED-POPULATED" (count populated)
-                 "NONEMPTY" (count (filter seq (vals populated))))
-        (check (= {:matched 15 "Unsupported Jolt query predicate" 98} outcomes)
-               "Unexpected execution outcome on JOB fixture" outcomes)
-        (println "JOB-CHECK-PASSED" (count items))))))
+        (println "ORACLE-QUERY-COUNTS" (count items) "EMPTY" (count empty)
+                 "POPULATED-NONEMPTY" populated-count)
+        (println "NULLABLE-Q1A-KNOWN" (pr-str (get populated 'q-1a))))
+    (with-open [conn (d/get-conn nullable-dir schema)]
+      (d/transact! conn nullable-fixture))
+    (with-open [conn (d/get-conn nullable-dir schema)]
+      (let [q1a (second (first (filter #(= 'q-1a (first %)) items)))
+            actual (d/q q1a (d/db conn))]
+        (match-rows :nullable-all-null nullable-all-null actual)
+        (println "NULLABLE-Q1A-ALL-NULL" (pr-str actual))))
+    (println "JOB-CHECK-PASSED" (count items))))
+)
