@@ -165,8 +165,8 @@
     },
     {
       "id": "JOLT-8",
-      "role": "sol",
-      "state": "backlog",
+      "role": "luna",
+      "state": "done",
       "requires": [
         "JOLT-6"
       ],
@@ -176,7 +176,16 @@
         "src/datalevin/jolt/lmdb.jolt",
         "examples/jolt/test/scoped_read.clj"
       ],
-      "accept": "Provide a scoped read with deterministic release and no full entity traversal on exit. Keep ordinary immutable view behavior and measure the complete open, query and close path."
+      "accept": "Provide a scoped read with deterministic release and no full entity traversal on exit. Keep ordinary immutable view behavior and measure the complete open, query and close path.",
+      "evidence": {
+        "paths": [
+          "src/datalevin/core.jolt",
+          "examples/jolt/test/scoped_read.clj"
+        ],
+        "check": "DATALEVIN_DLMDB_LIBRARY=<native> <jolt-0.8.33> run test/scoped_read.clj <fresh-dir>; also run test/transactions.clj and test/parity.clj on fresh dirs",
+        "result": "Real Jolt 0.8.33 smoke passed: scoped read open=1/query=1/close=1, e/ entity scans=0, 0.997ms complete path. Scoped query matched normal q; a concurrent Java writer committed while the old read txn continued returning the old revision. Escaped q and :entities reads failed, callback throw released reader, nested scopes passed, same-thread and other-thread close attempts were rejected until release, then close/reopen saw the commit. Existing transactions and query parity checks passed."
+      },
+      "verification": "Astra replayed the full persisted connection open, scoped public query and close after seeding 300 distractors. Exact result #{[1000]}, one native environment open/close, one reader open/release, zero e/ scans, 0.469ms observed. A writer thread committed during another scope without changing its snapshot. Escaped query and entity access rejected; callback throw released the reader; nested scopes, same-thread/concurrent close rejection and reopen passed. Ordinary transaction/parity fixtures also passed."
     },
     {
       "id": "JOLT-9",
@@ -458,18 +467,57 @@
     {
       "id": "JOLT-20",
       "role": "sol",
-      "state": "backlog",
+      "state": "done",
       "title": "Evaluate ownership and end-to-end cost before migrating the immutable candidate filter",
       "requires": [
         "JOLT-16"
       ],
       "paths": [
+        "examples/jolt/full/mapped-filter/*"
+      ],
+      "accept": "Gate migration on same input/output, result-order/empty/bounds checks, equivalent mmap and bitmap ownership and end-to-end query improvement including all conversion/transfer. Initial 1048576-candidate-access kernel median: hinted Jolt REPL 30.883 ms / AOT 30.284 ms; static region REPL 1.057 ms / AOT 1.098 ms; current C++ Bits::has 0.398 ms. C++ owns immutable mapped columns and uint64 bit words, Jolt regions require compatible managed arrays; include copy bytes/time, presence bits, unsigned word/high-bit behavior and retained snapshot lifetime. Keep current C++ path until this gate passes. Use a real read-only mapped immutable column and measure a representative existing C++ filter against a true FFI bridge and a Jolt native batch on the same IDs, including copy in/out, counting visited/transferred bytes and validating actual ordered IDs. Keep experiments separate from production query.cpp while Astra owns immutable optimization. Use bounded slices during concurrent initial probes and coordinate any longer timings.",
+      "evidence": {
+        "paths": [
+          "examples/jolt/full/mapped-filter/README.md",
+          "examples/jolt/full/mapped-filter/bridge.cpp",
+          "examples/jolt/full/mapped-filter/measure.clj",
+          "examples/jolt/full/mapped-filter/run"
+        ],
+        "check": "JOLT=/private/tmp/dtlv-jolt-dec06-PhW4cA/jolt-v0.8.33-aarch64-macos/jolt examples/jolt/full/mapped-filter/run /private/tmp/dtlv-jolt-dec06-PhW4cA/imdb-columns-final 12654303 32768. Also loaded measure.clj in an actual v0.8.33 REPL with the scratch bridge library and 1024 rows at offset 12670175.",
+        "result": "Real read-only mmap cast role/billing slice across actor/actress boundary; actor-domain bitmap and billing <=5. Each of 32768 candidate IDs visited, billing/role presence 32768/15896, 15896 role/domain checks and 7856 billing reads. All lanes and independent managed reference returned the same ordered 3114 IDs, checksum 350833736452. Empty, out-of-range, signed-byte presence, bitmap bits 63/127, prefix-only writes and managed data after C++ handle closure passed. Native linked-regions reported :jit. Five warmed 8-pass medians: C++ direct 0.459 ms; C++ through FFI 0.418 ms; C++ with managed result transfer 0.478 ms; Jolt preloaded kernel 1.353 ms; Jolt round trip 3.517 ms, including 794633 input plus 24912 output bytes per pass. Round trip ~8.4x C++ FFI, so no migration. Actual REPL 1024-row slice matched 60 IDs, checksum 6760226376. Jolt long-array fixnum guard reproduced; both 64-bit bitmap words are transferred bit-exactly as bytes in the tested workaround. No production file changes or full scans."
+      },
+      "verification": "Astra rebuilt the bridge and matched 3114 ordered entity IDs/checksum 350833736452 on 32768 actual mapped cast-info rows. Per 8 passes: 0.415 ms C++ FFI, 0.481 ms C++ to managed, 1.448 ms preloaded Jolt, 3.421 ms Jolt round trip. 794633 bytes in and 24912 bytes out per Jolt pass. Buffer lifetime, missing cells, bit alignment and fixnum representation tests passed. Keep direct C++ operator."
+    },
+    {
+      "id": "JOLT-21",
+      "role": "astra",
+      "state": "done",
+      "title": "Profile and reduce immutable JOB query time on the full mapped IMDb corpus",
+      "requires": [
+        "JOLT-15"
+      ],
+      "paths": [
         "examples/jolt/full/query.cpp",
-        "examples/jolt/full/columns.hpp",
-        "src/datalevin/jolt/columns.jolt",
+        "examples/jolt/full/ref_access.hpp",
+        "examples/jolt/full/test_bulk.clj",
+        "examples/jolt/full/test_bulk.py",
+        "examples/jolt/full/results/2026-12-06/native-perf.csv",
         "examples/jolt/full/README.md"
       ],
-      "accept": "Gate migration on same input/output, result-order/empty/bounds checks, equivalent mmap and bitmap ownership and end-to-end query improvement including all conversion/transfer. Initial 1048576-candidate-access kernel median: hinted Jolt REPL 30.883 ms / AOT 30.284 ms; static region REPL 1.057 ms / AOT 1.098 ms; current C++ Bits::has 0.398 ms. C++ owns immutable mapped columns and uint64 bit words, Jolt regions require compatible managed arrays; include copy bytes/time, presence bits, unsigned word/high-bit behavior and retained snapshot lifetime. Keep current C++ path until this gate passes."
+      "accept": "Profile real slow original plans including 6a and 26b, compare full native store public query measurements before and after, retain all 113 JVM oracle results. Record measured scope, warm/cold effects and results.",
+      "evidence": {
+        "paths": [
+          "examples/jolt/full/query.cpp",
+          "examples/jolt/full/ref_access.hpp",
+          "examples/jolt/full/test_bulk.clj",
+          "examples/jolt/full/test_bulk.py",
+          "examples/jolt/full/results/2026-12-06/native-perf.csv",
+          "examples/jolt/full/README.md"
+        ],
+        "check": "Run full/build and full/run.clj STORE ORIGINAL_QUERIES JVM_ROWS OUTPUT --series in separate processes from f18aec83 and this commit, on the same original snapshot. Run python3 examples/jolt/full/test_bulk.py.",
+        "result": "339 exact baseline and 339 exact optimized results on 277878454 facts. Baseline 27.756509 / 27.722808 / 27.816769s; candidate 11.414656 / 9.973023 / 9.960037s. All 113 retained query means fell. 21 tiny public DLMDB/bulk cases plus 20 reordered queries on 385345 facts. Eight ref directories 238905954 bytes plus 2866448 for 17 zone arrays, around 0.650 s first-use work in an instrumented pass. No disk format change."
+      },
+      "verification": "Full public Jolt calls compared directly to independently generated JVM rows on every pass: 108 nonempty and five empty each. Also verified missing facts, clashing hash buckets, independent signed minima, two tile boundaries, exact cycles and UTF-8 LIKE anchors/fallback. A slower 10.19 s origin-shifted bitmap candidate was dropped."
     }
   ]
 }

@@ -1,7 +1,7 @@
 // Read-only bulk operators for Jolt's parsed Datalog plan. The engine computes
 // candidate domains, intersects shared variables, and verifies cyclic
 // witnesses.
-#include "columns.hpp"
+#include "ref_access.hpp"
 #include <algorithm>
 #include <cstring>
 #include <functional>
@@ -13,6 +13,7 @@
 using namespace bulk;
 namespace {
 struct Store {
+  RefAccess references;
   Mapping strings;
   std::map<std::string, std::unique_ptr<Column>> columns;
   explicit Store(const fs::path &dir) : strings(dir / "strings.bin") {
@@ -160,6 +161,55 @@ bool like(std::string_view s, std::string_view p) {
   return j == p.size() || (j + 1 == p.size() && p[j] == '!');
 }
 
+// Split percent-only patterns once; an underscore still needs the code-point
+// matcher.
+std::function<bool(std::string_view)> compile_like(const std::string &pattern) {
+  std::vector<std::string> parts(1);
+  bool wildcard = false, single = false;
+  for (size_t i = 0; i < pattern.size(); i++) {
+    char c = pattern[i];
+    if (c == '!') {
+      if (++i == pattern.size())
+        break;
+      c = pattern[i];
+      require(c == '!' || c == '%' || c == '_', "Invalid LIKE escape");
+    } else if (c == '%') {
+      wildcard = true;
+      parts.emplace_back();
+      continue;
+    } else if (c == '_')
+      single = true;
+    parts.back().push_back(c);
+  }
+  if (single)
+    return [pattern](auto text) { return like(text, pattern); };
+  if (!wildcard)
+    return [literal = std::move(parts.front())](auto text) {
+      return text == literal;
+    };
+  auto prefix = std::move(parts.front()), suffix = std::move(parts.back());
+  std::vector<std::string> middle;
+  for (size_t i = 1; i + 1 < parts.size(); i++)
+    if (!parts[i].empty())
+      middle.push_back(std::move(parts[i]));
+  return [prefix = std::move(prefix), suffix = std::move(suffix),
+          middle = std::move(middle)](std::string_view text) {
+    if (prefix.size() + suffix.size() > text.size() ||
+        text.compare(0, prefix.size(), prefix) != 0 ||
+        text.compare(text.size() - suffix.size(), suffix.size(), suffix) != 0)
+      return false;
+    text.remove_prefix(prefix.size());
+    text.remove_suffix(suffix.size());
+    for (const auto &segment : middle) {
+      auto at = text.find(segment);
+      if (at == text.npos)
+        return false;
+      text.remove_prefix(at + segment.size());
+    }
+    return true;
+  };
+}
+
 struct Expr {
   char type = 'n';
   std::string text;
@@ -282,18 +332,13 @@ Test compile(const Store &db, const Group &g, const Expr &e) {
     require(e.args.size() == 2 && e.args[1].type == 's',
             "Bulk LIKE requires a literal pattern");
     auto x = compile(db, g, e.args[0]);
-    auto pat = e.args[1].text;
-    for (size_t i = 0; i < pat.size(); i++) {
-      if (pat[i] == '!' && ++i < pat.size())
-        require(pat[i] == '!' || pat[i] == '%' || pat[i] == '_',
-                "Invalid LIKE escape");
-    }
+    auto matches = compile_like(e.args[1].text);
     bool neg = op == "not-like";
-    return {[x, pat, neg](auto id) {
+    return {[x, matches = std::move(matches), neg](auto id) {
       Val v = x.f(id);
       if (v.k != String)
         throw std::runtime_error("LIKE requires a string input");
-      return boolean(like(v.s, pat) != neg);
+      return boolean(matches(v.s) != neg);
     }};
   }
   std::vector<Test> args;
@@ -338,6 +383,8 @@ Test compile(const Store &db, const Group &g, const Expr &e) {
 struct Bits {
   std::vector<uint64_t> words;
   size_t count = 0;
+  static constexpr size_t sparse_limit = 256;
+  std::vector<uint32_t> keys;
   bool has(uint64_t x) const {
     return x / 64 < words.size() && (words[x / 64] & (uint64_t(1) << (x % 64)));
   }
@@ -351,6 +398,10 @@ struct Bits {
     if (!(w & mask)) {
       w |= mask;
       ++count;
+      if (count <= sparse_limit)
+        keys.push_back(static_cast<uint32_t>(x));
+      else if (count == sparse_limit + 1)
+        keys.clear();
     }
   }
 };
@@ -508,9 +559,33 @@ struct Plan {
     };
     size_t old = g.candidates.size();
     if (first) {
-      for (auto i = g.lo; i <= g.hi; i++)
-        if (keep(i))
-          g.candidates.push_back(i);
+      auto visit = [&](uint64_t id) {
+        if (keep(id))
+          g.candidates.push_back(id);
+      };
+      const Bits *entity = nullptr;
+      const Bits *domain = nullptr;
+      const Column *ref = nullptr;
+      for (const auto &[bits, field] : constraints) {
+        if (bits->count > Bits::sparse_limit)
+          break;
+        if (!field.col)
+          entity = bits;
+        else if (!ref && !field.optional) {
+          domain = bits;
+          ref = field.col;
+        }
+      }
+      if (entity) {
+        for (auto id : entity->keys)
+          if (id >= g.lo && id <= g.hi)
+            visit(id);
+      } else if (ref && g.hi >= g.lo && g.hi - g.lo >= 32 * zone_size) {
+        db.references.visit(*ref, g.lo, g.hi, domain->keys, visit);
+      } else {
+        for (auto id = g.lo; id <= g.hi; ++id)
+          visit(id);
+      }
     } else
       g.candidates.erase(std::remove_if(g.candidates.begin(),
                                         g.candidates.end(),
@@ -533,18 +608,31 @@ struct Plan {
     std::vector<size_t> seq;
     for (size_t i = 0; i < groups.size(); i++)
       seq.push_back(i);
-    std::sort(seq.begin(), seq.end(), [&](auto a, auto b) {
-      const auto &x = groups[a];
-      const auto &y = groups[b];
-      auto width = [](const Group &g) {
-        return g.hi >= g.lo ? g.hi - g.lo + 1 : 0;
-      };
-      return width(x) < width(y);
-    });
     Domains domains;
-    for (auto i : seq) {
-      filter(groups[i], domains, true);
-      if (groups[i].candidates.empty())
+    auto cost = [&](const Group &g) {
+      uint64_t width = g.hi >= g.lo ? g.hi - g.lo + 1 : 0;
+      auto best = width;
+      for (const auto &[var, field] : g.joins) {
+        auto it = domains.find(var);
+        if (it == domains.end() || it->second.count > Bits::sparse_limit)
+          continue;
+        const auto count = it->second.count;
+        if (!field.col)
+          best = std::min<uint64_t>(best, count);
+        else if (!field.optional)
+          best = std::min(best, width / 32 + count);
+      }
+      return best;
+    };
+    for (size_t pos = 0; pos < seq.size(); pos++) {
+      auto chosen =
+          std::min_element(seq.begin() + pos, seq.end(), [&](auto a, auto b) {
+            return cost(groups[a]) < cost(groups[b]);
+          });
+      std::iter_swap(seq.begin() + pos, chosen);
+      auto &g = groups[seq[pos]];
+      filter(g, domains, true);
+      if (g.candidates.empty())
         return false;
     }
     bool changed;

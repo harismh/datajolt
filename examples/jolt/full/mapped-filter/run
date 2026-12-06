@@ -1,0 +1,22 @@
+#!/bin/sh
+set -eu
+if [ "$#" -lt 1 ] || [ "$#" -gt 3 ]; then
+    echo "Usage: full/mapped-filter/run BULK_DIRECTORY [OFFSET] [ROWS]" >&2
+    exit 2
+fi
+here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+store=$(CDPATH='' cd -- "$1" && pwd)
+offset=${2:-0}
+count=${3:-32768}
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+case "$(uname -s)" in
+    Darwin) native="$tmp/libmapped_filter.dylib"; linkage=-dynamiclib ;;
+    Linux) native="$tmp/libmapped_filter.so"; linkage=-shared ;;
+    *) echo "The mapped filter benchmark supports macOS and Linux" >&2; exit 2 ;;
+esac
+compiler=${CXX:-c++}
+"$compiler" -std=c++17 -O3 -Wall -Wextra -Werror -DMAPPED_FILTER_EXECUTABLE "$here/bridge.cpp" -o "$tmp/direct"
+"$compiler" -std=c++17 -O3 -Wall -Wextra -Werror -fPIC "$linkage" "$here/bridge.cpp" -o "$native"
+"$tmp/direct" "$store" "$offset" "$count"
+DATALEVIN_MAPPED_FILTER_LIBRARY=$native "${JOLT:-jolt}" run "$here/measure.clj" "$store" "$offset" "$count"

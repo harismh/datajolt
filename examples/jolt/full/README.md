@@ -2,6 +2,25 @@
 
 All 113 unchanged Datalevin JOB forms returned the same rows as a separate JVM run on the May 2013 IMDb dataset. There were 108 nonempty relations and five empty relations. This run used Jolt v0.8.33 on a 14-core Apple M4 Pro with 24 GiB of RAM running macOS 27.0.1 with Apple clang 21.0.0. The shared Datalog parser and benchmark query registry descend from upstream commit `fc56446e29e0384e4ce5e373c29b6c524c263255`. [Upstream benchmark](https://github.com/datalevin/datalevin/tree/fc56446e29e0384e4ce5e373c29b6c524c263255/benchmarks/JOB-bench)
 
+## Selective immutable joins
+
+A new process ran all 113 original public `d/q` calls three times on the same 277,878,454-fact snapshot for each build. Every pass matched the independently generated JVM rows: 108 nonempty relations and five empty. The old and new series used the same query order, arm64 host and Jolt v0.8.33. OS pages could be warm from earlier runs. [Per-query timings for both builds](results/2026-12-06/native-perf.csv)
+
+| Sum of 113 public queries | First pass | Retained 1 | Retained 2 | Retained mean |
+| --- | ---: | ---: | ---: | ---: |
+| Baseline `f18aec83` | 27.756509 s | 27.722808 s | 27.816769 s | 27.769789 s |
+| Selective joins | 11.414656 s | 9.973023 s | 9.960037 s | 9.966530 s |
+
+All 113 query means improved. The retained total improved **2.79×**. Query 6a fell from 501.84 to 16.10 ms, 6c from 501.13 to 4.22 ms, 20b from 1,321.31 to 266.25 ms and 26b from 806.97 to 26.60 ms. The optimized Jolt child process used 32.305 s wall time for startup, open, all three passes, validation and output, with peak RSS of 4,252,696,576 bytes. This includes resident mapped pages. A candidate that moved the bitmap origin to its first populated word took 10.19 s retained and was discarded.
+
+The baseline first pass across 6a's operators visited a 4,167,491-row person-name extent and a 36,244,344-row cast extent to retain two names and six cast rows. The engine now prioritizes groups with small known join domains. A bound entity can be addressed directly. A small reference domain can first skip 1,024-row blocks using their reference minima and maxima. For scattered values, an in-memory directory maps low reference bits to 16-bit row offsets within a 65,536-row tile. The evaluator rechecks the actual reference, presence and remaining query conditions on every candidate. Dense or optional references retain scan fallbacks. Validated percent-only LIKE patterns search ordered literal segments; a single-character wildcard uses the existing code-point matcher.
+
+The directory and ranges belong to the open immutable snapshot. They are rebuilt on first use after reopen, require no disk writes, and contain no predicate results. The 256 MiB cap covers directory arrays; zone arrays are additional. A separate instrumented pass in the recorded query order allocated 238,905,954 bytes for eight directories and 2,866,448 bytes for 17 sets of block ranges. Building these took 0.235 s and 0.415 s respectively inside the queries that first requested them. The choice of which indexes exist and their build costs can change with query order.
+
+The replay commands below also reproduce this benchmark. For the baseline use a checkout and library built from `f18aec83`, then use a separate process and output prefix for the optimized build. Both read the existing immutable snapshot. The [mapped-filter experiment](mapped-filter/README.md) records the separate native-region migration decision.
+
+## Earlier full-corpus measurements
+
 | Sum of 113 public `d/q` calls | Warm-up | First retained pass | Second retained pass | Retained mean |
 | --- | ---: | ---: | ---: | ---: |
 | Jolt with immutable native columns | 27.878 s | 27.851 s | 27.802 s | 27.827 s |
@@ -69,7 +88,7 @@ In a Jolt REPL started from `examples/jolt`, query the immutable snapshot direct
 ;; (["distributors"])
 ```
 
-Run `python3 examples/jolt/full/test_bulk.py` for a small independent cross-check. It rebuilds the native code and compares 17 queries against the ordinary Jolt DLMDB evaluator, including a cycle whose pairwise support admits a false witness, disconnected joins, UTF-16 minima, duplicate input rejection, malformed storage, and close/reopen ownership.
+Run `python3 examples/jolt/full/test_bulk.py` for a small independent cross-check. It rebuilds the native code and compares 21 queries against the ordinary Jolt DLMDB evaluator, including a cycle whose pairwise support admits a false witness, disconnected joins, UTF-16 minima, duplicate input rejection, malformed storage, and close/reopen ownership. A second 385,345-fact fixture checks 20 reordered public queries over clustered and scattered references, hash-bucket collisions, holes and tile boundaries.
 
 ## Jolt native regions for fact decoding and candidate filtering
 

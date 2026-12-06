@@ -91,6 +91,18 @@
    [:unicode-and-escaped-output
     '[:find (min ?text) :where [?p :text/payload ?text] [(like ?text "a%_")]]
     '(["a\u0000\n\"\\🧪"])]
+   [:unicode-literal-segments
+    '[:find (min ?e) :where [?e :text/payload ?s] [(like ?s "a%\n%🧪")]]
+    '([70])]
+   [:nonoverlapping-anchors
+    '[:find (min ?e) :where [?e :node/name ?s] [(like ?s "Zu%Zulu")]]
+    '()]
+   [:escaped-percent-is-literal
+    '[:find (min ?e) :where [?e :text/payload ?s] [(like ?s "%!%%")]]
+    '()]
+   [:trailing-escape-and-repeated-percent
+    '[:find (min ?e) :where [?e :node/name ?s] [(like ?s "Z%%u%!")]]
+    '([51])]
    [:empty-string-is-a-value
     '[:find (min ?text) :where [?p :text/payload ?text]]
     '([""])]])
@@ -118,3 +130,15 @@
     (rejects! :truncated-catalog "Truncated attribute catalog" #(bulk/open-db truncated-catalog))
     (rejects! :invalid-entity-range "Invalid attribute range" #(bulk/open-db invalid-range))
     (println "BULK-CHECK-PASSED" (count cases) "queries plus handle ownership")))
+
+(defn check-references! [store expected]
+  (with-open [db (bulk/open-db store)]
+    (doseq [[attr values answer] (edn/read-string (slurp expected))]
+      (let [clauses [['?k :dimension/selected '?tag]
+                     [(list 'in '?tag values)]
+                     ['?e attr '?k]
+                     ['?e :fact/score '?score]]]
+        (doseq [where [clauses (vec (reverse clauses))]]
+          (verify! [attr values] answer
+                   (d/q {:find '[(min ?e) (min ?score)] :where where} db))))))
+  (println "REFERENCE-CHECK-PASSED"))

@@ -12,13 +12,13 @@
 (def ^:private connections (atom {}))
 
 (declare db close snapshot-data)
-(deftype Connection [path env cached]
+(deftype Connection [path env cached scopes]
   clojure.lang.IDeref
   (deref [this] (db this))
   java.io.Closeable
   (close [this] (close this)))
 
-(deftype Database [conn schema revision materialized]
+(deftype Database [conn schema revision materialized scope]
   clojure.lang.ILookup
   (valAt [this k] (.valAt this k nil))
   (valAt [this k not-found]
@@ -33,7 +33,7 @@
   {:entities entities :ave (query/index-entities entities)})
 
 (defn- snapshot [conn header data]
-  (Database. conn (:schema header) (:revision header) (atom data)))
+  (Database. conn (:schema header) (:revision header) (atom data) nil))
 
 (defn- encode [value]
   (binding [*print-length* nil *print-level* nil *print-readably* true *print-meta* false *print-dup* false]
@@ -108,7 +108,7 @@
           (let [handle (lmdb/open path)]
             (try
               (initialize! handle schema)
-              (let [c (Connection. path (atom handle) (atom nil))]
+              (let [c (Connection. path (atom handle) (atom nil) (atom #{}))]
                 (swap! connections assoc path c)
                 c)
               (catch Throwable e (lmdb/close-env handle) (throw e)))))))))
@@ -124,16 +124,25 @@
 
 (defn- snapshot-data [^Database database]
   (let [state (.-materialized database)
-        conn (.-conn database)]
-    (or @state
-        (locking conn
-          (or @state
-              (let [{:keys [view txn]} @(.-cached conn)]
-                (when-not (and (identical? database view) txn)
-                  (throw (ex-info "Database snapshot reader is unavailable" {:revision (:revision database)})))
-                (let [data (entity-view (read-entities txn))]
-                  (reset! state data)
-                  data)))))))
+        conn (.-conn database)
+        scope (.-scope database)]
+    (if scope
+      (locking scope
+        (when-not @(:active scope)
+          (throw (ex-info "Scoped database view has expired" {:revision (.-revision database)})))
+        (or @state
+            (let [data (entity-view (read-entities (:txn scope)))]
+              (reset! state data)
+              data)))
+      (or @state
+          (locking conn
+            (or @state
+                (let [{:keys [view txn]} @(.-cached conn)]
+                  (when-not (and (identical? database view) txn)
+                    (throw (ex-info "Database snapshot reader is unavailable" {:revision (:revision database)})))
+                  (let [data (entity-view (read-entities txn))]
+                    (reset! state data)
+                    data))))))))
 
 (defn- retire-reader! [^Connection conn closing?]
   (when-let [{:keys [view txn]} @(.-cached conn)]
@@ -154,6 +163,9 @@
   (locking connections
     (locking conn
       (when-let [handle @(.-env conn)]
+        (when (seq @(.-scopes conn))
+          (throw (ex-info "Cannot close connection while a scoped database read is active"
+                          {:active-scoped-reads (count @(.-scopes conn))})))
         (try
           (retire-reader! conn true)
           (finally
@@ -184,6 +196,33 @@
                 view))))
         (finally
           (when-not @adopted? (lmdb/release-read txn)))))))
+
+(defn with-db
+  "Call f with a database view backed by one read transaction, then release it.
+  The view is valid only during f; using it after return throws."
+  [^Connection conn f]
+  (let [[txn h scope]
+        (locking conn
+          (let [txn (lmdb/retain-read (open-env! conn))]
+            (try
+              (let [h (header txn)]
+                (when-not h (throw (ex-info "Database header is missing" {})))
+                (let [scope {:txn txn :header h :active (atom true)}]
+                  (swap! (.-scopes conn) conj scope)
+                  [txn h scope]))
+              (catch Throwable e
+                (lmdb/release-read txn)
+                (throw e)))))
+        database (Database. conn (:schema h) (:revision h) (atom nil) scope)]
+    (try
+      (f database)
+      (finally
+        (locking scope
+          (when @(:active scope)
+            (reset! (:active scope) false)
+            (lmdb/release-read txn)))
+        (locking conn
+          (swap! (.-scopes conn) disj scope))))))
 
 (defn transact! [^Connection conn tx-data]
   (locking conn
@@ -216,18 +255,23 @@
         result))))
 
 (defn- with-snapshot-txn [^Database database f]
-  (let [conn (.-conn database)]
-    (locking conn
-      (let [{:keys [view txn] h :header} @(.-cached conn)]
-        (if (and txn (identical? view database))
-          (f txn h)
-          (when-let [env @(.-env conn)]
-            (lmdb/transact
-              env false
-              (fn [txn]
-                (let [h (header txn)]
-                  (when (= (:revision database) (:revision h))
-                    (f txn h)))))))))))
+  (if-let [scope (.-scope database)]
+    (locking scope
+      (when-not @(:active scope)
+        (throw (ex-info "Scoped database view has expired" {:revision (.-revision database)})))
+      (f (:txn scope) (:header scope)))
+    (let [conn (.-conn database)]
+      (locking conn
+        (let [{:keys [view txn] h :header} @(.-cached conn)]
+          (if (and txn (identical? view database))
+            (f txn h)
+            (when-let [env @(.-env conn)]
+              (lmdb/transact
+                env false
+                (fn [txn]
+                  (let [h (header txn)]
+                    (when (= (:revision database) (:revision h))
+                      (f txn h))))))))))))
 
 (defn- scan-ave [txn h attr lower upper]
   (let [overflow (:ave-overflow h)]

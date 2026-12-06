@@ -100,6 +100,43 @@ def rejection(importer, source, schema, target, expected):
           f"Failed import left staging files for {target}")
 
 
+def reference_fixture(root, importer):
+    """Cross tile boundaries, collide reference buckets and leave absent datoms."""
+    stream, schema, store = root / "refs.bin", root / "refs.tsv", root / "refs"
+    schema.write_text(":dimension/selected\tl\n:fact/scattered\tr\n:fact/clustered\tr\n:fact/score\tl\n")
+    keys = [1, 4097, 129, 65535]
+    masks = [{k} for k in keys] + [{1, 4097}]
+    rows = [[[] for _ in masks] for _ in range(2)]
+    with stream.open("wb") as out:
+        def put(e, attr, v):
+            out.write(struct.pack(">QBq", e, attr, v))
+        for k in keys:
+            put(k, 0, k)
+        for i in range(2 * 65536 + 17):
+            entity = 200000 + i
+            score = -i
+            has_score = 2 <= i < 2 * 65536 + 14 and i % 19 != 0
+            if has_score:
+                put(entity, 3, score)
+            for col, ref in enumerate([1 + (i * 37) % 8192, 1 + i // 64]):
+                if i % 257 != 0:
+                    put(entity, col + 1, ref)
+                    if has_score:
+                        for j, mask in enumerate(masks):
+                            if ref in mask:
+                                rows[col][j].append((entity, score))
+    expected = root / "refs.edn"
+    cases = []
+    for col, attr in enumerate([":fact/scattered", ":fact/clustered"]):
+        for mask, matches in zip(masks, rows[col]):
+            values = " ".join(map(str, sorted(mask)))
+            answer = f"[[{min(e for e, _ in matches)} {min(v for _, v in matches)}]]" if matches else "[]"
+            cases.append(f"[{attr} [{values}] {answer}]")
+    expected.write_text("[" + "\n".join(cases) + "]")
+    subprocess.run([importer, stream, schema, store], check=True, timeout=20)
+    return store, expected
+
+
 def run(args):
     with tempfile.TemporaryDirectory(prefix="dtlv-jolt-bulk-test-") as temp:
         root = Path(temp)
@@ -169,12 +206,15 @@ def run(args):
         form = '(load-file "full/test_bulk.clj")\n(bulk-test/check! ' + " ".join(
             json.dumps(str(path), ensure_ascii=False) for path in arguments
         ) + ")\n"
+        wide_store, expected = reference_fixture(root, importer)
+        form += '(bulk-test/check-references! ' + json.dumps(str(wide_store)) + ' ' + json.dumps(str(expected)) + ')\n'
         env = {**os.environ, "DATALEVIN_JOLT_COLUMNS_LIBRARY": str(library)}
         result = subprocess.run([args.jolt, "repl"], input=form, cwd=EXAMPLE, env=env,
                                 text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
         print(result.stdout, end="")
         check(result.returncode == 0 and "BULK-CHECK-PASSED" in result.stdout,
               "Bulk checks did not finish successfully in the Jolt REPL")
+        check("REFERENCE-CHECK-PASSED" in result.stdout, "Wide reference checks did not finish")
         print("Bulk import atomicity and invalid-input checks passed")
 
 
