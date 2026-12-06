@@ -1,6 +1,6 @@
 # Strict asynchronous Write grouping
 
-The original seed-42 mixed Write path issued 2,048 public
+Jolt Datalevin `bd49ca67be48f02ead76cfd67bdf131074da5148` and original JVM Datalevin `fc56446e29e0384e4ce5e373c29b6c524c263255` ran the same inputs. The original seed-42 mixed Write path issued 2,048 public
 single-row async upserts after 512 initial records per store, with
 an indexed read before every write. The original generator, person
 schema, store flags, strict durability profile, callback contract and

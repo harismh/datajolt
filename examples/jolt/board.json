@@ -1223,7 +1223,9 @@
         "JOLT-73",
         "JOLT-74",
         "JOLT-79",
-        "JOLT-82"
+        "JOLT-82",
+        "JOLT-87",
+        "JOLT-88"
       ],
       "remote-kv-e": "Native remote KV/E at Jolt 336d40d18ac4eee09e81651c29fad28fb0bfd2c2 reached the one-terminal seed-17 deadline (600,000ms). Four preceding KV A–D one-terminal configurations passed JVM. JOLT-70 tracks diagnosis and full original retry.",
       "strict-mixed": "Original 1M-person strict mixed workload (1M requests): Jolt bd49ca67be48f02ead76cfd67bdf131074da5148 measured 5115.24s; original JVM fc56446e29e0384e4ce5e373c29b6c524c263255 measured 300.82s. Full native and JVM original cardinality checks and 48 original public reopen samples agreed. See parity/write/mixed-million-bd49ca67.tar.gz."
@@ -2265,14 +2267,56 @@
       "parent": "JOLT-76",
       "role": "sol",
       "owner": "sol_access",
-      "state": "active",
+      "state": "done",
       "requires": [],
       "title": "Measure committed transaction grouping and acknowledgements for strict async Write",
       "paths": [
         "examples/jolt/parity/performance/transactions/group-*"
       ],
       "accept": "On Jolt bd49ca67be48f02ead76cfd67bdf131074da5148 and JVM fc56446e29e0384e4ce5e373c29b6c524c263255, replay bounded public strict KV and Datalog asynchronous single-row writes under the upstream outstanding-request policy. Count actual commit/WAL record/sync boundaries for both, exposed watermarks, number of acknowledgements or callbacks and exact reopened values. Compare a single outstanding write with the original bounded asynchronous queue while keeping input count, data and durability fixed. Include uninstrumented time separately from instrumented group/flush evidence and any actual differences in semantics. No production changes.",
-      "claim": "ef07fa99af0d43c28884f0ed7560271f"
+      "evidence": {
+        "paths": [
+          "examples/jolt/parity/performance/transactions/group-report.md",
+          "examples/jolt/parity/performance/transactions/group-native.ednl",
+          "examples/jolt/parity/performance/transactions/group-jvm.ednl",
+          "examples/jolt/parity/performance/transactions/group-provenance.edn",
+          "examples/jolt/parity/performance/transactions/group-profile.clj",
+          "examples/jolt/parity/performance/transactions/group-replay.py",
+          "examples/jolt/parity/performance/transactions/group-check.clj"
+        ],
+        "check": "Serial actual original public mixed strict KV and Datalog on bd49ca67/fc56446e; seed42 512 initial + 2048 B1 requests per arm 1 vs 1000 in-flight using original harness; uninstrumented ABBA, dedicated WAL/commit/ack trace and exact all-key reopen per case; group-check.clj",
+        "result": "24 exact reopened stores, 954 records each, callbacks 2048 per run. Both one-outstanding traced workloads 2048 WAL records/native commits. Bounded native still 2048 commits/explicit WAL forces, JVM KV 7 and Datalog 5 groups, DSYNC and no separate segment force, matched WAL/native/publication. Bounded hook-free KV native 0.782/0.851s vs JVM 0.020/0.031s. Datalog JVM merged callback report data, native per request. Production unchanged."
+      },
+      "verification": "Independent real native REPL checker passed all 24 reopened datasets and compared successful callbacks, LSN deltas, durability, WAL batches and native commit counts. Frozen serialized runs: native 2048 durable commits in both APIs regardless of queue depth, JVM 2048 at depth one vs seven KV and five Datalog groups at original bounded depth."
+    },
+    {
+      "id": "JOLT-87",
+      "parent": "JOLT-46",
+      "role": "sol",
+      "owner": "sol_access",
+      "state": "active",
+      "requires": [],
+      "title": "Verify full strict/relaxed async mixed Datalog Write cells",
+      "paths": [
+        "examples/jolt/parity/write/**"
+      ],
+      "accept": "Replay mixed-dl-async-wal-strict-b1000-t1 then mixed-dl-async-wal-relaxed-b1000-t1 against the pinned JVM fc56446e29e0384e4ce5e373c29b6c524c263255 and product Jolt bd49ca67be48f02ead76cfd67bdf131074da5148 on independent verified closed pure parent images. Use the original one million writes/requests, per-operation acknowledgements, read and reopen sample verifier, original policy and queue limits. Original matrix.py shared scratch directory accepts successful paired markers. Retain stage times, RSS and checks on the branch.",
+      "claim": "92f6f16866f94d8ba00e81e0c7f8ad3e"
+    },
+    {
+      "id": "JOLT-88",
+      "parent": "JOLT-46",
+      "role": "astra",
+      "owner": "astra_jolt",
+      "state": "ready",
+      "requires": [
+        "JOLT-82"
+      ],
+      "title": "Verify full default synchronous mixed Datalog Write cell",
+      "paths": [
+        "examples/jolt/parity/write/**"
+      ],
+      "accept": "Replay mixed-dl-sync-default-b1000-t1 against the pinned JVM fc56446e29e0384e4ce5e373c29b6c524c263255 and product Jolt bd49ca67be48f02ead76cfd67bdf131074da5148 on independent verified closed pure parent images. Use the original one million writes/requests, per-operation acknowledgements, read and reopen sample verifier, original policy and queue limits. Original matrix.py shared scratch directory accepts successful paired markers. Retain stage times, RSS and checks on the branch."
     }
   ]
 }
