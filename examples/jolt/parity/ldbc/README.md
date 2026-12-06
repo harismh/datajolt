@@ -158,3 +158,7 @@ All 137 non-IC14 selections matched the original JVM’s complete result count a
 Nine external IC14 inputs raised Java heap errors in the original JVM. Its one successful external IC14 returned zero rows. The seven short entries overlap the bundled schedule; all 21 bundled queries have original JVM rows and an independent validation track. [Isolated JVM IC14 attempts](substitution-ic14-fc56446e.tar.gz)
 
 Use `external-sf1.py --jolt JOLT --source JOLT_TREE --revision FULL_SHA --db SF1_NATIVE_DB --parameters SF1_PARAMETER_DIR --jvm-perf JVM_PERF.csv --output NEW_DIRECTORY` to check all successful selections in a JVM capture. Repeat `--query` to select named groups. Every selected row is checked by query name, parameter selection index and source index before the case counts as a match.
+
+## Bundled weighted graph queries
+
+On the full reopened SF1 graph, the original native benchmark at `1cf9918f2061b39e9ccd213063e391ce0d919377` matched JVM `fc56446e29e0384e4ce5e373c29b6c524c263255` for all 10 person scores in IC10 and all 17 weighted paths in IC14, including the ordering of tied paths. The two independent native processes both checked typed rows and the upstream canonical SHA-256. Retained times were 27.88 s and 26.33 s respectively on a shared host. The additional external IC14 input with a JVM answer matched, bringing the optional schedule to 138 checked selections. The other nine exhausted the original JVM heap. [Original CLI phases, timings and rows](weighted-full-cli.tar.gz) · [Weighted rule checks and group-order controls](weighted-README.md)
