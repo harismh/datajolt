@@ -27,7 +27,7 @@ case "${1:-jvm}" in
     ;;
   jolt)
     if [[ -z "${DATALEVIN_JOLT_COLUMNS_LIBRARY:-}" ]]; then
-      DATALEVIN_JOLT_COLUMNS_LIBRARY=$(examples/jolt/parity/transactional-job/build.sh "$root/native")
+      DATALEVIN_JOLT_COLUMNS_LIBRARY=$(sh examples/jolt/parity/transactional-job/build.sh "$root/native")
       export DATALEVIN_JOLT_COLUMNS_LIBRARY
     fi
     verifier="$PWD/benchmarks/stats-ceb/src/datalevin_stats_ceb/verify.cljc"
