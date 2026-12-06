@@ -1227,7 +1227,8 @@
         "JOLT-87",
         "JOLT-88",
         "JOLT-89",
-        "JOLT-91"
+        "JOLT-91",
+        "JOLT-95"
       ],
       "remote-kv-e": "Native remote KV/E at Jolt 336d40d18ac4eee09e81651c29fad28fb0bfd2c2 reached the one-terminal seed-17 deadline (600,000ms). Four preceding KV A–D one-terminal configurations passed JVM. JOLT-70 tracks diagnosis and full original retry.",
       "strict-mixed": "Original 1M-person strict mixed workload (1M requests): Jolt bd49ca67be48f02ead76cfd67bdf131074da5148 measured 5115.24s; original JVM fc56446e29e0384e4ce5e373c29b6c524c263255 measured 300.82s. Full native and JVM original cardinality checks and 48 original public reopen samples agreed. See parity/write/mixed-million-bd49ca67.tar.gz.",
@@ -2375,7 +2376,7 @@
       "parent": "JOLT-46",
       "role": "coordinator",
       "owner": "/root",
-      "state": "active",
+      "state": "done",
       "requires": [
         "JOLT-52"
       ],
@@ -2383,7 +2384,15 @@
       "paths": [
         "examples/jolt/parity/write/**"
       ],
-      "accept": "Root coordinates distinct full original Write cells pure-kv-sync-nosync-b1-t1, pure-kv-sync-writemap-mapasync-b1-t1, and pure-kv-sync-nometasync-b1-t1. Each uses one million single-put requests, original options, full native/JVM public verification, independently closed/reopened values and paired matched markers with resource receipts. Pin Jolt bd49ca67be48f02ead76cfd67bdf131074da5148 and JVM fc56446e29e0384e4ce5e373c29b6c524c263255. Do not duplicate these cells in native mixed lanes."
+      "accept": "Root coordinates distinct full original Write cells pure-kv-sync-nosync-b1-t1, pure-kv-sync-writemap-mapasync-b1-t1, and pure-kv-sync-nometasync-b1-t1. Each uses one million single-put requests, original options, full native/JVM public verification, independently closed/reopened values and paired matched markers with resource receipts. Pin Jolt bd49ca67be48f02ead76cfd67bdf131074da5148 and JVM fc56446e29e0384e4ce5e373c29b6c524c263255. Do not duplicate these cells in native mixed lanes.",
+      "verification": "All three full million-request synchronous single-put original controls at Jolt bd49ca67 and JVM fc56446e confirmed exact flags, original workload counts and all 48 reopened slots. Nometasync 475.90/389.91s; nosync 52.60/29.34s; writemap+mapasync 31.87/6.25s. Verified all three shared scheduler markers.",
+      "evidence": {
+        "paths": [
+          "examples/jolt/parity/write/kv-policies-b1-bd49ca67-fc56446e.tar.gz",
+          "examples/jolt/parity/write/README.md"
+        ],
+        "commit": "1e89bb21"
+      }
     },
     {
       "id": "JOLT-90",
@@ -2482,6 +2491,21 @@
         "examples/jolt/parity/performance/datascript/fill-report.md"
       ],
       "accept": "Target maintain-index!/index-changes! on the ordinary public init-db/fill-db path. It consumes 1.55–1.62s of ~2.6s for the 100000 prebuilt datoms, about 66% of materialized writes. Test sorted or grouped AVE insertion with bounded allocation on one real transaction; measure index, full public init and memory. Preserve index format/order, unique/ref/cardinality-many/overflow paths and failure/rollback/visibility behavior. Validate all 100000 EAV and AVE triples and original entity count, then read and update after disk reopen. Preserve the original string-tempid add-1 control distinct from positive-ID init. For promotion replay the untouched original 20-mode DataScript scheduler with its published result-cache-off behavior and frozen 20k-person seed, comparing candidate vs Jolt 601803481316f33430ee5fb7cf2cafc2705ba26c and original JVM fc56446e29e0384e4ce5e373c29b6c524c263255. Compare every named read/rule tuple and all written triples, retained pre/post-commit views and a true disk close/reopen with indexed reads. Preserve original process and per-mode medians and peak RSS in bytes, report tradeoffs."
+    },
+    {
+      "id": "JOLT-95",
+      "parent": "JOLT-46",
+      "role": "coordinator",
+      "owner": "/root",
+      "state": "active",
+      "requires": [
+        "JOLT-52"
+      ],
+      "title": "Verify the original single-put strict WAL KV synchronous and asynchronous workloads",
+      "paths": [
+        "examples/jolt/parity/write/**"
+      ],
+      "accept": "Root-owned pure-kv-sync-wal-strict-b1-t1 and pure-kv-async-wal-strict-b1-t1. Run complete one million requests on independent Jolt bd49ca67be48f02ead76cfd67bdf131074da5148 and JVM fc56446e29e0384e4ce5e373c29b6c524c263255 stores. Compare original count/completion and relaxed-independent strict durability configurations, all 48 slots after fresh reopen. Capture distinct phase/resource receipts and preserve and label any original JVM project/native-version mismatch."
     }
   ]
 }
