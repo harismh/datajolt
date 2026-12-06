@@ -1161,7 +1161,8 @@
       ],
       "checkpoint": "Original JVM fc56446e29e0384e4ce5e373c29b6c524c263255 and Jolt bd49ca67be48f02ead76cfd67bdf131074da5148 exercised 62 embedded write configurations on small stores; public native async/metadata and strict-WAL reopen controls are in parity/write. Original YCSB E, 1 worker, seed 17, Jolt 568871c6596677f3bd7dacb526b19bdfdd7c0d63: 94,989 measured scans, 5,011 inserts, 15,011 final rows, all ten fields match JVM after warmup and measurement (0edeb818). Coordinator owns ongoing embedded YCSB matrices. Full million-record and remote write configurations remain open.",
       "ycsb-embedded": "Seed 17 Jolt 568871c6596677f3bd7dacb526b19bdfdd7c0d63 vs JVM fc56446e29e0384e4ce5e373c29b6c524c263255 passed published 24/24 configurations, 14 exact all-field and 10 concurrent-invariant cases, 2.4M measured ops. Receipt 901e848f. Native remote and complete write matrices remain open.",
-      "write-published": "84 distinct Datalevin cases, 76 pure/concurrent/cache profiles and 8 mixed, one million per published schedule. Astra owns the accepted Datalog strict-WAL batch-1000 single-caller pure and the strict mixed COW replay. /root owns all other 82 full cases, Jolt bd49ca67be48f02ead76cfd67bdf131074da5148 vs JVM fc56446e29e0384e4ce5e373c29b6c524c263255. The 62-case smoke uses smaller inputs."
+      "write-published": "84 distinct Datalevin cases, 76 pure/concurrent/cache profiles and 8 mixed, one million per published schedule. Astra owns the accepted Datalog strict-WAL batch-1000 single-caller pure and the strict mixed COW replay. /root owns all other 82 full cases, Jolt bd49ca67be48f02ead76cfd67bdf131074da5148 vs JVM fc56446e29e0384e4ce5e373c29b6c524c263255. The 62-case smoke uses smaller inputs.",
+      "embedded-ycsb": "Jolt 568871c6596677f3bd7dacb526b19bdfdd7c0d63 vs JVM fc56446e29e0384e4ce5e373c29b6c524c263255 48/48 original embedded YCSB cases at seeds 17 and 42, half under each seed. In each matrix 14 checked exact all-field values and 10 full concurrent invariant gates. Remote separate-process matrix in progress at Jolt 336d40d18ac4eee09e81651c29fad28fb0bfd2c2."
     },
     {
       "id": "JOLT-47",
@@ -1584,7 +1585,7 @@
     {
       "id": "JOLT-64",
       "role": "sol",
-      "state": "active",
+      "state": "done",
       "title": "Provide genuine native loopback client/server transport and public Datalog and KV dispatch for the benchmark URI",
       "requires": [
         "JOLT-52",
@@ -1599,7 +1600,26 @@
         "src/datalevin/kv.jolt"
       ],
       "accept": "Start a genuine separate native server process owning its database and separate native client process operating via dtlv://. Verify authentication/session isolation, named store lifecycle, reconnect/reopen, Datalog queries/transactions and prepared reads, named-DBI puts/gets/ranges and commit/error propagation. Exercise with original remote benchmark entry points. Check original JVM wire compatibility with a real pair where supported; specify protocol/version/limitations. JOLT-62 retains actual full IDoc/TPC-C/YCSB remote matrices versus pinned JVM.",
-      "claim": "bd8c2ead19444ee7b287207b47163ebc"
+      "evidence": {
+        "paths": [
+          "examples/jolt/parity/remote/client.clj",
+          "examples/jolt/parity/remote/jvm-peer.clj",
+          "examples/jolt/parity/remote/transit-probe.clj",
+          "examples/jolt/parity/remote/verify.sh",
+          "examples/jolt/parity/remote/workloads.clj",
+          "src/datalevin/client.jolt",
+          "src/datalevin/core.jolt",
+          "src/datalevin/jolt/remote_client.jolt",
+          "src/datalevin/jolt/remote_wire.jolt",
+          "src/datalevin/kv.jolt",
+          "src/datalevin/server.jolt",
+          "examples/jolt/parity/remote/README.md",
+          "examples/jolt/parity/remote/receipt.edn"
+        ],
+        "check": "Fresh Jolt v0.8.33 separate server/client: examples/jolt/parity/remote/verify.sh and workloads.clj on archive 336d40d18ac4eee09e81651c29fad28fb0bfd2c2; original TPC-C handlers.clj through dtlv:// and EDN equality to pinned JVM fixture; transit-probe.clj and jvm-peer.clj decode/probe against actual fc56446e29e0384e4ce5e373c29b6c524c263255.",
+        "result": "Passed Datalog and named KV, prepared peer isolation, retained reads, auth/permission rejection, bytes, atomic errors, native rollback after client SIGKILL and server disk restart. Bounded original YCSB KV-A and Datalog-E each passed 30 measured operations and exact final value audit, original IDoc passed 40 operations and all five trace shapes, and five original TPC-C handlers matched pinned JVM including invalid-item rollback and reopened state. Native JLT1 and JVM are incompatible; JVM accepted a real Transit format 1 auth request but replied with Nippy format 2, decoded to authentication-ok. Full-seed TPC-C 20-transaction control timed out at first transaction start with zero WAL growth and remains open in JOLT-62. Setup and receipts in f03ff59e and dca4be5c."
+      },
+      "verification": "Independently verified source 336d40d18ac4eee09e81651c29fad28fb0bfd2c2, restart/auth/rollback receipts f03ff59e0fa9ed1c4568f3ad471b3a5d57476046, genuine native server + original IDoc at 10000 records / original correctness passes before measured phase. JVM native protocol mismatch reproduced. Full W1 first write is independently tracked as JOLT-66/JOLT-62."
     },
     {
       "id": "JOLT-65",
@@ -1614,7 +1634,25 @@
         "benchmarks/tpch-bench/**",
         "examples/jolt/parity/{dsb,jcch}/**"
       ],
-      "accept": "Run from the frozen SF1 raw tables and generated SQL/parameters. Compare prepared schemas, native table input and query forms to original JVM fc56446e before comparing all 480 DSB / 44 JCC-H public results and LIMIT ties after fresh reopen. JOLT-63 already proves native execution of the exported original forms plus transactional store integrity. A required external SQL generator or parse tool must have explicit version and scope."
+      "accept": "Run from the frozen SF1 raw tables and generated SQL/parameters. Compare prepared schemas, native table input and query forms to original JVM fc56446e before comparing all 480 DSB / 44 JCC-H public results and LIMIT ties after fresh reopen. JOLT-63 already proves native execution of the exported original forms plus transactional store integrity. A required external SQL generator or parse tool must have explicit version and scope.",
+      "coordinator-component": "Coordinator /root owns the native original parameterized JCC-H query generator and nested form differential across both streams; the DSB SQL translation and end-to-end original analytical CLI stay open."
+    },
+    {
+      "id": "JOLT-66",
+      "role": "sol",
+      "state": "active",
+      "title": "Run remote write transactions over full transactional stores with correct view lifetimes and bounded retirement work",
+      "requires": [
+        "JOLT-64"
+      ],
+      "paths": [
+        "src/datalevin/core.jolt",
+        "src/datalevin/server.jolt",
+        "src/datalevin/jolt/remote*",
+        "examples/jolt/parity/remote/**"
+      ],
+      "accept": "At native 336d40d18ac4eee09e81651c29fad28fb0bfd2c2 the first original full W1 TPC-C transaction failed after 300s; no WAL append. Profile actual server begin and reader retirement. Preserve genuine retained read consistency and callbacks, concurrent client isolation, rollback and restart. Demonstrate a complete full-W1 original 20-transaction control against JVM fc56446e29e0384e4ce5e373c29b6c524c263255 reference and timed start of actual published controls. JOLT-62 owns the full deployment matrices.",
+      "claim": "3448513b45e141a5b9f2ee8986eaf7ff"
     }
   ]
 }
