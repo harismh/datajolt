@@ -6,6 +6,8 @@ The published configuration uses seed 17, 10,000 initial records, 20,000 warmup 
 
 Jolt `568871c6596677f3bd7dacb526b19bdfdd7c0d63` passed all 24 published embedded cases at seed 17 against JVM `fc56446e29e0384e4ce5e373c29b6c524c263255`. Fourteen cases matched every final field after both warmup and measurement. The other ten passed the concurrent write checks described below. Across 2.4 million measured operations, the sum of the 24 measured phase durations was 841.37 seconds on Jolt and 69.11 seconds on the JVM. Each native case ran in a fresh process. Both engines used separate freshly loaded stores for warmup and measurement. [24 native receipts, per-case process metrics, and comparison](embedded-568871c6-17.tar.gz)
 
+The seed-42 repeat at the same two revisions passed all 24 embedded cases with the same 14 exact field comparisons and ten concurrent-write checks per phase. Its 2.4 million measured operations took 1,748.67 seconds summed across Jolt cases and 50.88 seconds on the JVM. Other suites shared the host, and the two seeds were measured at different times. [Seed-42 receipts, process metrics, and comparison](embedded-568871c6-42.tar.gz)
+
 JVM `fc56446e29e0384e4ce5e373c29b6c524c263255` completed all 24 cases for each of three configurations. Each of the 144 phases passed the original validation and strict WAL checks. At seed 17, independently running the server on loopback reproduced the embedded field digests and operation counts in all 28 deterministic phases. The archive contains all 72 original receipts, their hashes and the process timing reports. [JVM captures](jvm-fc56446e.tar.gz)
 
 | JVM configuration | Cases | Whole-run seconds | Peak resident bytes reported by `time -l` |
@@ -32,7 +34,7 @@ clojure -M:jvm "$parity/reference.clj" "$out/jvm" "$jvm_sha" embedded 17 10000 1
 bb "$parity/compare.clj" "$out/jolt" "$out/jvm" "$jolt_sha" "$jvm_sha" embedded 17 "$out/compared.edn"
 ```
 
-The JVM driver also accepts `remote` to start the original separate Datalevin server on loopback. It records the server's connection topology and uses independent remote Datalog handles by default.
+To run the Jolt client and server in separate processes, append `remote` after `1,8` in the Jolt invocation. Set `JOLT` to the native executable and include `benchmarks/host-control/src` on the project classpath. For the original JVM server, change the JVM driver's `embedded` argument to `remote`. Pass `remote` to the comparison in both cases. The original workload uses independent remote Datalog handles by default. Each native case records the server PID, loopback port and JLT1 protocol and verifies a separate database for each phase.
 
 For each phase the verifier checks the exact configuration, the original runner's validation, the completed operation totals, the expected record count including inserts, and acknowledged strict WAL durability. It compares complete field hashes for every single-worker workload and for read-only workload C at eight workers. Eight-worker write workloads can legally interleave updates to the same key. The report retains both observed field hashes and both operation counts for these cases. For workloads without inserts it also checks the deterministic operation mix.
 
