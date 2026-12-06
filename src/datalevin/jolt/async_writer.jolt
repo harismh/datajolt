@@ -1,0 +1,59 @@
+(ns datalevin.jolt.async-writer
+  "FIFO execution for asynchronous writes on one embedded environment."
+  (:import [java.util.concurrent Executors Semaphore TimeUnit]))
+
+(defn- value [[ok? result]]
+  (if ok? result (throw result)))
+
+(deftype AsyncResult [p]
+  clojure.lang.IDeref
+  (deref [_] (value @p))
+  clojure.lang.IBlockingDeref
+  (deref [_ timeout-ms timeout-value]
+    (let [result (deref p timeout-ms ::timeout)]
+      (if (= result ::timeout) timeout-value (value result))))
+  clojure.lang.IPending
+  (isRealized [_] (realized? p)))
+
+(defn create []
+  {:slots (Semaphore. 4098 true)
+   :state (atom {:writes (delay (Executors/newSingleThreadExecutor))
+                 :callbacks (delay (Executors/newSingleThreadExecutor))})})
+
+(defn submit! [{:keys [slots state]} f callback]
+  (when (and callback (not (ifn? callback)))
+    (throw (ex-info "Expected an async write callback" {})))
+  (.acquire slots)
+  (try
+    (locking state
+      (let [{:keys [closed? writes callbacks]} @state
+            result (promise)]
+        (when closed? (throw (ex-info "Async writer is closed" {})))
+        (.execute @writes
+          ^Runnable (fn []
+                      (let [[_ payload :as outcome] (try [true (f)] (catch Throwable e [false e]))]
+                        (deliver result outcome)
+                        (if callback
+                          (.execute @callbacks
+                            ^Runnable (fn []
+                                        (try (callback payload)
+                                             (catch Throwable e
+                                               (binding [*out* *err*]
+                                                 (println "Datalevin async callback failed" (ex-message e))))
+                                             (finally (.release slots)))))
+                          (.release slots)))))
+        (AsyncResult. result)))
+    (catch Throwable e (.release slots) (throw e))))
+
+(defn drain!
+  "Finish accepted writes before closing the native handle. A callback may itself call close."
+  [{:keys [state]}]
+  (let [{:keys [writes callbacks]}
+        (locking state
+          (let [queue (swap! state assoc :closed? true)]
+            (when (realized? (:writes queue)) (.shutdown @(:writes queue)))
+            queue))]
+    (when (realized? writes)
+      (loop []
+        (when-not (.awaitTermination @writes 1 TimeUnit/DAYS) (recur))))
+    (when (realized? callbacks) (.shutdown @callbacks))))

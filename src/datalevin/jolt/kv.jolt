@@ -4,6 +4,7 @@
   (:require [clojure.edn :as edn]
             [clojure.java.io :as io]
             [clojure.string :as str]
+            [datalevin.jolt.async-writer :as writer]
             [datalevin.jolt.kv-codec :as codec]
             [datalevin.jolt.lmdb :as lmdb]
             [datalevin.jolt.prepared :as prepared]
@@ -25,13 +26,24 @@
               (throw (ex-info "Unsupported database flag" {:flag flag})))) 0 flags))
 
 (declare close-kv)
-(deftype KVStore [path env catalog dbis options]
+(deftype KVStore [path env catalog dbis options writer]
   java.io.Closeable
   (close [this] (close-kv this)))
 (deftype NamedDBI [name id options])
+(deftype EnvironmentView [use-handle])
+
+(defn environment-view
+  "Borrow an environment under its owning connection's lock to inspect storage state."
+  [use-handle]
+  (EnvironmentView. use-handle))
 
 (defn- live [^KVStore db]
   (or @(.-env db) (throw (ex-info "KV environment is closed" {}))))
+
+(defn- with-environment [db f]
+  (if (instance? EnvironmentView db)
+    ((.-use-handle ^EnvironmentView db) f)
+    (locking db (f (live db)))))
 
 (defn closed-kv? [^KVStore db] (nil? @(.-env db)))
 
@@ -79,12 +91,13 @@
              (let [catalog-info (volatile! nil)
                    active (wal/attach handle path opts #(vreset! catalog-info (initialize %)))
                    [catalog dbis] @catalog-info
-                   db (KVStore. path (atom active) catalog (atom dbis) opts)]
+                   db (KVStore. path (atom active) catalog (atom dbis) opts (writer/create))]
                (when path (swap! environments assoc path db))
                db)
              (catch Throwable e (lmdb/close-env handle) (throw e)))))))))
 
 (defn close-kv [^KVStore db]
+  (writer/drain! (.-writer db))
   (locking environments
     (locking db
       (when-let [handle @(.-env db)]
@@ -148,16 +161,17 @@
 (defn entries [db name] (:entries (stat db name)))
 
 (defn get-env-flags [db]
-  (locking db
-    (let [v (lmdb/env-flags (live db))]
-      (into #{} (keep (fn [[k bit]] (when (pos? (bit-and v bit)) k))) env-bits))))
+  (with-environment db
+    (fn [handle]
+      (let [v (lmdb/env-flags handle)]
+        (into #{} (keep (fn [[k bit]] (when (pos? (bit-and v bit)) k))) env-bits)))))
 
 (defn sync
   ([db] (sync db 1))
   ([db force] (locking db (wal/sync! (live db) force))))
 
 (defn txlog-watermarks [db]
-  (locking db (wal/watermarks (live db))))
+  (with-environment db wal/watermarks))
 
 (defn- key-bytes [k kt]
   (when (nil? k) (throw (ex-info "KV key is nil" {})))
@@ -198,6 +212,15 @@
   ([db name txs kt vt]
    (let [ops (mapv #(prepare-op name kt vt %) txs)]
      (locking db (wal/transact-growing (live db) (constantly true) #(apply-ops! db % ops))))))
+
+(defn transact-kv-async
+  ([db txs] (transact-kv-async db nil txs :data :data nil))
+  ([db name txs] (transact-kv-async db name txs :data :data nil))
+  ([db name txs kt] (transact-kv-async db name txs kt :data nil))
+  ([db name txs kt vt] (transact-kv-async db name txs kt vt nil))
+  ([^KVStore db name txs kt vt callback]
+   (let [rows (vec txs)]
+     (writer/submit! (.-writer db) #(transact-kv db name rows kt vt) callback))))
 
 (defn get-value
   ([db name k] (get-value db name k :data :data true))

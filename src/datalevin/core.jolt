@@ -29,6 +29,7 @@
 (def txlog-watermarks kv/txlog-watermarks)
 (def sync kv/sync)
 (def transact-kv kv/transact-kv)
+(def transact-kv-async kv/transact-kv-async)
 (def update-kv kv/update-kv)
 (def get-value kv/get-value)
 (def prepare-get-value kv/prepare-get-value)
