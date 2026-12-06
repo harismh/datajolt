@@ -6,6 +6,8 @@ Jolt `d966baa1402c6237310b08a54701abe07d103a3a` supports synchronous three-argum
 
 The original seed-42 Datalog strict-WAL benchmark wrote one million people in 1,000 requests and verified all four indexed attribute counts. Fresh handles then looked up 48 primary-key slots across and outside the loaded range. Every projected field and every miss matched. The machines ran concurrent correctness workloads during capture. [Measured revisions, timing and peak RSS](million-batch1000.json) · [Native sample](jolt-bd49ca67-million.edn) · [JVM sample](jvm-fc56446e-million.edn)
 
+The two- and four-caller versions also passed at one million people on Jolt `bd49ca67be48f02ead76cfd67bdf131074da5148` and JVM `fc56446e29e0384e4ce5e373c29b6c524c263255`. Jolt's measured write phases took 179.70 s and 267.98 s respectively. The JVM took 12.68 s and 8.05 s. Both engines completed all 1,000 submitted requests in each case. The original attribute counts and all 48 reopened value samples matched under both caller counts. These captures shared the host with other workloads. [Raw measurements, peak memory and reopened values](concurrent-bd49ca67.tar.gz)
+
 Run `run.py --help` for the original pure and mixed driver. Set `--engine jvm`, `--engine jolt` and `--engine compare` in order against the same output root. This control used `--task dl-sync-wal --batch 1000 --threads 1 --records 1000000 --profile strict`. A mixed run can take `--mixed 1000000` and existing pure-target directories in `--jvm-image` and `--jolt-image`, which it clones separately before mutating them.
 
 ## Published Write configurations
