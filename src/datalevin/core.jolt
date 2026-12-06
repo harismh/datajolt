@@ -1499,7 +1499,10 @@
                                 query/*posting-bridge* (when (and (:sparse-base h) (nil? (:head-revision h)))
                                                          (posting-join/bridge-reader txn (:schema database)))
                                 query/*entity-access* {:schema (:schema database)
-                                                       :read-entity #(lookup-entity txn % h)}]
+                                                       :read-entity (if (:remote-history h)
+                                                                      (history/projection-reader
+                                                                        txn (:revision h) (:schema database))
+                                                                      #(lookup-entity txn % h))}]
                         (let [form (if (instance? datalevin.jolt.query.PreparedQuery query-form)
                                      (:original-form query-form) query-form)
                               base (:transactional-base h)
