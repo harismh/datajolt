@@ -31,6 +31,7 @@
                                     #'protocol/receive-ch!
                                     (fn [& args] (try (apply receive args) (finally (leave))))}))
                         result (with-redefs-fn hooks #(runner/run-phase! db space sampler opts phase n))]
+                    (assert (pos? (:total @state)) "No wire hooks fired; disable JVM direct linking in the diagnostic client")
                     (assert (zero? (:active @state)) @state)
                     (swap! observed assoc phase @state)
                     result))
