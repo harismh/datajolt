@@ -28,7 +28,7 @@
 (defn environment-mask [flags] (flag-mask env-bits flags))
 
 (declare close-kv)
-(deftype KVStore [path env catalog dbis options writer]
+(deftype KVStore [path env catalog dbis options writer access resources]
   java.io.Closeable
   (close [this] (close-kv this)))
 (deftype NamedDBI [name id options])
@@ -42,10 +42,18 @@
 (defn- live [^KVStore db]
   (or @(.-env db) (throw (ex-info "KV environment is closed" {}))))
 
+(defn- guard [^KVStore db write?]
+  (if write? (.writeLock (.-access db)) (.readLock (.-access db))))
+
+(defmacro ^:private with-access [[db mode] & body]
+  `(let [lock# (guard ~db ~(case mode :write true :read false))]
+     (.lock lock#)
+     (try ~@body (finally (.unlock lock#)))))
+
 (defn- with-environment [db f]
   (if (instance? EnvironmentView db)
     ((.-use-handle ^EnvironmentView db) f)
-    (locking db (f (live db)))))
+    (with-access [db :read] (f (live db)))))
 
 (defn closed-kv? [^KVStore db] (nil? @(.-env db)))
 
@@ -93,22 +101,37 @@
              (let [catalog-info (volatile! nil)
                    active (wal/attach handle path opts #(vreset! catalog-info (initialize %)))
                    [catalog dbis] @catalog-info
-                   db (KVStore. path (atom active) catalog (atom dbis) opts (writer/create))]
+                   db (KVStore. path (atom active) catalog (atom dbis) opts (writer/create)
+                                (java.util.concurrent.locks.ReentrantReadWriteLock. true) (atom #{}))]
                (when path (swap! environments assoc path db))
                db)
              (catch Throwable e (lmdb/close-env handle) (throw e)))))))))
 
 (defn close-kv [^KVStore db]
   (writer/drain! (.-writer db))
-  (locking environments
-    (locking db
+  (with-access [db :write]
+    (locking environments
       (when-let [handle @(.-env db)]
-        (try (wal/close! handle)
+        (try (try (doseq [resource @(.-resources db)] (.close ^java.io.Closeable resource))
+                  (finally (reset! (.-resources db) #{}) (wal/close! handle)))
              (finally
                (lmdb/close-env handle)
                (reset! (.-env db) nil)
                (when-let [path (.-path db)] (swap! environments dissoc path)))))))
   nil)
+
+(defn use-open-store [db f]
+  (with-access [db :read] (live db) (f)))
+
+(defn own-resource! [^KVStore db resource]
+  (use-open-store db #(swap! (.-resources db) conj resource))
+  resource)
+
+(defn release-resource! [^KVStore db resource]
+  (with-access [db :read]
+    (when (contains? @(.-resources db) resource)
+      (.close ^java.io.Closeable resource)
+      (swap! (.-resources db) disj resource))))
 
 (defn- save-catalog! [^KVStore db txn dbis]
   (let [specs (into {} (map (fn [[n ^NamedDBI h]] [n (.-options h)])) dbis)]
@@ -120,7 +143,7 @@
   ([^KVStore db name opts]
    (check-name name)
    (let [flags (get opts :flags #{:create :counted :prefix-compression})]
-     (locking db
+     (with-access [db :write]
        (let [handle (live db)
              dbis @(.-dbis db)]
          (or (get dbis name)
@@ -136,19 +159,31 @@
                  h))))))))
 
 (defn list-dbis [^KVStore db]
-  (locking db (live db) (keys @(.-dbis db))))
+  (with-access [db :read] (live db) (keys @(.-dbis db))))
 
 (defn- named-txn [^KVStore db txn name]
   (if-let [^NamedDBI dbi (get @(.-dbis db) name)]
     (assoc txn 1 (.-id dbi) 3 name)
     (throw (ex-info "DBI is not open" {:dbi name}))))
 
+(defn read-dbis
+  "Use named DBIs in one native snapshot. Realize the result inside f."
+  [db f]
+  (with-access [db :read]
+    (lmdb/transact (live db) false (fn [txn] (f #(named-txn db txn %))))))
+
+(defn write-dbis!
+  "Run a retryable internal write across named DBIs in one journaled transaction."
+  [db f]
+  (with-access [db :write]
+    (wal/transact-growing (live db) (constantly true) (fn [txn] (f #(named-txn db txn %))))))
+
 (defn clear-dbi [^KVStore db name]
-  (locking db (wal/transact-growing (live db) (constantly true)
+  (with-access [db :write] (wal/transact-growing (live db) (constantly true)
                 #(lmdb/clear-dbi! (named-txn db % name) false))))
 
 (defn drop-dbi [^KVStore db name]
-  (locking db
+  (with-access [db :write]
     (let [remain (dissoc @(.-dbis db) name)]
       (wal/transact-growing (live db) (constantly true)
         (fn [txn]
@@ -158,8 +193,8 @@
       nil)))
 
 (defn stat
-  ([db] (locking db (lmdb/transact (live db) false lmdb/stats)))
-  ([db name] (locking db (lmdb/transact (live db) false #(lmdb/stats (named-txn db % name))))))
+  ([db] (with-access [db :read] (lmdb/transact (live db) false lmdb/stats)))
+  ([db name] (with-access [db :read] (lmdb/transact (live db) false #(lmdb/stats (named-txn db % name))))))
 (defn entries [db name] (:entries (stat db name)))
 
 (defn get-env-flags [db]
@@ -170,7 +205,7 @@
 
 (defn sync
   ([db] (sync db 1))
-  ([db force] (locking db (wal/sync! (live db) force))))
+  ([db force] (with-access [db :write] (wal/sync! (live db) force))))
 
 (defn txlog-watermarks [db]
   (with-environment db wal/watermarks))
@@ -213,7 +248,7 @@
   ([db name txs kt] (transact-kv db name txs kt :data))
   ([db name txs kt vt]
    (let [ops (mapv #(prepare-op name kt vt %) txs)]
-     (locking db (wal/transact-growing (live db) (constantly true) #(apply-ops! db % ops))))))
+     (with-access [db :write] (wal/transact-growing (live db) (constantly true) #(apply-ops! db % ops))))))
 
 (defn transact-kv-async
   ([db txs] (transact-kv-async db nil txs :data :data nil))
@@ -230,7 +265,7 @@
   ([db name k kt vt] (get-value db name k kt vt true))
   ([db name k kt vt ignore-key?]
    (let [kb (key-bytes k kt)]
-     (locking db
+     (with-access [db :read]
        (lmdb/transact (live db) false
          (fn [txn]
            (when-let [bytes (lmdb/get-bytes (named-txn db txn name) kb)]
@@ -244,7 +279,7 @@
    (let [kb (key-bytes k kt)
          ;; A stalled write may retry after a map resize. Run the user function once.
          encoded (volatile! nil)]
-     (locking db
+     (with-access [db :write]
        (wal/transact-growing (live db) (constantly true)
          (fn [txn]
            (let [t (named-txn db txn name)
@@ -259,7 +294,7 @@
   ([db name kt] (prepare-get-value db name kt :data true))
   ([db name kt vt] (prepare-get-value db name kt vt true))
   ([db name kt vt ignore-key?]
-   (locking db (named-txn db (live db) name))
+   (with-access [db :read] (named-txn db (live db) name))
    (prepared/prepared-read #(get-value db name % kt vt ignore-key?)
                            #(get-value %1 name %2 kt vt ignore-key?))))
 
@@ -281,7 +316,7 @@
 
 (defn- scan [db name n r kt vt ignore-key?]
   (let [[forward? start start? stop stop?] (range-args r kt)]
-    (locking db
+    (with-access [db :read]
       (lmdb/transact (live db) false
         (fn [txn]
           (let [t (named-txn db txn name)]

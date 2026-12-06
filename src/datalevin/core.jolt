@@ -10,6 +10,7 @@
             [datalevin.jolt.idoc-index :as idoc-index]
             [datalevin.jolt.kv :as kv]
             [datalevin.jolt.lmdb :as lmdb]
+            [datalevin.jolt.search :as lexical]
             [datalevin.jolt.prepared :as prepared]
             [datalevin.jolt.pull :as pull-engine]
             [datalevin.jolt.query :as query]
@@ -36,6 +37,13 @@
 (def prepare-get-value kv/prepare-get-value)
 (def get-range kv/get-range)
 (def get-first-n kv/get-first-n)
+(def search-index-writer lexical/search-index-writer)
+(def write lexical/write)
+(def commit lexical/commit)
+(def new-search-engine lexical/new-search-engine)
+(def doc-count lexical/doc-count)
+(def doc-indexed? lexical/doc-indexed?)
+(def search lexical/search)
 
 (def ^:private header-key "datalevin/jolt/header")
 (def ^:private connections (atom {}))
