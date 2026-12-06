@@ -4,6 +4,8 @@ The Jolt and JVM drivers use the original workload generator and Datalevin KV an
 
 The published configuration uses seed 17, 10,000 initial records, 20,000 warmup operations, 100,000 measured operations, one and eight workers, batch size one, and strict durability. The second capture uses seed 42. Each seed and connection mode has 24 cases from six workloads, two worker counts and two APIs. [Upstream YCSB benchmark](../../../../benchmarks/ycsb-bench/README.md)
 
+Jolt `568871c6596677f3bd7dacb526b19bdfdd7c0d63` passed all 24 published embedded cases at seed 17 against JVM `fc56446e29e0384e4ce5e373c29b6c524c263255`. Fourteen cases matched every final field after both warmup and measurement. The other ten passed the concurrent write checks described below. Across 2.4 million measured operations, the sum of the 24 measured phase durations was 841.37 seconds on Jolt and 69.11 seconds on the JVM. Each native case ran in a fresh process. Both engines used separate freshly loaded stores for warmup and measurement. [24 native receipts, per-case process metrics, and comparison](embedded-568871c6-17.tar.gz)
+
 JVM `fc56446e29e0384e4ce5e373c29b6c524c263255` completed all 24 cases for each of three configurations. Each of the 144 phases passed the original validation and strict WAL checks. At seed 17, independently running the server on loopback reproduced the embedded field digests and operation counts in all 28 deterministic phases. The archive contains all 72 original receipts, their hashes and the process timing reports. [JVM captures](jvm-fc56446e.tar.gz)
 
 | JVM configuration | Cases | Whole-run seconds | Peak resident bytes reported by `time -l` |
