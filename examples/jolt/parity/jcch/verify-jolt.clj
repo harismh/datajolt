@@ -3,7 +3,7 @@
          '[datalevin-tpch.verify :as original]
          '[datalevin-tpch.queries :as query])
 
-(let [[actuals reference out] *command-line-args*
+(let [[actuals reference out scope] *command-line-args*
       revision (:jvm-revision (edn/read-string (slurp (io/file reference "comparison.edn"))))
       files (sort-by #(.getName %) (filter #(.endsWith (.getName %) ".edn")
                                           (.listFiles (io/file actuals))))
@@ -35,5 +35,11 @@
   (println "JCCH-VERIFIED" (count (filter :matches? cases)) "/" (count cases))
   (println "JCCH-JVM-RECEIPTS" (count (filter :jvm-receipt-matches? cases)) "/" (count cases))
   (doseq [control (remove #(and (:matches? %) (:jvm-receipt-matches? %)) cases)] (prn control))
-  (assert (and (seq cases) (every? :matches? cases))))
+  (when scope
+    (assert (= "--full" scope) "Unknown JCC-H comparison scope")
+    (let [wanted (set (for [mode [:normal :skew], id (query/query-ids)] [mode id]))
+          actual (map (juxt :mode :id) cases)]
+      (assert (and (= (count wanted) (count actual)) (= wanted (set actual)))
+              "The full comparison requires each query once for both parameter streams")))
+  (assert (and (seq cases) (every? :matches? cases) (every? :jvm-receipt-matches? cases))))
 (shutdown-agents)
