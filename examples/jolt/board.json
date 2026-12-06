@@ -1283,6 +1283,57 @@
         "result": "All exit 0. Jolt v0.8.33 on 12c7e8aa21d20959a61c46bdf5a38e3658bc5e4d plus recorded IDoc blobs matches actual JVM fc56446e29e0384e4ce5e373c29b6c524c263255 original strict-WAL and independent matcher on all 33,000 operations, 7,736 complete returned ID sets, 30,000 final reopened documents and 60 reopened query controls. Exact ID-only fixture incurs 10 posting scans and zero entity reads. Jolt ran synchronous DLMDB without WAL. Native strict/relaxed WAL remains JOLT-41/JOLT-52."
       },
       "verification": "Checked SHA-256 from all sixteen raw JVM/Jolt artifacts, verified totals and reviewed the complete-operation assertions. Jolt's three clean 768a204860f4d7384903ea31b27750a3a0c0778a run receipts match original fc56446e29e0384e4ce5e373c29b6c524c263255 golden operation rows and reference matcher after close/reopen. JOLT-41 remains open for durability modes."
+    },
+    {
+      "id": "JOLT-55",
+      "role": "astra",
+      "state": "active",
+      "title": "Implement transactional tuple keys, scoped multiwrite transactions and local entity reads for TPC-C",
+      "requires": [
+        "JOLT-53"
+      ],
+      "paths": [
+        "src/datalevin/jolt/transaction.cljc",
+        "src/datalevin/jolt/ave.jolt",
+        "src/datalevin/core.jolt",
+        "examples/jolt/test/derived_tuple.clj",
+        "examples/jolt/parity/tpcc/**"
+      ],
+      "accept": "Pass stored and derived composite keys, lookups, index ranges, nested entity projections and multiple synchronous writes with visible stages, commit, failure or explicit rollback and stale handle rejection. Compare all paths with original JVM and replay original TPC-C records and handlers. Full scale/durability/concurrent verification remains on JOLT-44."
+    },
+    {
+      "id": "JOLT-56",
+      "role": "sol",
+      "state": "done",
+      "title": "Validate all 480 upstream DSB SF1 stream bindings on the native immutable runtime",
+      "requires": [
+        "JOLT-53"
+      ],
+      "paths": [
+        "src/datalevin/jolt/columns.jolt",
+        "examples/jolt/full/**",
+        "examples/jolt/parity/dsb/**"
+      ],
+      "accept": "Reproduce 24 SF1 tables with canonical typed Datalevin fact encoding. Run original public d/q translated forms for 15 templates and all 32 upstream streams. Check every complete normalized answer against the published JVM/SQL controls. Include source SHAs, complete normalized relations, generator metadata, reproducible commands and clean replay. JCC-H and shared translator hosting retain separate acceptance.",
+      "evidence": {
+        "paths": [
+          "src/datalevin/jolt/columns.jolt",
+          "examples/jolt/full/query.cpp",
+          "examples/jolt/full/join_domain.hpp",
+          "examples/jolt/full/import.cpp",
+          "examples/jolt/full/layout.hpp",
+          "examples/jolt/parity/dsb/README.md",
+          "examples/jolt/parity/dsb/manifest.clj",
+          "examples/jolt/parity/dsb/export.clj",
+          "examples/jolt/parity/dsb/replay.clj",
+          "examples/jolt/parity/dsb/sf1-seed42-counts.edn",
+          "examples/jolt/parity/dsb/sf1-seed42-observed.ednl",
+          "examples/jolt/parity/dsb/sf1-seed42-verified.edn"
+        ],
+        "check": "Pinned JVM manifest.clj/export.clj; examples/jolt/full/build; Jolt REPL first 15 source forms; clean git archive 1d5277ba replay.clj all 480 plus cmp against committed raw output",
+        "result": "480/480 exact original compiler public d/q normalized SQL rows across all 15 templates and 32 streams. Rebuilt and replayed clean Jolt 1d5277baadc939fe45f5fc475565ec2f08a4ea13; output byte-identical. JVM compiler fc56446e29e0384e4ce5e373c29b6c524c263255 (declared JSqlParser 4.9); original SF1 24 tables, 139693211 typed facts. Immutable reader, no transactional or JCC-H claim."
+      },
+      "verification": "All 480 distinct SF1 labels and full expected/actual rows checked; retained file equals independent raw Jolt capture byte for byte. Clean-source Jolt 1d5277baadc939fe45f5fc475565ec2f08a4ea13 checked the 480 original public Datalog forms translated at JVM fc56446e29e0384e4ce5e373c29b6c524c263255 with the upstream 32-stream SQL answers over all 24 tables. SQL translation ran in the pinned JVM. JCC-H remains on JOLT-45."
     }
   ]
 }

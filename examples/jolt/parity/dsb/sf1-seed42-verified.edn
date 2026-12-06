@@ -1,0 +1,12 @@
+{:jvm-compiler-commit "fc56446e29e0384e4ce5e373c29b6c524c263255"
+ :jolt-verified-commit "1d5277baadc939fe45f5fc475565ec2f08a4ea13"
+ :jolt-runtime "0.8.33"
+ :source {:revision "ec9a156ceee923db1114cbe388f6183b53d49787" :scale 1 :seed 42 :streams 32}
+ :facts 139693211
+ :tables 24
+ :matches 480
+ :errors 0
+ :compiler-manifest-sha256 "8e71a1e808d5d5754b3a4283dd6a6a1683b9ce3a3c45572d10bea78c11524bd7"
+ :published-answers-sha256 "927236cdd1fbf6d7fa117a38e48357f3c17686badfbee9ad8d23a7d354eab3e5"
+ :observed-sha256 "05317cdc5f49c6cb0047bc08e4084f47a7113a0e1bd73fb5607158e16d821f19"
+ :archive-replay-byte-identical true}
