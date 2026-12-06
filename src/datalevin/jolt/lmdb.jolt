@@ -12,6 +12,7 @@
 (ffi/defcfn set-mapsize "mdb_env_set_mapsize" [:pointer :size_t] :int)
 (ffi/defcfn set-max-dbs "mdb_env_set_maxdbs" [:pointer :uint] :int)
 (ffi/defcfn read-env-flags "mdb_env_get_flags" [:pointer :pointer] :int)
+(ffi/defcfn change-env-flags "mdb_env_set_flags" [:pointer :uint :int] :int)
 (ffi/defcfn flush-env "mdb_env_sync" [:pointer :int] :int)
 (ffi/defcfn open-darwin "mdb_env_open" [:pointer :string :uint :uint16] :int)
 (ffi/defcfn open-linux "mdb_env_open" [:pointer :string :uint :uint] :int)
@@ -31,6 +32,7 @@
 
 (def ^:private mdb-val (ffi/layout [:struct [[:size :size_t] [:data :pointer]]]))
 (def ^:private not-found -30798)
+(def ^:dynamic *record-mutation* nil)
 
 (defn- check [op rc]
   (when-not (zero? rc)
@@ -125,10 +127,15 @@
 (defn sync-env! [[env] force]
   (check :env-sync (flush-env env force)))
 
+(defn set-flags! [[env] flags enabled?]
+  (check :env-flags (change-env-flags env flags (if enabled? 1 0))))
+
 (defn named-dbi [[txn] name flags]
   (with-open [arena (ffi/confined-arena)]
     (let [out (ffi/alloc arena :uint)]
       (check :dbi-open (open-dbi txn name flags out))
+      (when (and *record-mutation* (pos? (bit-and flags 0x40000)))
+        (*record-mutation* :create name flags nil))
       (ffi/read out :uint))))
 
 (def ^:private stat-layout
@@ -141,8 +148,9 @@
       (check :db-stat (dbi-stat txn dbi out))
       (ffi/read out stat-layout))))
 
-(defn clear-dbi! [[txn dbi] delete?]
-  (check :db-drop (drop-dbi txn dbi (if delete? 1 0))))
+(defn clear-dbi! [[txn dbi _ name] delete?]
+  (check :db-drop (drop-dbi txn dbi (if delete? 1 0)))
+  (when *record-mutation* (*record-mutation* (if delete? :drop :clear) name nil nil)))
 
 (defn- set-bytes! [arena slot bs]
   (ffi/write slot mdb-val {:size (alength bs) :data (ffi/string->ptr arena bs)}))
@@ -160,7 +168,7 @@
           (check :get rc)
           (slot-bytes v))))))
 
-(defn put-bytes! [[txn dbi] key value flags]
+(defn put-bytes! [[txn dbi _ name] key value flags]
   (with-open [arena (ffi/confined-arena)]
     (let [k (ffi/alloc arena mdb-val) v (ffi/alloc arena mdb-val)]
       (set-bytes! arena k key)
@@ -168,7 +176,8 @@
         (let [rc (delete-val txn dbi k ffi/null)]
           (when-not (= rc not-found) (check :delete rc)))
         (do (set-bytes! arena v value)
-            (check :put (put-val txn dbi k v flags)))))))
+            (check :put (put-val txn dbi k v flags))))
+      (when *record-mutation* (*record-mutation* (if (nil? value) :del :put) name key value)))))
 
 (defn reduce-bytes
   "Visit copied key/value bytes in cursor order, respecting both endpoints and reduced."
@@ -224,15 +233,8 @@
           (check :get rc)
           (read-text v))))))
 
-(defn store! [[txn dbi] key value]
-  (with-open [arena (ffi/confined-arena)]
-    (let [k (ffi/alloc arena mdb-val) v (ffi/alloc arena mdb-val)]
-      (write-text! arena k key)
-      (if (nil? value)
-        (let [rc (delete-val txn dbi k ffi/null)]
-          (when-not (= rc not-found) (check :delete rc)))
-        (do (write-text! arena v value)
-            (check :put (put-val txn dbi k v 0)))))))
+(defn store! [txn key value]
+  (put-bytes! txn (.getBytes ^String key "UTF-8") (when value (.getBytes ^String value "UTF-8")) 0))
 
 (defn reduce-entries
   ([txn f init] (reduce-entries txn nil nil f init))

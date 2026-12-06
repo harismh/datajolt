@@ -6,7 +6,8 @@
             [clojure.string :as str]
             [datalevin.jolt.kv-codec :as codec]
             [datalevin.jolt.lmdb :as lmdb]
-            [datalevin.jolt.prepared :as prepared]))
+            [datalevin.jolt.prepared :as prepared]
+            [datalevin.jolt.wal :as wal]))
 
 (def ^:private catalog-name "datalevin/kv-info")
 (def ^:private catalog-key "datalevin.jolt/kv-catalog-v1")
@@ -46,7 +47,7 @@
     (fn [txn]
       (let [existing? (lmdb/populated? txn)
             catalog (lmdb/named-dbi txn catalog-name (if existing? 0 0x40000))
-            cat-txn (assoc txn 1 catalog)
+            cat-txn (assoc txn 1 catalog 3 catalog-name)
             raw (lmdb/lookup cat-txn catalog-key)
             specs (if existing?
                     (if raw (edn/read-string raw)
@@ -66,7 +67,6 @@
                     (integer? size) (<= 1 size (quot Long/MAX_VALUE 1048576))
                     (integer? max-dbs) (<= 1 max-dbs 32765))
        (throw (ex-info "Invalid embedded KV environment options" {:directory dir :options opts})))
-     (when (:wal? opts) (throw (ex-info "KV WAL is unavailable for this environment" {:options opts})))
      (let [file (when-not memory? (io/file dir))
            path (when file (.getCanonicalPath file))]
        (locking environments
@@ -76,8 +76,10 @@
            (throw (ex-info "Cannot create KV directory" {:path path})))
          (let [handle (lmdb/open path (* size 1048576) (flag-mask env-bits flags) (inc max-dbs))]
            (try
-             (let [[catalog dbis] (initialize handle)
-                   db (KVStore. path (atom handle) catalog (atom dbis) opts)]
+             (let [catalog-info (volatile! nil)
+                   active (wal/attach handle path opts #(vreset! catalog-info (initialize %)))
+                   [catalog dbis] @catalog-info
+                   db (KVStore. path (atom active) catalog (atom dbis) opts)]
                (when path (swap! environments assoc path db))
                db)
              (catch Throwable e (lmdb/close-env handle) (throw e)))))))))
@@ -86,15 +88,17 @@
   (locking environments
     (locking db
       (when-let [handle @(.-env db)]
-        (lmdb/close-env handle)
-        (reset! (.-env db) nil)
-        (when-let [path (.-path db)] (swap! environments dissoc path)))))
+        (try (wal/close! handle)
+             (finally
+               (lmdb/close-env handle)
+               (reset! (.-env db) nil)
+               (when-let [path (.-path db)] (swap! environments dissoc path)))))))
   nil)
 
 (defn- save-catalog! [^KVStore db txn dbis]
   (let [specs (into {} (map (fn [[n ^NamedDBI h]] [n (.-options h)])) dbis)]
     (binding [*print-length* nil *print-level* nil]
-      (lmdb/store! (assoc txn 1 (.-catalog db)) catalog-key (pr-str specs)))))
+      (lmdb/store! (assoc txn 1 (.-catalog db) 3 catalog-name) catalog-key (pr-str specs)))))
 
 (defn open-dbi
   ([db name] (open-dbi db name {}))
@@ -105,32 +109,33 @@
        (let [handle (live db)
              dbis @(.-dbis db)]
          (or (get dbis name)
-             (let [h (lmdb/transact-growing
-                       handle (constantly true)
-                       (fn [txn]
-                         (let [id (lmdb/named-dbi txn name (flag-mask dbi-bits flags))
-                               h (NamedDBI. name id opts)]
-                           (save-catalog! db txn (assoc dbis name h))
-                           h)))]
-               (swap! (.-dbis db) assoc name h)
-               h)))))))
+             (do
+               (wal/transact-growing handle (constantly true)
+                 (fn [txn]
+                   (let [id (lmdb/named-dbi txn name (flag-mask dbi-bits flags))]
+                     (save-catalog! db txn (assoc dbis name (NamedDBI. name id opts))))))
+               ;; A retried native commit can assign a different integer DBI.
+               (let [id (lmdb/transact handle true #(lmdb/named-dbi % name 0))
+                     h (NamedDBI. name id opts)]
+                 (swap! (.-dbis db) assoc name h)
+                 h))))))))
 
 (defn list-dbis [^KVStore db]
   (locking db (live db) (keys @(.-dbis db))))
 
 (defn- named-txn [^KVStore db txn name]
   (if-let [^NamedDBI dbi (get @(.-dbis db) name)]
-    (assoc txn 1 (.-id dbi))
+    (assoc txn 1 (.-id dbi) 3 name)
     (throw (ex-info "DBI is not open" {:dbi name}))))
 
 (defn clear-dbi [^KVStore db name]
-  (locking db (lmdb/transact-growing (live db) (constantly true)
+  (locking db (wal/transact-growing (live db) (constantly true)
                 #(lmdb/clear-dbi! (named-txn db % name) false))))
 
 (defn drop-dbi [^KVStore db name]
   (locking db
     (let [remain (dissoc @(.-dbis db) name)]
-      (lmdb/transact-growing (live db) (constantly true)
+      (wal/transact-growing (live db) (constantly true)
         (fn [txn]
           (lmdb/clear-dbi! (named-txn db txn name) true)
           (save-catalog! db txn remain)))
@@ -149,7 +154,10 @@
 
 (defn sync
   ([db] (sync db 1))
-  ([db force] (locking db (lmdb/sync-env! (live db) force))))
+  ([db force] (locking db (wal/sync! (live db) force))))
+
+(defn txlog-watermarks [db]
+  (locking db (wal/watermarks (live db))))
 
 (defn- key-bytes [k kt]
   (when (nil? k) (throw (ex-info "KV key is nil" {})))
@@ -189,7 +197,7 @@
   ([db name txs kt] (transact-kv db name txs kt :data))
   ([db name txs kt vt]
    (let [ops (mapv #(prepare-op name kt vt %) txs)]
-     (locking db (lmdb/transact-growing (live db) (constantly true) #(apply-ops! db % ops))))))
+     (locking db (wal/transact-growing (live db) (constantly true) #(apply-ops! db % ops))))))
 
 (defn get-value
   ([db name k] (get-value db name k :data :data true))
@@ -212,7 +220,7 @@
          ;; A stalled write may retry after a map resize. Run the user function once.
          encoded (volatile! nil)]
      (locking db
-       (lmdb/transact-growing (live db) (constantly true)
+       (wal/transact-growing (live db) (constantly true)
          (fn [txn]
            (let [t (named-txn db txn name)
                  v (or @encoded

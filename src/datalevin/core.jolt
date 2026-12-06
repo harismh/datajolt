@@ -26,6 +26,7 @@
 (def stat kv/stat)
 (def entries kv/entries)
 (def get-env-flags kv/get-env-flags)
+(def txlog-watermarks kv/txlog-watermarks)
 (def sync kv/sync)
 (def transact-kv kv/transact-kv)
 (def update-kv kv/update-kv)
