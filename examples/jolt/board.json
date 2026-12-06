@@ -189,8 +189,8 @@
     },
     {
       "id": "JOLT-9",
-      "role": "luna",
-      "state": "backlog",
+      "role": "astra",
+      "state": "done",
       "requires": [
         "JOLT-5"
       ],
@@ -200,7 +200,8 @@
         "src/datalevin/jolt/aggregate.cljc",
         "examples/jolt/test/aggregates.clj"
       ],
-      "accept": "Match JVM output for grouping, scalar aggregates, duplicate values, :with and empty results."
+      "accept": "Match JVM output for grouping, scalar aggregates, duplicate values, :with and empty results.",
+      "verification": "Public Jolt 024f36f46a28f029c12f9b1d62c2f4e7bb1d3b82 versus JVM fc56446e29e0384e4ce5e373c29b6c524c263255: identical scalar/grouped count, sum, avg, extrema, count-distinct, distinct, :with multiplicities, absent scalar nil and empty relation; tests/aggregates on reopened local stores."
     },
     {
       "id": "JOLT-10",
@@ -954,7 +955,7 @@
     {
       "id": "JOLT-38",
       "role": "luna",
-      "state": "backlog",
+      "state": "ready",
       "title": "Close LDBC-SNB workload parity gaps",
       "requires": [
         "JOLT-33"
@@ -971,7 +972,7 @@
     {
       "id": "JOLT-39",
       "role": "sol",
-      "state": "backlog",
+      "state": "ready",
       "title": "Close access-path workload parity gaps",
       "requires": [
         "JOLT-33"
@@ -988,7 +989,7 @@
     {
       "id": "JOLT-40",
       "role": "luna",
-      "state": "backlog",
+      "state": "done",
       "title": "Close datascript workload parity gaps",
       "requires": [
         "JOLT-33"
@@ -1000,12 +1001,20 @@
       "accept": "In-memory loading, db-with/init-db, wide/deep rule execution and original writes. Verify eight simple queries, all wide/deep variants and generated 20K people /100K datoms.",
       "sources": [
         "benchmarks/datascript-bench"
-      ]
+      ],
+      "evidence": {
+        "paths": [
+          "examples/jolt/parity/datascript/verified.json"
+        ],
+        "check": "Independent byte-exact comparison of all 20 Jolt/JVM EDN captures; receipt row counts and SHA-256 verified for each; source commits confirmed (Jolt 77f7535b, JVM fc56446e).",
+        "result": "20/20 exact; 8 simple reads, 7 wide/deep rule outputs, 5 transaction write snapshots. DataScript comparison confirms frozen outputs and 20K/100K source dataset; no rerun performed."
+      },
+      "verification": "Compared all 20 native output files byte for byte with the independent JVM after stripping only the writer's trailing newline. Each count and SHA256 confirmed by the Luna review and separate upstream capture."
     },
     {
       "id": "JOLT-41",
       "role": "sol",
-      "state": "backlog",
+      "state": "active",
       "title": "Close IDoc workload parity gaps",
       "requires": [
         "JOLT-33"
@@ -1017,12 +1026,13 @@
       "accept": "Implement typed nested document persistence, entity reads, five path predicates, patch-index updates and RMW. Require old hits disappear on reopen, then replay seeded A/C/F traces with original oracles.",
       "sources": [
         "benchmarks/idoc-bench"
-      ]
+      ],
+      "claim": "e0cbe6db242b43ebbf1ce7d52651015b"
     },
     {
       "id": "JOLT-42",
       "role": "luna",
-      "state": "backlog",
+      "state": "active",
       "title": "Close math and OpenRuleBench workload parity gaps",
       "requires": [
         "JOLT-33"
@@ -1035,12 +1045,13 @@
       "sources": [
         "benchmarks/openrulebench",
         "benchmarks/math-bench"
-      ]
+      ],
+      "claim": "2c43e3cae1ad4c7caec7e05c2e88386a"
     },
     {
       "id": "JOLT-43",
       "role": "sol",
-      "state": "backlog",
+      "state": "ready",
       "title": "Close search workload parity gaps",
       "requires": [
         "JOLT-33"
@@ -1057,7 +1068,7 @@
     {
       "id": "JOLT-44",
       "role": "luna",
-      "state": "backlog",
+      "state": "ready",
       "title": "Close TPC-C workload parity gaps",
       "requires": [
         "JOLT-33"
@@ -1074,7 +1085,7 @@
     {
       "id": "JOLT-45",
       "role": "sol",
-      "state": "backlog",
+      "state": "ready",
       "title": "Close DSB and JCC-H workload parity gaps",
       "requires": [
         "JOLT-33"
@@ -1092,7 +1103,7 @@
     {
       "id": "JOLT-46",
       "role": "luna",
-      "state": "backlog",
+      "state": "ready",
       "title": "Close write and YCSB workload parity gaps",
       "requires": [
         "JOLT-33"
@@ -1109,15 +1120,20 @@
     },
     {
       "id": "JOLT-47",
-      "role": "sol",
-      "state": "backlog",
+      "role": "astra",
+      "state": "active",
       "title": "Run canonical transactional loader/API and close/reopen workloads",
       "requires": [
-        "JOLT-33"
+        "JOLT-33",
+        "JOLT-51"
       ],
       "paths": [
         "src/datalevin/core.jolt",
-        "examples/jolt/parity"
+        "src/datalevin/jolt/lmdb.jolt",
+        "src/datalevin/jolt/ave.jolt",
+        "src/datalevin/jolt/transaction.cljc",
+        "src/datalevin/jolt/loader*",
+        "examples/jolt/**"
       ],
       "accept": "Trace shared harness gaps for STATS, LDBC, DataScript, math and OpenRuleBench: create-conn options, datom, fill-db, empty-db/init-db, conn-from-datoms, schema/opts and analyze. Reuse original loaders and options, prove persisted base counts with the original schemas and run native transaction reads and updates. Immutable STATS/JOB imports cover distinct paths.",
       "sources": [
@@ -1126,12 +1142,13 @@
         "benchmarks/datascript-bench",
         "benchmarks/math-bench",
         "benchmarks/openrulebench"
-      ]
+      ],
+      "claim": "Astra assumed full gates after Sol delivered canonical primitives"
     },
     {
       "id": "JOLT-48",
       "role": "luna",
-      "state": "backlog",
+      "state": "ready",
       "title": "Validate full transactional IMDb JOB separately from immutable JOB",
       "requires": [
         "JOLT-33",
@@ -1145,6 +1162,55 @@
       "sources": [
         "benchmarks/JOB-bench"
       ]
+    },
+    {
+      "id": "JOLT-49",
+      "role": "astra",
+      "state": "done",
+      "title": "Return upstream ordered and limited query windows from transactional Jolt",
+      "requires": [
+        "JOLT-33"
+      ],
+      "paths": [
+        "src/datalevin/jolt/window.cljc",
+        "src/datalevin/jolt/query.cljc",
+        "examples/jolt/test/window*"
+      ],
+      "accept": "Verify actual original AVE/control/YCSB windows on identical deterministic data, positive/zero/parameterized bounds, multi-key and ordinal order, ties and error conditions against pinned JVM. This supplies shared functionality; individual full-suite criteria remain open.",
+      "verification": "Jolt 9da0a5d6cbfc65f786f3f03bdf6a780aa46ee6d3 matches upstream JVM fc56446e29e0384e4ce5e373c29b6c524c263255 in test/window.clj for scalar arguments, ordinals, mixed direction, offset and collection projection; original 13-entity AVE, unordered control and adapted-schema YCSB ordered scan pass in parity/core."
+    },
+    {
+      "id": "JOLT-50",
+      "role": "astra",
+      "state": "done",
+      "title": "Replay the 20 original DataScript workload bodies and compare full values",
+      "requires": [
+        "JOLT-33"
+      ],
+      "paths": [
+        "examples/jolt/parity/datascript/**"
+      ],
+      "accept": "Read original source function definitions; verify eight original positive queries, seven original rule graphs and five write snapshots over upstream seed-42 20,000 people, compare exact sorted tuples and all complete [e a v] values against pinned JVM. Coordinate full JOLT-40 with Luna and use committed source identifiers.",
+      "verification": "The full 20-mode capture and every ordered EDN value matched for Jolt 77f7535bb018719544f26d7a85de6980b8d68972 and upstream JVM fc56446e29e0384e4ce5e373c29b6c524c263255. Reproduction and per-mode digests in parity/datascript/README.md and verified.json. Luna and the upstream oracle owner independently checked all 20 digests."
+    },
+    {
+      "id": "JOLT-51",
+      "role": "sol",
+      "state": "done",
+      "title": "Implement and compare canonical datom and in-memory loader primitives",
+      "requires": [
+        "JOLT-33"
+      ],
+      "paths": [
+        "src/datalevin/core.jolt",
+        "src/datalevin/jolt/lmdb.jolt",
+        "src/datalevin/jolt/ave.jolt",
+        "src/datalevin/jolt/transaction.cljc",
+        "src/datalevin/jolt/loader*",
+        "examples/jolt/**"
+      ],
+      "accept": "Independent real JVM/Jolt compare for 21 original tiny base datasets, actual STATS canonical bulk code across two batches and reopen, string and implicit tempid allocation, retractEntity, memory/instant APIs.",
+      "verification": "Jolt 77f7535bb018719544f26d7a85de6980b8d68972 and JVM fc56446e29e0384e4ce5e373c29b6c524c263255 matched all original tiny base tuples. STATS 24/123 and 10,225/31,148 remain readable after reopen. The full loader remains active on JOLT-47."
     }
   ]
 }
