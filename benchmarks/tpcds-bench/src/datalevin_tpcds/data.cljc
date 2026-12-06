@@ -1,13 +1,15 @@
 (ns datalevin-tpcds.data
   (:require [clojure.edn :as edn]
             [clojure.java.io :as io]
-            [clojure.string :as str])
+            [clojure.string :as str]
+            #?(:jolt [datalevin-tpcds.ddl :as ddl]))
   (:import [java.io BufferedReader]
            [java.time LocalDate]
            [java.util.regex Pattern]
-           [net.sf.jsqlparser.parser CCJSqlParserUtil]
-           [net.sf.jsqlparser.statement.create.table ColDataType ColumnDefinition
-            CreateTable]))
+           #?@(:jolt []
+               :clj [[net.sf.jsqlparser.parser CCJSqlParserUtil]
+                     [net.sf.jsqlparser.statement.create.table ColDataType ColumnDefinition
+                      CreateTable]])))
 
 (defn epoch-day [^String date]
   (.toEpochDay (LocalDate/parse date)))
@@ -95,34 +97,35 @@
     (when-not (.isFile manifest)
       (throw (ex-info "Generate the DSB workload with scripts/generate.sh first"
                       {:data-dir data-dir})))
-    (let [ddl (into []
-                    (remove #(= "dbgen_version" (.getName (.getTable ^CreateTable %))))
-                    (CCJSqlParserUtil/parseStatements (slurp (io/file dir "schema.sql"))))
-          bases (zipmap (sort (map #(.getName (.getTable ^CreateTable %)) ddl))
-                        (map #(* key-stride %) (iterate inc 1)))
-          tables
-          (into (sorted-map)
-                (for [^CreateTable table ddl
-                      :let [name (.getName (.getTable table))]]
-                  [name
-                   (mapv (fn [^ColumnDefinition col]
-                           (let [column (.getColumnName col)
-                                 target (reference-targets column)]
-                             {:primary? (= column (primary-keys name))
-                              :reference target :base (bases (or target name))
-                              :name column
-                              :attr (keyword name column)
-                              :nullable? (not (some #{"NOT"}
-                                                    (map str/upper-case (.getColumnSpecs col))))
-                              :type (case (str/lower-case
-                                           (.getDataType ^ColDataType (.getColDataType col)))
-                                      ("integer" "bigint") :long
-                                      ("decimal" "numeric") :double
-                                      ("char" "varchar") :string
-                                      "date" :date)}))
-                         (.getColumnDefinitions table))]))]
+    (let [sql (slurp (io/file dir "schema.sql"))
+          definitions
+          #?(:jolt (ddl/tables sql)
+             :clj  (for [^CreateTable table (CCJSqlParserUtil/parseStatements sql)
+                         :let [name (.getName (.getTable table))]
+                         :when (not= name "dbgen_version")]
+                     [name (mapv (fn [^ColumnDefinition col]
+                                   [(.getColumnName col)
+                                    (str/lower-case (.getDataType ^ColDataType (.getColDataType col)))
+                                    (not (some #{"NOT"} (map str/upper-case (.getColumnSpecs col))))])
+                                 (.getColumnDefinitions table))
+                      (str table)]))
+          bases (zipmap (sort (map first definitions)) (map #(* key-stride %) (iterate inc 1)))
+          tables (into (sorted-map)
+                       (for [[name columns] definitions]
+                         [name (mapv (fn [[column type nullable?]]
+                                       (let [target (reference-targets column)]
+                                         {:primary? (= column (primary-keys name))
+                                          :reference target :base (bases (or target name))
+                                          :name column :attr (keyword name column)
+                                          :nullable? nullable?
+                                          :type (case type
+                                                  ("integer" "bigint") :long
+                                                  ("decimal" "numeric") :double
+                                                  ("char" "varchar") :string
+                                                  "date" :date)}))
+                                     columns)]))]
       {:dir dir :manifest (edn/read-string (slurp manifest))
-       :ddl (mapv str ddl) :tables tables :bases bases})))
+       :ddl (mapv #(nth % 2) definitions) :tables tables :bases bases})))
 
 (defn data-file [workload table]
   (io/file (:dir workload) (str table ".dat")))
@@ -140,21 +143,32 @@
 (defn with-rows
   "Read the DSB generator's pipe-delimited rows without retaining the input."
   [workload table f]
-  (let [file (data-file workload table)
-        width (count (get-in workload [:tables table]))
-        readers (volatile! [])
-        lines (reify Iterable
-                (iterator [_]
-                  (let [^BufferedReader reader (io/reader file)]
-                    (vswap! readers conj reader)
-                    (.iterator (.lines reader)))))
-        split (map (fn [^String line]
-                     (let [^objects fields (.split delimiter line -1)]
-                       (when-not (= width (alength fields))
-                         (throw (ex-info "Unexpected DSB row width"
-                                         {:table table :expected width :actual (alength fields)})))
-                       fields)))]
-    (try
-      (f (eduction split lines))
-      (finally
-        (doseq [^BufferedReader reader @readers] (.close reader))))))
+  #?(:jolt
+     (with-open [reader (io/reader (data-file workload table))]
+       (let [width (count (get-in workload [:tables table]))
+             fields (fn [line]
+                      (let [v (str/split line delimiter -1)]
+                        (when-not (= width (count v))
+                          (throw (ex-info "Unexpected DSB row width"
+                                          {:table table :expected width :actual (count v)})))
+                        (object-array v)))]
+         (f (eduction (map fields) (line-seq reader)))))
+     :clj
+     (let [file (data-file workload table)
+           width (count (get-in workload [:tables table]))
+           readers (volatile! [])
+           lines (reify Iterable
+                   (iterator [_]
+                     (let [^BufferedReader reader (io/reader file)]
+                       (vswap! readers conj reader)
+                       (.iterator (.lines reader)))))
+           split (map (fn [^String line]
+                        (let [^objects fields (.split delimiter line -1)]
+                          (when-not (= width (alength fields))
+                            (throw (ex-info "Unexpected DSB row width"
+                                            {:table table :expected width :actual (alength fields)})))
+                          fields)))]
+       (try
+         (f (eduction split lines))
+         (finally
+           (doseq [^BufferedReader reader @readers] (.close reader)))))))

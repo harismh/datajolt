@@ -3,14 +3,15 @@
             [clojure.java.io :as io]
             [clojure.string :as str]
             [datalevin.core :as d]
-            [datalevin.query :as dq]
-            [datalevin.query.cache :as cache]
+            #?@(:jolt []
+                :clj [[datalevin.query :as dq] [datalevin.query.cache :as cache]])
             [datalevin-tpcds.data :as data]
             [datalevin-tpcds.query :as query])
   (:import [java.io File InputStream]
            [java.math BigDecimal]
-           [java.sql Connection DriverManager PreparedStatement Statement]
-           [org.postgresql PGConnection]))
+           #?@(:jolt []
+               :clj [[java.sql Connection DriverManager PreparedStatement Statement]
+                     [org.postgresql PGConnection]])))
 
 (def ^:private engines [:datalevin :sqlite :postgres])
 
@@ -81,14 +82,21 @@
         db (d/empty-db (str db-dir) schema {:closed-schema? true
                                            :kv-opts {:mapsize mapsize}})]
     (try
-      (let [loaded (reduce (fn [current [table columns]]
+      (let [fill (fn []
+                   (reduce (fn [current [table columns]]
                              (load-datalog-table current workload table columns))
-                           db tables)]
+                           db tables))
+            loaded #?(:jolt (binding [d/*transactional-column-fill* (<= (count schema) 256)]
+                              (fill))
+                      :clj  (fill))]
         (println "Analyzing Datalevin")
         (d/analyze loaded))
       (finally (d/close-db db))))
   (spit (io/file db-dir "dsb-source.edn") (pr-str (assoc source :encoding :references-v1))))
 
+#?(:jolt nil
+   :clj
+   (do
 (defn- sql-connection ^Connection [engine {:keys [sqlite-file url user pass]}]
   (case engine
     :sqlite (DriverManager/getConnection (str "jdbc:sqlite:" sqlite-file))
@@ -146,7 +154,7 @@
       (.commit conn)
       (catch Throwable ex
         (.rollback conn)
-        (throw ex)))))
+        (throw ex)))))))
 
 (defn load-db
   "Load the DSB workload with :engine :datalevin, :sqlite, or :postgres."
@@ -155,11 +163,14 @@
         start (System/nanoTime)]
     (case engine
       :datalevin (load-datalevin! opts)
-      (:sqlite :postgres) (load-sql! engine opts)
+      (:sqlite :postgres) #?(:jolt (throw (ex-info "Run the JDBC comparator in the JVM project" {:engine engine}))
+                             :clj (load-sql! engine opts))
       (throw (ex-info "Unknown benchmark engine" {:engine engine})))
     (println (format "%s load complete in %.2fs" (name engine) (elapsed-seconds start)))))
 
-(defn- sql-row [^Statement stmt ^String sql]
+#?(:jolt nil
+   :clj
+   (defn- sql-row [^Statement stmt ^String sql]
   (with-open [rs (.executeQuery stmt sql)]
     (when-not (.next rs)
       (throw (ex-info "Expected a SQL MIN result row" {:sql sql})))
@@ -167,7 +178,7 @@
           row (mapv #(.getObject rs (int %)) (range 1 (inc n)))]
       (when (.next rs)
         (throw (ex-info "Expected a single SQL MIN result row" {:sql sql})))
-      row)))
+      row))))
 
 (defn- check-source! [engine expected actual]
   (when-not (= expected actual)
@@ -185,22 +196,25 @@
           (throw (ex-info "Load a fresh DSB Datalevin database with reference keys"
                           {:db-dir db-dir :stored stored})))
         (check-source! engine source (dissoc stored :encoding)))
-      (let [db (d/empty-db (str db-dir))]
+      (let [db (d/empty-db (str db-dir))
+            run (fn []
+                  (f (fn [{:keys [datalog nullable projection-bases]}]
+                       (query/minimum-row nullable projection-bases (d/q datalog db)))))]
         (try
-          (binding [dq/*cache?* false cache/*cache?* false]
-            (f (fn [{:keys [datalog nullable projection-bases]}]
-                 (query/minimum-row nullable projection-bases (d/q datalog db)))))
+          #?(:jolt (run)
+             :clj  (binding [dq/*cache?* false cache/*cache?* false] (run)))
           (finally (d/close-db db)))))
 
     (:sqlite :postgres)
-    (do
+    #?(:jolt (throw (ex-info "Run the JDBC comparator in the JVM project" {:engine engine}))
+       :clj (do
       (when (and (= engine :sqlite) (not (.isFile ^File sqlite-file)))
         (throw (ex-info "Load the SQLite database first" {:sqlite-file sqlite-file})))
       (with-open [conn (sql-connection engine opts)
                   stmt (.createStatement conn)]
         (check-source! engine source
                        (edn/read-string (first (sql-row stmt "SELECT manifest FROM dsb_source"))))
-        (f #(sql-row stmt (engine %)))))
+        (f #(sql-row stmt (engine %))))))
 
     (throw (ex-info "Unknown benchmark engine" {:engine engine}))))
 
