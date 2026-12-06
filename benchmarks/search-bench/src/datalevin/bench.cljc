@@ -1,36 +1,46 @@
 (ns datalevin.bench
   (:require
    [datalevin.core :as d]
-   [clojure.java.io :as io])
+   [clojure.java.io :as io]
+   #?@(:jolt [[clojure.data.json :as json]] :clj []))
   (:import
-   [java.util HashMap Arrays]
+   [java.util Arrays]
    [java.util.concurrent Executors TimeUnit ConcurrentLinkedQueue
     ExecutorService]
-   [java.io FileInputStream]
-   [com.fasterxml.jackson.databind ObjectMapper]
-   [com.fasterxml.jackson.core JsonFactory]))
+   #?@(:jolt [[java.io PushbackReader]]
+       :clj [[java.io FileInputStream] [java.util HashMap]
+             [com.fasterxml.jackson.databind ObjectMapper]
+             [com.fasterxml.jackson.core JsonFactory]])))
 
-(defn index-wiki-json
-  [dir ^String filename]
-  (let [start  (System/nanoTime)
-        lmdb   (d/open-kv dir {:mapsize 100000})
-        writer (d/search-index-writer lmdb)
-        ;; writer (d/search-index-writer lmdb {:index-position? true})
-        ]
-    (with-open [f (FileInputStream. filename)]
-      (let [jf  (JsonFactory.)
-            jp  (.createParser jf f)
-            cls (Class/forName "java.util.HashMap")]
-        (.setCodec jp (ObjectMapper.))
-        (.nextToken jp)
-        (loop []
-          (when (.hasCurrentToken jp)
-            (let [^HashMap m (.readValueAs jp cls)]
-              (d/write writer (.get m "url") (.get m "text"))
-              (.nextToken jp)
-              (recur))))))
-    (d/commit writer)
-    (d/close-kv lmdb)
+(defn- write-documents! [writer filename]
+  #?(:jolt
+     (with-open [r (PushbackReader. (io/reader filename))]
+       (loop []
+         (let [doc (json/read r :eof-error? false :eof-value ::end)]
+           (when-not (= ::end doc)
+             (d/write writer (get doc "url") (get doc "text"))
+             (recur)))))
+     :clj
+     (with-open [f (FileInputStream. ^String filename)
+                 jp (.createParser (JsonFactory.) f)]
+       (let [cls (Class/forName "java.util.HashMap")]
+         (.setCodec jp (ObjectMapper.))
+         (.nextToken jp)
+         (loop []
+           (when (.hasCurrentToken jp)
+             (let [^HashMap m (.readValueAs jp cls)]
+               (d/write writer (.get m "url") (.get m "text"))
+               (.nextToken jp)
+               (recur))))))))
+
+(defn index-wiki-json [dir filename]
+  (let [start (System/nanoTime)
+        lmdb (d/open-kv dir {:mapsize 100000})]
+    (try
+      (let [writer (d/search-index-writer lmdb)]
+        (write-documents! writer filename)
+        (d/commit writer))
+      (finally (d/close-kv lmdb)))
     (printf "Indexing took %.5f seconds"
             (/ (/ (- (System/nanoTime) start) 1000.0) 1000000.0))
     (println)))
@@ -77,15 +87,15 @@
   (let [pool (Executors/newWorkStealingPool)]
     (search 0 pool dir filename n)))
 
-(defn -main [&opts]
-  (println)
-  (println "Datalevin:")
-
-  ;; (index-wiki-json "data/wiki-datalevin-all-pos" "data/wiki.json")
-  (index-wiki-json "data/wiki-datalevin-all" "data/wiki.json")
-  (println "Done indexing.")
-  (query (d/new-search-engine (d/open-kv "data/wiki-datalevin-all"))
-         "data/queries40k.txt" 40000)
-  (println "Done query.")
-
-  )
+(defn -main
+  ([] (-main {}))
+  ([_opts]
+   (println)
+   (println "Datalevin:")
+   (index-wiki-json "data/wiki-datalevin-all" "data/wiki.json")
+   (println "Done indexing.")
+   (let [lmdb (d/open-kv "data/wiki-datalevin-all")]
+     (try
+       (query (d/new-search-engine lmdb) "data/queries40k.txt" 40000)
+       (finally (d/close-kv lmdb))))
+   (println "Done query.")))

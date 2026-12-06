@@ -76,6 +76,15 @@ clj -X:datalevin
 clj -X:lucene
 ```
 
+On the Jolt port, run the same Datalevin indexing and query workload from
+`benchmarks/search-bench` with Jolt and the native DLMDB library. This uses all
+12 fixed thread pools and the work-stealing pool. Start each engine with its
+own fresh `data/wiki-datalevin-all` directory.
+
+```sh
+DATALEVIN_DLMDB_LIBRARY=/absolute/path/to/libdlmdb jolt run -m datalevin.bench
+```
+
 ## Result
 
 ### Indexing

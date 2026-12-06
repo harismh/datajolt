@@ -1,41 +1,47 @@
 (ns datalevin-search-replay
   (:require [clojure.java.io :as io]
             [datalevin.core :as d]
-            #?(:jolt [clojure.data.json :as json] :clj [datalevin.bench :as upstream]))
-  (:import [java.io PushbackReader]
-           [java.util.concurrent Callable Executors TimeUnit]))
+            [datalevin.bench :as upstream])
+  (:import [java.util.concurrent Executors TimeUnit]))
 
 (defn index! [directory wiki]
-  #?(:jolt
-     (with-open [db (d/open-kv directory {:mapsize 100000})
-                 r (PushbackReader. (io/reader wiki))]
-       (let [w (d/search-index-writer db)]
-         (loop []
-           (let [doc (json/read r :eof-error? false :eof-value ::end)]
-             (when-not (= doc ::end)
-               (d/write w (get doc "url") (get doc "text"))
-               (recur))))
-         (d/commit w)))
-     :clj (upstream/index-wiki-json directory wiki)))
+  (upstream/index-wiki-json directory wiki))
 
 (defn queries! [directory queries output threads]
-  (with-open [r (io/reader queries)
-              out (io/writer output)]
-    (let [db (d/open-kv directory)]
-      (try
-        (let [e (d/new-search-engine db)
-              n (Long/parseLong threads)
-              pool (if (zero? n) (Executors/newWorkStealingPool) (Executors/newFixedThreadPool (int n)))]
-          (try
-            (binding [*print-length* nil *print-level* nil]
-              (doseq [batch (partition-all 128 (line-seq r))]
-                (let [jobs (mapv (fn [q] (.submit pool ^Callable (fn [] (vec (d/search e q))))) batch)]
-                  (doseq [job jobs]
-                    (.write out (pr-str (.get job)))
-                    (.write out "\n")))))
-            (println "Reopened documents" (d/doc-count e))
-            (finally (.shutdownNow pool) (.awaitTermination pool 1 TimeUnit/MINUTES))))
-        (finally (d/close-kv db))))))
+  (let [texts (with-open [r (io/reader queries)] (vec (line-seq r)))
+        expected (frequencies texts)
+        indexes (zipmap (keys expected) (range))
+        answers (object-array (count expected))
+        completed (int-array (count expected))
+        n (Long/parseLong threads)
+        pool (if (zero? n) (Executors/newWorkStealingPool) (Executors/newFixedThreadPool (int n)))
+        db (d/open-kv directory)
+        search d/search]
+    (try
+      (let [engine (d/new-search-engine db)]
+        (with-redefs [d/search
+                      (fn [engine text]
+                        (let [rows (vec (search engine text))
+                              i (get indexes text)]
+                          (locking answers
+                            (when-let [previous (aget answers i)]
+                              (assert (= previous rows) "A repeated query returned different results"))
+                            (aset answers i rows)
+                            (aset-int completed i (inc (aget completed i))))
+                          rows))]
+          (#'upstream/search n pool engine queries (count texts)))
+        (doseq [[text amount] expected]
+          (assert (= amount (aget completed (indexes text))) "Search did not complete every input"))
+        (with-open [out (io/writer output)]
+          (binding [*print-length* nil *print-level* nil]
+            (doseq [text texts]
+              (.write out (pr-str (aget answers (indexes text))))
+              (.write out "\n"))))
+        (println "Reopened documents" (d/doc-count engine)))
+      (finally
+        (.shutdownNow pool)
+        (.awaitTermination pool 1 TimeUnit/MINUTES)
+        (d/close-kv db)))))
 
 (when (seq *command-line-args*)
   (let [[op & args] *command-line-args*]
