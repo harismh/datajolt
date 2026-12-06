@@ -97,9 +97,9 @@
             retain lmdb/retain-read release lmdb/release-read
             reduce-entries lmdb/reduce-entries
             start (System/nanoTime)]
-        (with-redefs [lmdb/open (fn [path]
+        (with-redefs [lmdb/open (fn [& args]
                                   (swap! env-opens inc)
-                                  (open-env path))
+                                  (apply open-env args))
                       lmdb/close-env (fn [handle]
                                        (swap! env-closes inc)
                                        (close-env handle))

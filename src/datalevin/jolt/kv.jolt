@@ -25,6 +25,8 @@
               (bit-or mask v)
               (throw (ex-info "Unsupported database flag" {:flag flag})))) 0 flags))
 
+(defn environment-mask [flags] (flag-mask env-bits flags))
+
 (declare close-kv)
 (deftype KVStore [path env catalog dbis options writer]
   java.io.Closeable
@@ -86,7 +88,7 @@
            (throw (ex-info "KV environment already open in this process" {:path path})))
          (when (and file (not (or (.isDirectory file) (.mkdirs file) (.isDirectory file))))
            (throw (ex-info "Cannot create KV directory" {:path path})))
-         (let [handle (lmdb/open path (* size 1048576) (flag-mask env-bits flags) (inc max-dbs))]
+         (let [handle (lmdb/open path (* size 1048576) (environment-mask flags) (inc max-dbs))]
            (try
              (let [catalog-info (volatile! nil)
                    active (wal/attach handle path opts #(vreset! catalog-info (initialize %)))

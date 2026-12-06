@@ -14,7 +14,8 @@
             [datalevin.jolt.pull :as pull-engine]
             [datalevin.jolt.query :as query]
             [datalevin.jolt.query-source :as source]
-            [datalevin.jolt.transaction :as tx]))
+            [datalevin.jolt.transaction :as tx]
+            [datalevin.jolt.wal :as wal]))
 
 (def open-kv kv/open-kv)
 (def close-kv kv/close-kv)
@@ -194,17 +195,22 @@
                        (encode {:datalevin.jolt/format 2 :schema (or schema {})
                                 :revision 0 :high-id 0 :ave-overflow {} :opts options})))))))
 
+(def ^:private wal-options
+  #{:wal? :wal-sync-mode :wal-durability-profile :wal-group-commit :wal-group-commit-ms})
+
 (defn- check-options [options]
   (let [options (if (nil? options) {} options)
         kv (:kv-opts options {})]
     (when-not (and (map? options) (map? kv)
-                   (every? #{:kv-opts :wal? :background-sampling? :closed-schema? :validate-data?}
+                   (every? (into wal-options [:kv-opts :cache-limit :background-sampling? :closed-schema? :validate-data?])
                            (keys options))
-                   (every? #{:mapsize :inmemory? :wal?} (keys kv))
+                   (every? (into wal-options [:mapsize :inmemory? :flags]) (keys kv))
+                   (or (not (contains? options :cache-limit)) (= 0 (:cache-limit options)))
+                   (or (not (contains? kv :flags)) (set? (:flags kv)))
                    (or (not (contains? kv :mapsize))
                        (and (integer? (:mapsize kv)) (<= 1 (:mapsize kv) (quot Long/MAX_VALUE 1048576))))
                    (or (not (contains? kv :inmemory?)) (boolean? (:inmemory? kv)))
-                   (every? #(or (not (contains? % :wal?)) (false? (:wal? %))) [options kv])
+                   (every? #(or (not (contains? % :wal-sync-mode)) (= :fsync (:wal-sync-mode %))) [options kv])
                    (every? boolean? (vals (select-keys options [:background-sampling? :closed-schema? :validate-data?])))
                    (not= true (:background-sampling? options)))
       (throw (ex-info "Unsupported database options" {:options options})))
@@ -217,18 +223,20 @@
   (when (and dir (str/includes? dir "://"))
     (throw (ex-info "Jolt connections require a local database directory" {:directory dir})))
   (let [options (check-options supplied-options)
-        memory? (or (nil? dir) (true? (get-in options [:kv-opts :inmemory?])))
+        memory? (or (nil? dir) (true? (get-in options [:kv-opts :inmemory?]))
+                    (contains? (get-in options [:kv-opts :flags]) :inmemory))
         options (if memory? (assoc-in options [:kv-opts :inmemory?] true) options)
         mapsize (get-in options [:kv-opts :mapsize] 256)
         file (when-not memory? (io/file dir))
         path (when file (.getCanonicalPath file))
         open! (fn []
-                (let [handle (if (and path (= mapsize 256))
-                               (lmdb/open path)
-                               (lmdb/open path (* mapsize 1048576) memory?))]
+                (let [kv-options (:kv-opts options)
+                      flags (cond-> (get kv-options :flags #{:nordahead :notls}) memory? (conj :inmemory))
+                      handle (lmdb/open path (* mapsize 1048576) (kv/environment-mask flags) 0)]
                   (try
-                    (initialize! handle schema options)
-                    (Connection. path (atom handle) (atom nil) (atom #{}))
+                    (let [active (wal/attach handle path (merge kv-options (select-keys options wal-options))
+                                             #(initialize! % schema options))]
+                      (Connection. path (atom active) (atom nil) (atom #{})))
                     (catch Throwable e (lmdb/close-env handle) (throw e)))))]
     (if memory?
       (open!)
@@ -319,12 +327,16 @@
             (reset! (.-env conn) nil)
             (reset! (.-cached conn) nil)
             (swap! connections dissoc (.-path conn))
-            (lmdb/close-env handle))))))
+            (try (wal/close! handle) (finally (lmdb/close-env handle))))))))
   nil)
 
 (defn- open-env! [^Connection conn]
   (or @(.-env conn)
       (throw (ex-info "Connection is closed" {:path (.-path conn)}))))
+
+(defn datalog-kv [conn]
+  (let [conn (if (instance? WriteConnection conn) (.-parent ^WriteConnection (check-writer! conn)) conn)]
+    (kv/environment-view (fn [use-handle] (locking conn (use-handle (open-env! conn)))))))
 
 (defn- connection-db [^Connection conn]
   (locking conn
@@ -419,7 +431,7 @@
           (throw (ex-info "Use the transaction-bound connection for writes" {})))
         (let [env (open-env! conn)]
           (retire-reader! conn false)
-          (let [result (lmdb/transact-growing
+          (let [result (wal/transact-growing
                          env #(empty? @(.-scopes ^Connection conn))
                          #(write-forms! conn % (:view @(.-cached ^Connection conn)) forms))]
             (reset! (.-cached ^Connection conn) {:view (:db-after result)})
@@ -444,7 +456,7 @@
           (try
             ;; Never retry an arbitrary user callback. Intermediate writes share one native txn.
             (let [[value after]
-                  (lmdb/transact env true
+                  (wal/transact-growing env (constantly false)
                     (fn [txn]
                       (let [h (header txn)
                             active (atom true)
@@ -479,6 +491,7 @@
 
 (defn schema [conn] (:schema (db conn)))
 (defn opts [conn] (:opts (db conn)))
+(defn datalog-index-cache-limit [database] (get (:opts database) :cache-limit 0))
 
 (defn empty-db
   ([] (empty-db nil nil nil))
@@ -515,7 +528,7 @@
             (locking conn
               (let [env (open-env! conn)]
                 (retire-reader! conn false)
-                (let [after (lmdb/transact-growing env #(empty? @(.-scopes ^Connection conn))
+                (let [after (wal/transact-growing env #(empty? @(.-scopes ^Connection conn))
                               (fn [txn]
                                 (let [prior (:view @(.-cached ^Connection conn))
                                       revision (inc (:revision (header txn)))]

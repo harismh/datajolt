@@ -1,0 +1,13 @@
+(require '[datalevin.core :as d] '[datalevin.jolt.lmdb :as lmdb] '[datalevin.jolt.wal-file :as file])
+(let [[mode path out] *command-line-args*]
+  (case mode
+    "raw" (let [h (lmdb/open path)]
+            (try (spit out (pr-str (lmdb/transact h false
+                                    #(mapv (fn [k] (lmdb/lookup % k)) ["e/1" "e/2"]))))
+                 (finally (lmdb/close-env h))))
+    "flushed" (with-open [c (d/get-conn path)]
+                (let [flush file/flush!]
+                  (with-redefs [file/flush! (fn [fd extra?] (flush fd extra?) (spit out "ready") @(promise))]
+                    (d/with-transaction [tx c]
+                      (d/transact! tx [[:db/add 1 :x 32]])
+                      (d/transact! tx [[:db/add 2 :x 64]])))))))
