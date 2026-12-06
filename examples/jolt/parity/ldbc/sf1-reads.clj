@@ -2,10 +2,13 @@
   (:require [clojure.edn :as edn]
             [clojure.string :as str]
             [datalevin.core :as d]
-            [ldbc-snb-bench.queries.common]))
+            [ldbc-snb-bench.queries.interactive :as ic]
+            [ldbc-snb-bench.queries.short :as is]))
 
 (defn verify! [dir ids capture]
   (let [{:keys [cases]} (edn/read-string (slurp "typed-jvm.edn"))
+        definitions (into {} (map (fn [item] [(keyword (str/lower-case (:name item))) item]))
+                          (concat ic/all-queries is/all-queries))
         oracle (edn/read-string (slurp "sf1-recorded-jvm-rows.edn"))]
     (with-open [conn (d/get-conn dir)]
       (d/with-db conn
@@ -13,9 +16,13 @@
           (doseq [id ids]
             (let [{:keys [query inputs]} (or (first (filter #(= id (:id %)) cases))
                                              (throw (ex-info "Unknown LDBC case" {:id id})))
+                  definition (get definitions id)
+                  _ (assert (= query (:query definition)) (str "Benchmark query form mismatch " id))
+                  _ (when-let [rules (:rules definition)]
+                      (assert (= rules (first inputs)) (str "Benchmark rule program mismatch " id)))
                   expected (get oracle (str/upper-case (name id)))
                   before (System/nanoTime)
-                  actual (vec (apply d/q query db inputs))
+                  actual (vec (apply d/q (:query definition) db inputs))
                   elapsed (/ (- (System/nanoTime) before) 1e6)
                   report {:id id :revision (:revision db) :count (count actual)
                           :expected-count (count expected) :matched (= expected actual)

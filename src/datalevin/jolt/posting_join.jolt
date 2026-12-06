@@ -1,0 +1,30 @@
+(ns datalevin.jolt.posting-join
+  "Intersect bounded exact AVE postings within one live sparse read transaction."
+  (:require [datalevin.jolt.sparse :as sparse]))
+
+(defn- read-posting [txn schema attr value]
+  (when (sparse/exact-index-value? schema attr value)
+    (when-let [lower (sparse/av-bound txn schema attr value)]
+      (when (<= (count lower) (nth txn 2))
+        (reduce (fn [ids [e]]
+                  (if (< (count ids) 2048) (conj ids e) (reduced nil)))
+                #{} (sparse/visit-ave txn lower))))))
+
+(defn reader [txn schema]
+  (let [cache (volatile! {})
+        posting (fn [a v]
+                  (let [k [a v]]
+                    (if (contains? @cache k)
+                      (get @cache k)
+                      (let [ids (read-posting txn schema a v)]
+                        (when (= 512 (count @cache)) (vreset! cache {}))
+                        (vswap! cache assoc k ids)
+                        ids))))]
+    (fn [a v b w]
+      (when-let [left (posting a v)]
+        (if (empty? left)
+          left
+          (when-let [right (posting b w)]
+            (if (< (count left) (count right))
+              (filter right left)
+              (filter left right))))))))

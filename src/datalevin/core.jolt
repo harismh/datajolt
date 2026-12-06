@@ -17,6 +17,7 @@
             [datalevin.jolt.pull :as pull-engine]
             [datalevin.jolt.query :as query]
             [datalevin.jolt.query.projection :as projected]
+            [datalevin.jolt.posting-join :as posting-join]
             [datalevin.jolt.query-source :as source]
             [datalevin.jolt.sparse :as sparse]
             [datalevin.jolt.stats-count :as stats-count]
@@ -1308,6 +1309,8 @@
                       (binding [query/*document-query* (partial document-tuples txn database)
                                 query/*ranked-query* (partial ranked-tuples txn database)
                                 query/*access-source* (partial native-access txn h database)
+                                query/*posting-join* (when (and (:sparse-base h) (nil? (:head-revision h)))
+                                                       (posting-join/reader txn (:schema database)))
                                 query/*entity-access* {:schema (:schema database)
                                                        :read-entity #(lookup-entity txn % h)}]
                         (let [form (if (instance? datalevin.jolt.query.PreparedQuery query-form)

@@ -267,6 +267,23 @@
       (keep #(match-row row outputs %) tuples))
     (when-let [bound (expression-row probe row clause)] [bound]))))
 
+(def ^:dynamic *posting-join* nil)
+
+(defn- pair-candidates [row clause remaining]
+  (let [[[kind entity] attr value] (:terms clause)
+        a (value-of row attr)
+        v (value-of row value)]
+    (when (and *posting-join* (= :pattern (:kind clause)) (= kind :var)
+               (not (contains? row entity)) (keyword? a) (some? v))
+      (some (fn [[index other]]
+              (let [[target attr2 value2] (:terms other)
+                    b (value-of row attr2)
+                    w (value-of row value2)]
+                (when (and (= :pattern (:kind other)) (= target [:var entity]) (keyword? b) (some? w))
+                  (when-some [ids (*posting-join* a v b w)]
+                    [entity index ids]))))
+            (map-indexed vector remaining)))))
+
 (defn- join-results [probe estimate accumulate result row patterns expressions]
   (if-let [[i clause] (first (keep-indexed (fn [i clause]
                                             (when (every? #(contains? row %) (:vars clause))
@@ -281,11 +298,16 @@
       (if-let [[i clause] (choose-pattern estimate row patterns)]
         (let [terms (:terms clause)
               remaining (into (subvec patterns 0 i) (subvec patterns (inc i)))]
-          (reduce (fn [result fact]
-                    (if-let [bindings (match-row row terms fact)]
-                      (join-results probe estimate accumulate result bindings remaining expressions)
-                      result))
-                  result (pattern-candidates probe row clause)))
+          (if-let [[variable index ids] (and *posting-join* (pair-candidates row clause remaining))]
+            (let [pending (into (subvec remaining 0 index) (subvec remaining (inc index)))]
+              (reduce (fn [out id]
+                        (join-results probe estimate accumulate out (assoc row variable id) pending expressions))
+                      result ids))
+            (reduce (fn [result fact]
+                      (if-let [bindings (match-row row terms fact)]
+                        (join-results probe estimate accumulate result bindings remaining expressions)
+                        result))
+                    result (pattern-candidates probe row clause))))
         result))))
 
 (defn- minimum [initialized? current candidate]
