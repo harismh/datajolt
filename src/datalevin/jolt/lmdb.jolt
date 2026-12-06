@@ -67,10 +67,12 @@
        (let [env (ffi/read out :pointer)]
          (try
            (when (pos? max-dbs) (check :env-maxdbs (set-max-dbs env max-dbs)))
-           (check :env-mapsize (set-mapsize env bytes))
+           (when (pos? bytes) (check :env-mapsize (set-mapsize env bytes)))
            (check :env-open
                   ((if (= "Mac OS X" (System/getProperty "os.name")) open-darwin open-linux)
                    env path flags 384)) ; mode 0600
+           ;; Zero adopts the last committed map capacity before opening any reader.
+           (when (zero? bytes) (check :env-mapsize (set-mapsize env 0)))
            [env (main-dbi env) (max-key-size env)]
            (catch Throwable e (close-raw-env env) (throw e))))))))
 

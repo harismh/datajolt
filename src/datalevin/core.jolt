@@ -292,7 +292,10 @@
         open! (fn []
                 (let [kv-options (:kv-opts options)
                       flags (cond-> (get kv-options :flags #{:nordahead :notls}) memory? (conj :inmemory))
-                      handle (lmdb/open path (* mapsize 1048576) (kv/environment-mask flags) 0)]
+                      use-stored-size? (and file (not (contains? kv-options :mapsize))
+                                            (.isFile (io/file file "data.mdb")))
+                      bytes (if use-stored-size? 0 (* mapsize 1048576))
+                      handle (lmdb/open path bytes (kv/environment-mask flags) 0)]
                   (try
                     (let [active (wal/attach handle path (merge kv-options (select-keys options wal-options))
                                              #(initialize! % schema options))]

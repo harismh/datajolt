@@ -14,4 +14,9 @@
         (assert (> (lmdb/map-size h) original))
         (assert (= 6000 (d/count-datoms (d/db c) nil :x nil))))))
   (with-open [c (d/get-conn path)] (assert (= 6000 (d/count-datoms (d/db c) nil :x nil))))
+  (let [second-path (str path "-capacity")]
+    (with-open [c (d/create-conn second-path schema {:kv-opts {:mapsize 640}})]
+      (d/transact! c [[:db/add 1 :x "small"]]))
+    (with-open [c (d/get-conn second-path)]
+      (assert (= (* 640 1048576) (lmdb/map-size @(.-env c))))))
   (println "MAP-GROWTH-PASSED"))
