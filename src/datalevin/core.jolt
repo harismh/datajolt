@@ -5,6 +5,7 @@
             [clojure.string :as str]
             [clojure.java.io :as io]
             [datalevin.jolt.ave :as ave]
+            [datalevin.jolt.bulk :as bulk]
             [datalevin.jolt.idoc :as idoc]
             [datalevin.jolt.idoc-index :as idoc-index]
             [datalevin.jolt.kv :as kv]
@@ -373,7 +374,7 @@
         (locking conn
           (swap! (.-scopes conn) disj scope))))))
 
-(defn- write-forms! [source-conn txn prior forms]
+(defn- write-forms! [source-conn txn prior forms & [revision]]
   (let [h (header txn)
         before (if (and prior (= (:revision h) (:revision prior)))
                  prior
@@ -385,7 +386,7 @@
                      forms (:identity-index before-data) (:ave before-data))
         changes (remove :report-only tx-data)
         overflow (reduce (partial maintain-index! txn schema) (:ave-overflow h) changes)
-        after-h (assoc h :schema schema :revision (inc (:revision h)) :high-id high-id :ave-overflow overflow)]
+        after-h (assoc h :schema schema :revision (or revision (inc (:revision h))) :high-id high-id :ave-overflow overflow)]
     (maintain-document-index! txn schema (:entities before-data) entities changes)
     (doseq [id changed]
       (lmdb/store! txn (str "e/" id) (when-let [attrs (get entities id)] (encode attrs))))
@@ -486,15 +487,41 @@
 (defn close-db [^Database database]
   (close (.-conn database)))
 
+(defn- bulk-form [value]
+  (when-not (datom? value) (throw (ex-info "Expected a datom in bulk load" {:value value})))
+  (datom-op value))
+
+(defn- shared-tempid? [schema [_ e a v]]
+  (or (neg? e)
+      (case (get-in schema [a :db/valueType])
+        :db.type/ref (or (string? v) (and (integer? v) (neg? v)))
+        :db.type/tuple (some (fn [[t x]] (and (= t :db.type/ref)
+                                               (or (string? x) (and (integer? x) (neg? x)))))
+                             (map vector (get-in schema [a :db/tupleTypes]) v))
+        false)))
+
 (defn fill-db [^Database database datoms]
-  (let [conn (.-conn database)
-        forms (into []
-                    (map (fn [value]
-                           (when-not (datom? value)
-                             (throw (ex-info "Expected a datom in bulk load" {:value value})))
-                           (datom-op value)))
-                    datoms)]
-    (:db-after (transact! conn forms))))
+  (let [conn (.-conn database)]
+    (if (and (counted? datoms) (<= (count datoms) bulk/batch-size))
+      (:db-after (transact! conn (mapv bulk-form datoms)))
+      (bulk/staged-input
+        datoms bulk-form (partial shared-tempid? (:schema database))
+        (fn [batches whole?]
+          (if whole?
+            ;; Transaction-wide tempid allocation must see all forms together.
+            (:db-after (transact! conn (batches into [])))
+            (locking conn
+              (let [env (open-env! conn)]
+                (retire-reader! conn false)
+                (let [after (lmdb/transact-growing env #(empty? @(.-scopes ^Connection conn))
+                              (fn [txn]
+                                (let [prior (:view @(.-cached ^Connection conn))
+                                      revision (inc (:revision (header txn)))]
+                                  (batches (fn [previous forms]
+                                             (:db-after (write-forms! conn txn previous forms revision)))
+                                           (:db-after (write-forms! conn txn prior [] revision))))))]
+                  (reset! (.-cached ^Connection conn) {:view after})
+                  after)))))))))
 
 (defn conn-from-datoms
   ([datoms] (conn-from-datoms datoms nil nil nil))
