@@ -48,9 +48,13 @@
 (def ^:private zipf-theta 0.99)
 (def ^:private zipf-alpha (/ 1.0 (- 1.0 zipf-theta)))
 (def ^:private zipf-second (Math/pow 0.5 zipf-theta))
+;; The fixed range, zeta and theta above give JVM binary64 eta
+;; 0x3fcb295ee6b6193a. On ARM macOS the native pow of (2 / 10000000001)
+;; to (1 - 0.99) differs by one ULP, enough to change an integer rank.
 (def ^:private scrambled-eta
-  (/ (- 1.0 (Math/pow (/ 2.0 scrambled-items) (- 1.0 zipf-theta)))
-     (- 1.0 (/ (+ 1.0 zipf-second) scrambled-zeta))))
+  #?(:jolt 0.21220003380967417
+     :clj (/ (- 1.0 (Math/pow (/ 2.0 scrambled-items) (- 1.0 zipf-theta)))
+             (- 1.0 (/ (+ 1.0 zipf-second) scrambled-zeta)))))
 
 (defn scrambled-rank
   "Upstream Gray/Zipfian inverse approximation for one uniform [0,1) draw."
