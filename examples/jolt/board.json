@@ -1110,7 +1110,7 @@
       "sources": [
         "benchmarks/tpcc-bench"
       ],
-      "checkpoint": "Native Jolt a79cd3e2 / JVM fc56446e both completed 100000 measured original TPC-C transactions after 4000 warmups, one warehouse and four terminals, strict embedded WAL: 45173 NewOrders, 44714 commits, 459 expected rollbacks. All original order/district/payment invariants passed. Full row receipts: examples/jolt/parity/tpcc/{a79cd3e2,fc56446e}-4-terminal.edn. One-terminal and client/server modes remain."
+      "checkpoint": "Native Jolt a79cd3e2 / JVM fc56446e both completed 100000 measured original TPC-C transactions after 4000 warmups, one warehouse and four terminals, strict embedded WAL: 45173 NewOrders, 44714 commits, 459 expected rollbacks. All original order/district/payment invariants passed. Full row receipts: examples/jolt/parity/tpcc/{a79cd3e2,fc56446e}-4-terminal.edn. One-terminal and client/server modes remain. Single-terminal native Jolt a79cd3e2 and JVM fc56446e also passed all 100000 measured and 1000 warmup, all 5 complete transaction counts and accounting. 45150 NewOrders, 44701 commits, 449 rollbacks; only remote remains for the two terminal configurations."
     },
     {
       "id": "JOLT-45",
@@ -1483,6 +1483,23 @@
         "examples/jolt/parity/ldbc/**"
       ],
       "accept": "Use authentic definitions, inputs, ordered typed rows and original JVM oracle on the bounded controls and on the reopened SF1 store once JOLT-60 is ready. Preserve nulls, duplicates, positional order, pull structure and recursive rule paths. Distinguish counted empty controls and oracle error cases."
+    },
+    {
+      "id": "JOLT-62",
+      "role": "luna",
+      "state": "ready",
+      "title": "Deliver native Datalevin client/server transport for original remote benchmark modes",
+      "requires": [
+        "JOLT-52"
+      ],
+      "paths": [
+        "src/datalevin/jolt/remote*",
+        "src/datalevin/jolt/kv.jolt",
+        "src/datalevin/core.jolt",
+        "benchmarks/ycsb-bench/src/ycsb_bench/server*",
+        "examples/jolt/parity/remote/**"
+      ],
+      "accept": "Start a separately owned process at a real loopback dtlv:// URI with credentials, path isolation, explicit handle close, transaction commit/abort and disconnect ownership. Cover named KV get/put/atomic update, prepared reads, Datalog queries and explicit transactions with read-your-writes for IDoc, TPC-C, YCSB and any documented write mode. Probe the original wire/version negotiation and record exact interoperability scope. Compare embedded/remote & original JVM rows, remote strict/relaxed acknowledgement, multi-client isolation and reconnect. Keep remote modes open until each workload passes its full original checks."
     }
   ]
 }

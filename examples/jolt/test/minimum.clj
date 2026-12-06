@@ -52,9 +52,8 @@
     (verify! #{[1] [8]} (d/q '[:find ?age :where [?e :item/age ?age]] database))
     (verify! #{[1 1] [2 8] [3 8]} (set (d/q '[:find ?e (min ?age) :where [?e :item/age ?age]] database)))
     (verify! [[8]] (vec (d/q '[:find (max ?age) :where [?e :item/age ?age]] database)))
-    (doseq [query ['[:find (min 2 ?age) :where [?e :item/age ?age]]
-                   '[:find (+ (min ?age) 1) :where [?e :item/age ?age]]]]
-      (reject! query database))
+    (reject! '[:find (min 2 ?age) :where [?e :item/age ?age]] database)
+    (verify! [[2]] (vec (d/q '[:find (+ (min ?age) 1) :where [?e :item/age ?age]] database)))
     (prn {:minimum multiple :empty-relation empty-rel})))
 
 (let [[dir] *command-line-args*]
