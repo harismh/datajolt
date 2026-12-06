@@ -826,6 +826,8 @@
         (if result
           (first result)
           (when (and column? (.-path ^Connection conn))
+            (when-not (.isFile (io/file (.-path ^Connection conn) "data.mdb"))
+              (throw (ex-info "Transactional snapshot storage is unavailable" {:revision (:revision database)})))
             (let [reader (get-conn (.-path ^Connection conn))]
               (try
                 (with-db reader
@@ -1007,6 +1009,27 @@
                           (get-in (snapshot-data database) [:ave a target])))]
     (pull-engine/project (:schema database) (partial entity database) reverse-ids pattern e)))
 
+(defn- column-facts [txn h schema cached attr value]
+  (let [groups (get-in h [:transactional-base :groups])
+        {:keys [entities] :as overlay}
+        (or (::column-overlay @cached)
+            (let [rows (read-entities txn)
+                  entities (if (:head-revision h)
+                             (into {} (map (fn [e] [e (lookup-entity txn e h)])) (keys rows))
+                             rows)
+                  data {:entities entities :ave (query/index-entities entities)}]
+              (vswap! cached assoc ::column-overlay data)
+              data))
+        attrs (if attr [attr] (keys schema))
+        base (mapcat (fn [a]
+                       (keep (fn [[e v]]
+                               (when (and (not (contains? entities e))
+                                          (or (nil? value) (= value v)))
+                                 [e a v]))
+                             ((transactional-column :facts) txn groups a)))
+                     attrs)]
+    (concat base (query/facts overlay nil attr value))))
+
 (defn- native-probe [txn h database cached-entities e a v]
   (or (cond
         (some? e)
@@ -1014,10 +1037,12 @@
           (let [attrs (if (contains? @cached-entities e)
                         (get @cached-entities e)
                         (let [attrs (lookup-entity txn e h)]
-                          (vswap! cached-entities assoc e attrs)
+                          (when (or (nil? (:transactional-base h)) (< (count @cached-entities) 4096))
+                            (vswap! cached-entities assoc e attrs))
                           attrs))]
             (query/facts {:entities {e attrs}} e a v)))
 
+        (:transactional-base h) (column-facts txn h (:schema database) cached-entities a v)
         a (ava-scan txn h a v)
         (and (nil? v) (empty? query/*unindexed-attrs*))
         (scan-ave txn h nil ave/prefix (ave/upper-bound ave/prefix)))
@@ -1117,12 +1142,16 @@
                                        ((transactional-column :with-columns)
                                         txn (:groups base) (fn [handle] ((transactional-column :execute) handle form args))))]
                           (or result
-                              [(query/execute-with
-                                query-form args
-                                (partial native-probe txn h database (volatile! {}))
-                                (if-let [data @(.-materialized ^Database database)]
-                                  (partial query/candidate-count data)
-                                  native-probe-cost))])))))]
+                              (let [run (fn []
+                                          [(query/execute-with
+                                            query-form args
+                                            (partial native-probe txn h database (volatile! {}))
+                                            (if-let [data @(.-materialized ^Database database)]
+                                              (partial query/candidate-count data)
+                                              native-probe-cost))])]
+                                (if base
+                                  ((transactional-column :with-reader) txn (:groups base) run)
+                                  (run))))))))]
     (first result)
     (binding [query/*document-query* (partial document-tuples nil database)
               query/*ranked-query* (partial ranked-tuples nil database)
@@ -1189,6 +1218,9 @@
               (and (nil? v) (= (:revision h) (get-in h [:transactional-base :revision])))
               (if a (get-in h [:transactional-base :attributes a] 0)
                   (get-in h [:transactional-base :facts]))
+              (:transactional-base h)
+              ((transactional-column :with-reader) txn (get-in h [:transactional-base :groups])
+               #(count (column-facts txn h (:schema database) (volatile! {}) a v)))
               :else
               (let [start (if a (ave/attribute-prefix a) ave/prefix)
                     value-key (when (and a (some? v))

@@ -34,7 +34,16 @@
         (assert (nil? (d/entity prior 50)))
         (assert (empty? (d/q films prior)))
         (assert (= 3 (d/count-datoms after nil :credit/film nil)))
-        (assert (= 8 (count (d/datoms after :eav)))))
+        (assert (= 8 (count (d/datoms after :eav))))
+        (let [rejected? (binding [d/*transactional-column-fill* true]
+                          (try
+                            (d/fill-db after (as-datoms [[60 :credit/film 1]]))
+                            false
+                            (catch Exception e
+                              (contains? (ex-data e) :expected-facts))))]
+          (assert rejected?)
+          (assert (= 2 (:revision (d/db conn))))
+          (assert (nil? (d/entity (d/db conn) 60)))))
       (finally (d/close conn)))))
 
 (defn verify []

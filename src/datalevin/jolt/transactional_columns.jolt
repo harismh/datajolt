@@ -5,6 +5,7 @@
             [clojure.string :as str]
             [datalevin.jolt.columns :as columns]
             [datalevin.jolt.lmdb :as lmdb]
+            [datalevin.parser :as p]
             [jolt.ffi :as ffi]))
 
 (ffi/load-library (System/getenv "DATALEVIN_JOLT_COLUMNS_LIBRARY"))
@@ -13,6 +14,7 @@
 (ffi/defcfn summarize "dtlv_bulk_summary" [:pointer] :string)
 (ffi/defcfn read-entity "dtlv_bulk_entity" [:pointer :uint64] :string)
 (ffi/defcfn read-entities "dtlv_bulk_entities" [:pointer] :string)
+(ffi/defcfn scan "dtlv_bulk_scan" [:pointer :string :uint64 :uint] :string)
 
 (defn- checked-edn [result]
   (when (.startsWith result "!")
@@ -39,7 +41,14 @@
 
 (defn execute [handle form args]
   (try
-    [(columns/execute-in (partial columns/execute handle) form args)]
+    (let [rows (columns/execute-in (partial columns/execute handle) form args)
+          query (p/parse-query (if (map? form) form (p/query->map form)))
+          find (:qfind query)
+          unordered-relation? (and (instance? datalevin.parser.FindRel find)
+                                   (empty? (:qorder query))
+                                   (nil? (:qlimit query)) (nil? (:qoffset query))
+                                   (not-any? p/aggregate? (p/find-elements find)))]
+      [(if unordered-relation? (set rows) rows)])
     (catch clojure.lang.ExceptionInfo e
       (when-not (contains? (ex-data e) :form) (throw e)))))
 
@@ -48,6 +57,15 @@
 
 (defn entities [txn groups]
   (with-columns txn groups #(checked-edn (read-entities %))))
+
+(defn facts [txn groups attr]
+  (letfn [(page [after]
+            (lazy-seq
+              (let [rows (with-columns txn groups #(checked-edn (scan % (str attr) after 4096)))]
+                (if (= 4096 (count rows))
+                  (concat rows (page (first (peek rows))))
+                  rows))))]
+    (page 0)))
 
 (defn summary [txn groups]
   (with-columns txn groups #(checked-edn (summarize %))))

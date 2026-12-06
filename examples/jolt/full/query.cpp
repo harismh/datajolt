@@ -1535,6 +1535,29 @@ extern "C" const char *dtlv_bulk_entity(void *ptr, uint64_t eid) {
   return result.c_str();
 }
 
+extern "C" const char *dtlv_bulk_scan(void *ptr, const char *attribute,
+                                         uint64_t after, uint32_t limit) {
+  try {
+    const auto &store = *static_cast<Store *>(ptr);
+    result = "[";
+    const auto entry = store.columns.find(attribute);
+    if (entry != store.columns.end() && entry->second->count &&
+        after < entry->second->hi) {
+      const Column *c = entry->second.get();
+      for (auto e = std::max(after + 1, c->lo); e <= c->hi && limit; ++e)
+        if (c->has(e)) {
+          result += "[" + std::to_string(e) + " " + Plan::print(cell(store, c, e)) +
+                    "] ";
+          --limit;
+        }
+    }
+    result += "]";
+  } catch (const std::exception &e) {
+    result = "!" + std::string(e.what());
+  }
+  return result.c_str();
+}
+
 extern "C" const char *dtlv_bulk_entities(void *ptr) {
   try {
     const auto &store = *static_cast<Store *>(ptr);
