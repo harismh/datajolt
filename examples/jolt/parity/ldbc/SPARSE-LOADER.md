@@ -55,3 +55,18 @@ store and invoke `sparse-full-mutation.clj` on the copy. It writes one
 person property and checks old, pinned, live prepared, and closed and
 reopened reads with whole-store materialization disabled. The full 21-query
 and benchmark harness results are tracked separately on JOLT-38.
+
+## Verified full run
+
+The original load processed 55,085,334 Datoms in 18 admissions and
+reopened revision 18 with 55,076,359 distinct EAVs. The loader took
+2,036.15 seconds wall time with 4,322,689,024 bytes maximum RSS and a
+22,027,304,960-byte DLMDB data file. A separate process from the frozen
+reader archive returned six complete typed entity datom sets and all
+151 sampled EAVs matched the pinned JVM byte for byte. A reflink copy of
+the full store passed a point write and all retained-read checks with
+whole-entity enumeration disabled.
+
+[Verification receipt](sparse-full-verified.edn) ·
+[All 18 admission counts](sparse-full-load.log) ·
+[Typed JVM-matching samples](sparse-typed-verified.edn)
