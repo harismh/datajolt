@@ -10,12 +10,28 @@
   ;; Character.isWhitespace and the default English punctuation characters.
   #"[\u0009-\u000d\u001c-\u0020\u1680\u2000-\u2006\u2008-\u200a\u2028\u2029\u205f\u3000:/.;,!=?\"'()\[\]{}|<>&@#^*\\~`]+")
 
+(defn- normalize-term [^String term]
+  (let [out (StringBuilder.)
+        n (.length term)]
+    (loop [i 0 width 0]
+      (when (< width 128)
+        (if (= i n)
+          (.toString out)
+          (let [c (.charAt term i)
+                supplementary? (> (int c) 65535)]
+            ;; The JVM English analyzer lowercases UTF-16 code units; its
+            ;; surrogate halves stay unchanged. Jolt chars expose codepoints.
+            (.append out (if supplementary? c (Character/toLowerCase (char c))))
+            (recur (inc i) (+ width (if supplementary? 2 1)))))))))
+
 (defn term-frequencies
   "Token frequencies for the default case-insensitive English analyzer."
   [text]
   (frequencies
-    (remove #(or (empty? %) (>= (count %) 128) (contains? stop-words %))
-            (str/split (str/lower-case text) separators))))
+    (keep (fn [token]
+            (when-let [word (normalize-term token)]
+              (when-not (or (empty? word) (contains? stop-words word)) word)))
+          (str/split text separators))))
 
 (defn- tf [n]
   (+ 1.0 (Math/log10 (double n))))
@@ -36,7 +52,7 @@
 
 (defn- insert-hit [heap hit bound]
   (if (<= (count heap) bound)
-    (loop [heap (conj heap hit) i (count heap)]
+    (loop [heap (conj heap hit) i (dec (count heap))]
       (let [parent (quot i 2)]
         (if (and (pos? parent) (lesser? hit (nth heap parent)))
           (recur (assoc heap i (nth heap parent)) parent)
