@@ -1159,7 +1159,7 @@
     {
       "id": "JOLT-45",
       "role": "astra",
-      "state": "active",
+      "state": "done",
       "title": "Close DSB and JCC-H workload parity gaps",
       "requires": [
         "JOLT-33",
@@ -1176,10 +1176,8 @@
         "benchmarks/tpch-bench"
       ],
       "prior-claim": "bbc2cad9185d42ab8b5194cb37ee3df7",
-      "verification-pending": "JOLT-63 verified native transactional admissions, revisions, full 480 DSB / 44 JCC-H query comparisons and mutations. The original JVM still supplies prepared table Datoms and SQL/parameter-to-Datalog translation. JOLT-65 tracks independent end-to-end native preparation and original CLI.",
       "transactional-card": "JOLT-63 / sol",
       "owner": "astra_jolt",
-      "active-work": "Full 480 DSB/44 JCC-H transactional results pass. Raw JCC-H native CLI/source admission and independent 44 raw query forms are separate acceptance, plus original DSB SQL.",
       "children": [
         "JOLT-63",
         "JOLT-65",
@@ -1187,7 +1185,8 @@
       ],
       "raw-jcch": "Jolt bb8e7cc580ae8b82313cf9a345ae232be3c94942 completed the raw-native SF1 load and reopened original CLI; 44/44 original normal/skew relations matched JVM fc56446e29e0384e4ce5e373c29b6c524c263255 and independent SQLite. examples/jolt/parity/jcch/raw-cli-bb8e7cc5-fc56446e.tar.gz SHA256 abf677177f4d40b9ad0a06402877e34c7fcb993b15c795098da3cb94a59db2f6. DSB raw/SQL path remains JOLT-67.",
       "raw-dsb": "Original native SF1 DSB loader at 7d92b2e7d79f70d8482a8054d7cde1cf066cc54d finished all 24 raw files (20130640 source rows, 139693211 reopened facts); all 6528 column keys/1185245036 bytes equal the independent JVM-fed native store. Native b37e1516 compiler produces all 480 original JVM query forms. Full raw-source pipeline and original JVM actual return rows run separately; see dsb/RAW.md.",
-      "dsb-three-way": "Original raw Jolt 7d92b2e7 loader / b37e15163b6198e45a2ecd7a98ad614e50351477 queries and original raw JVM fc56446e29e0384e4ce5e373c29b6c524c263255 independently passed all 480; all actual returned rows agreed with published SQL (244 non-null minima). examples/jolt/parity/dsb/raw-three-way.edn.gz and raw-original-answers.tar.gz. Default timed bench passes run separately."
+      "dsb-three-way": "Original raw Jolt 7d92b2e7 loader / b37e15163b6198e45a2ecd7a98ad614e50351477 queries and original raw JVM fc56446e29e0384e4ce5e373c29b6c524c263255 independently passed all 480; all actual returned rows agreed with published SQL (244 non-null minima). examples/jolt/parity/dsb/raw-three-way.edn.gz and raw-original-answers.tar.gz. Default timed bench passes run separately.",
+      "verification": "DSB SF1 raw/native loader 7d92b2e7d79f70d8482a8054d7cde1cf066cc54d and native original query CLI b37e15163b6198e45a2ecd7a98ad614e50351477 vs original JVM fc56446e29e0384e4ce5e373c29b6c524c263255: all 480 full SQL/native/JVM answer rows, plus 480 original retained timings per engine following full warmup. JCC-H raw original CLI bb8e7cc580ae8b82313cf9a345ae232be3c94942: all 44 normal and skew full public relations agree with original JVM and SQLite. See examples/jolt/parity/{dsb,jcch}/RAW.md and raw-default-passes.tar.gz."
     },
     {
       "id": "JOLT-46",
@@ -1706,7 +1705,7 @@
     {
       "id": "JOLT-65",
       "role": "sol",
-      "state": "active",
+      "state": "done",
       "title": "Run DSB and JCC-H preparation and original benchmark CLI natively from published SQL, bindings and source tables",
       "requires": [
         "JOLT-63"
@@ -1714,7 +1713,8 @@
       "paths": [
         "benchmarks/tpcds-bench/**",
         "benchmarks/tpch-bench/**",
-        "examples/jolt/parity/{dsb,jcch}/**"
+        "examples/jolt/parity/dsb/**",
+        "examples/jolt/parity/jcch/**"
       ],
       "accept": "Run from the frozen SF1 raw tables and generated SQL/parameters. Compare prepared schemas, native table input and query forms to original JVM fc56446e before comparing all 480 DSB / 44 JCC-H public results and LIMIT ties after fresh reopen. JOLT-63 already proves native execution of the exported original forms plus transactional store integrity. A required external SQL generator or parse tool must have explicit version and scope.",
       "coordinator-component": "Coordinator /root owns the native original parameterized JCC-H query generator and nested form differential across both streams; the DSB SQL translation and end-to-end original analytical CLI stay open.",
@@ -1723,7 +1723,16 @@
       "dsb-ownership": "Astra owns raw native DDL, typed tables and original benchmarking entry points; Luna owns SQL and full query compiler execution on JOLT-67.",
       "raw-dsb": "Original native SF1 DSB loader at 7d92b2e7d79f70d8482a8054d7cde1cf066cc54d finished all 24 raw files (20130640 source rows, 139693211 reopened facts); all 6528 column keys/1185245036 bytes equal the independent JVM-fed native store. Native b37e1516 compiler produces all 480 original JVM query forms. Full raw-source pipeline and original JVM actual return rows run separately; see dsb/RAW.md.",
       "dsb-original-native": "Native b37e15163b6198e45a2ecd7a98ad614e50351477 ran the published original verify-answers on the fully raw-loaded store. All 480 output values matched the original SQL. The separate fresh JVM original store at fc56446e29e0384e4ce5e373c29b6c524c263255 is running its public answers; both original bench default passes are scheduled.",
-      "dsb-three-way": "Original raw Jolt 7d92b2e7 loader / b37e15163b6198e45a2ecd7a98ad614e50351477 queries and original raw JVM fc56446e29e0384e4ce5e373c29b6c524c263255 independently passed all 480; all actual returned rows agreed with published SQL (244 non-null minima). examples/jolt/parity/dsb/raw-three-way.edn.gz and raw-original-answers.tar.gz. Default timed bench passes run separately."
+      "dsb-three-way": "Original raw Jolt 7d92b2e7 loader / b37e15163b6198e45a2ecd7a98ad614e50351477 queries and original raw JVM fc56446e29e0384e4ce5e373c29b6c524c263255 independently passed all 480; all actual returned rows agreed with published SQL (244 non-null minima). examples/jolt/parity/dsb/raw-three-way.edn.gz and raw-original-answers.tar.gz. Default timed bench passes run separately.",
+      "evidence": {
+        "paths": [
+          "examples/jolt/parity/dsb/RAW.md",
+          "examples/jolt/parity/jcch/RAW.md"
+        ],
+        "check": "Compared 480 raw-JVM/SQL/native DSB rows and all 480 measured labels after warmups. Raw JCC-H original native SQL and Datalog generation plus 44 native CLI relations pass original JVM and SQLite.",
+        "result": "Both original SF1 preparation, storage and query CLI paths passed."
+      },
+      "verification": "Astra independently reproduced DSB-ORIGINAL-THREE-WAY 480 244 and DSB-ORIGINAL-PASSES 480; original raw JCC-H 44/44 SQLite/JVM matches plus original forms/SQL. Explicit source labels and shared-host measurements in both RAW guides."
     },
     {
       "id": "JOLT-66",

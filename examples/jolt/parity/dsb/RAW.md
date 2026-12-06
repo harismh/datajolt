@@ -28,3 +28,22 @@ For an original JVM capture, run the published `:load` alias from the pinned ben
 | JVM `fc56446e29e0384e4ce5e373c29b6c524c263255` | 293.78 | 2,416,082,944 | 818.07 | 2,616,377,344 |
 
 Each verification process reopened its own store and compiled the 480 SQL inputs with its own implementation. Times include those steps, query execution, row capture, and comparison. They were measured on a shared host.
+
+## Original warmup and measured passes
+
+The two original `datalevin-tpcds.runner/bench` entry points each reopened the database from their own raw loader. With `:warmup 1` and `:runs 1`, each completed the entire 480-query stream once before measuring it a second time. The retained rows cover all 480 published identifiers in identical order. The separate three-way verification above captures the actual answer values. [Both full process logs and joined per-query timings](raw-default-passes.tar.gz)
+
+| Runtime | Process wall seconds | Peak RSS bytes | Sum of 480 measured query durations, seconds |
+|---|---:|---:|---:|
+| Jolt `b37e15163b6198e45a2ecd7a98ad614e50351477` | 1,083.41 | 968,638,464 | 470.427488 |
+| JVM `fc56446e29e0384e4ce5e373c29b6c524c263255` | 670.60 | 6,905,430,016 | 38.577715 |
+
+These correctness measurements shared the host. Process wall time includes startup, compilation and the untimed first pass. The measured sum uses each runtime's original query timer. Repeat in the native and original JVM project REPLs with their own absolute raw data and database paths.
+
+```clojure
+(require '[datalevin-tpcds.runner :as runner])
+(runner/bench {:data-dir "/path/to/dsb-sf1" :db-dir "/path/to/own-db"
+               :engine :datalevin :warmup 1 :runs 1})
+```
+
+Save each process output. Run `jolt run compare-passes.clj JOLT_LOG JVM_LOG SF1_ANSWERS OUTPUT_CSV` to verify every identifier and produce the paired query timings. [Timing check](compare-passes.clj)
