@@ -1055,7 +1055,7 @@
         "benchmarks/idoc-bench"
       ],
       "prior-claim": "e0cbe6db242b43ebbf1ce7d52651015b",
-      "verification-pending": "Full strict/relaxed A/C/F traces replayed through 3a41f0d1 core and fc56446e on 10,000 documents. Record trace/reopen digests and verify original concurrency, diagnostic callbacks and remote configurations."
+      "verification-pending": "Full original embedded driver at Jolt c5bd90aa27b314e59fb75e9206112811485ae466 and JVM fc56446e29e0384e4ce5e373c29b6c524c263255 passed 12/12 A,C,F × one/four workers × strict/relaxed WAL cells. 48 separate processes. Full schedules, point and update controls and all 20 query controls per cell matched. See examples/jolt/parity/idoc/embedded-captures.json and embedded-captures.tar.gz. Shared remote Datalevin URI remains open."
     },
     {
       "id": "JOLT-42",

@@ -69,13 +69,9 @@ query ID sets, 12,640 point reads, 4,189 updates and 8,435 read-modify-writes.
 After reopening, it matched 30,000 final documents and 60 verification queries.
 [Per-workload reports](full-trace-summary.edn) · [Capture hashes and revisions](full-verified.json)
 
-## Durability and scope
+## Original embedded driver and WAL
 
-The JVM runs the original strict-WAL handlers. Jolt uses synchronous DLMDB
-commits with `:wal? false`. The Jolt connection layer explicitly rejects
-`:wal? true` and its durability profile options. The original strict- and
-relaxed-WAL benchmark modes still require shared Jolt WAL support, so this
-replay does not claim equivalent WAL durability or multi-threaded throughput.
-The Jolt document query entry point here requires an attribute, the default
-source, EDN documents, and the map or numeric-range predicates exercised by
-the original workload.
+Native Jolt `c5bd90aa27b314e59fb75e9206112811485ae466` and JVM Datalevin
+`fc56446e29e0384e4ce5e373c29b6c524c263255` passed all **12 embedded cells** of the original driver. A, C and F used 10,000 input documents, 1,000 warmup operations and 10,000 measured operations at seed 42. Both one and four workers ran under both strict and relaxed WAL. Each engine started a separate process for warmup and measurement in every cell, for 48 process captures in total. Original `validate-pass-pair` and the focused cross-engine checker passed for each pair, including dataset and schedule digests, operation and shape counts, final point/mutation controls, and 20 indexed query checks per cell. The captures include native index diagnostics and host timings. Other benchmark jobs shared the host.
+
+Run `driver.py --jvm-root PATH --jvm-cp FILE --jolt PATH --output NEW_DIRECTORY --jolt-revision SHA --threads 1 4` with the original IDoc benchmark classpath, Jolt v0.8.33 and `DATALEVIN_DLMDB_LIBRARY`. The two original durability profiles are also covered by independent crash/reopen controls. The vendored optional Datalevin server URI remains open on JOLT-41. SQLite and MongoDB are separate comparison implementations. [Raw captures and twelve comparison results](embedded-captures.tar.gz) · [Per-file hashes](embedded-captures.json) · [Cross-engine checker](check_driver.clj)
