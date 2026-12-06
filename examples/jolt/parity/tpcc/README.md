@@ -8,6 +8,8 @@ Native Jolt `4427ad7b` adds independently closeable local terminal connections o
 
 ## Replay
 
+The original benchmark project's `-X:datalevin-db` and `-X:verify` aliases ran in separate processes on Jolt `bec3aca6c86ddb5c53fab4d20a455b1886408c8f` and JVM `fc56446e29e0384e4ce5e373c29b6c524c263255`. Each generated a complete one-warehouse seed with the published 100,000 MiB map reservation. Both verifiers reconstructed all 599,411 rows, reported zero reference errors and matched all nine table fingerprints. The Jolt benchmark alias and a separate native server driven from the project REPL also passed 20-transaction controls on independent seed copies. [Original CLI reports and process measurements](original-cli-bec3aca6-fc56446e.tar.gz)
+
 Use the compiled JVM source checkout at `fc56446e29e0384e4ce5e373c29b6c524c263255`, its classpath, Jolt v0.8.33 and the DLMDB library. Use a fresh output directory. Each phase starts actual REPL processes. The driver phase clones each engine's closed warehouse so the seed can be reused.
 
 ```sh
@@ -55,3 +57,12 @@ The one-warehouse, one-terminal run completed on Jolt `d5c3a1ff01ee4ff69dc9d349d
 | JVM `fc56446e` | 76.41 | 852,426,752 | 1,112,965,120 |
 
 Both runs shared the host with other parity work. Each RSS figure covers the lifetime of one process.
+
+The two-warehouse, four-terminal schedule also completed from fresh, closed seeds on separate servers. Each terminal ran 1,000 warmups before the four terminals shared the 10,000 measured transactions. All five transaction counts matched, including 4,473 committed NewOrders and 44 expected rollbacks. Both drivers verified their order and payment invariants, and their counts and amounts agreed across all 20 districts. [Original reports, comparison and process measurements](remote-bec3aca6-fc56446e-w2-t4-10000.tar.gz)
+
+| Engine | Measured transactions, seconds | Client maximum RSS, bytes | Server maximum RSS, bytes |
+| --- | ---: | ---: | ---: |
+| Jolt `bec3aca6c86ddb5c53fab4d20a455b1886408c8f` | 1,572.96 | 3,796,090,880 | 1,534,377,984 |
+| JVM `fc56446e29e0384e4ce5e373c29b6c524c263255` | 121.72 | 817,397,760 | 2,465,284,096 |
+
+For the 100,000-transaction, four-terminal remote reference, the original JVM server returned `DB resized` with its default reopen map reservation. A fresh server using the original `datalevin.constants/*init-db-size*` setting at 16,384 MiB completed the same workload in 1,766.96 measured seconds. Its 44,714 NewOrder commits, 459 rollbacks and full district accounting matched the original embedded JVM control. The archive includes both attempts and the server-side map check. [Original JVM remote runs](remote-jvm-fc56446e-w1-t4-100000.tar.gz)

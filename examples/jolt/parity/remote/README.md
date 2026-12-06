@@ -39,13 +39,18 @@ own name. YCSB uses a dedicated per-API root and prefix authorization for
 client storage options. Only write-capable clients can create stores or
 send storage options. A store's API type is persisted on first open.
 
-Each handle uses one TCP connection and no client read cache. Set
+Each handle uses an authenticated owner connection. A KV handle with a
+read pool larger than one opens additional authenticated reader sessions.
+Stateless KV reads can share that pool. Prepared operations and writes
+stay on their owning session. The Datalog YCSB driver opens a separate
+single-connection handle per worker. Set
 `:client-opts {:pool-size 1 :read-cache-limit 0 :time-out MILLISECONDS}`
 to override its socket timeout. The default is 300,000 ms and can be set
 with `DATALEVIN_JOLT_REMOTE_TIMEOUT_MS`. The server holds a write scope
 on its original transaction thread and releases it on connection loss.
-A scope allows 15 seconds between messages. After authentication the
-ordinary session idle timeout is one hour.
+The server allows 300 seconds between reads in a write scope. On expiry
+it closes the connection and rolls back the scope. The idle timeout for
+an authenticated connection outside a scope is one hour.
 
 ## Operations and protocol
 
@@ -63,9 +68,12 @@ client and returns a value while the server retains the local atomic KV
 update. A callback failure or disconnect aborts the update. The server
 accepts only value data and its explicitly supported operations.
 
-The native protocol is `JLT1`, version 1. Frames contain a big-endian
-four-byte magic value, a four-byte payload length and UTF-8 EDN. The
-payload limit is 16 MiB, with an 8 KiB login limit and bounded collection
+The native protocol is `JLT1`, version 1. Ordinary frames contain a big-endian
+four-byte magic value, a four-byte payload length and UTF-8 EDN. Peers can
+also negotiate a binary response for keyed KV range pages containing
+string vectors. [Range frame and replay](../ycsb/range-KV-E.md)
+
+The payload limit is 16 MiB, with an 8 KiB login limit and bounded collection
 nesting. Read and prepared handles belong to their socket. The server
 keeps up to 1,024 retained snapshots and 128 prepared handles of each
 kind per socket, evicting the oldest as needed. Reconnect creates a
@@ -123,11 +131,8 @@ and dependencies. Keep its input open while running
 to check the authentication reply, and `jvm-peer.clj probe NATIVE_PORT`
 to check the opposite peer direction.
 
-The separate one-warehouse original TPC-C driver attempt requested 20
-transactions from the closed 5,702,172-fact seed. Its first write-scope
-reply timed out after 300 seconds, 358.61 seconds into the process.
-The 481,636,198-byte WAL had no new records. The native server was
-spending time in garbage collection during the wait. The plain
-transactional backend can materialize a retained pre-write snapshot
-before beginning an explicit transaction. JOLT-62 retains the
-full-seed driver and scale gate.
+The original TPC-C one-warehouse, one-terminal driver completed 1,000
+warmups and 10,000 measured transactions on separate Jolt `d5c3a1ff`
+and JVM `fc56446e` servers. Both passed the original accounting checks.
+[Full results](../tpcc/README.md#separate-native-and-jvm-servers) ·
+[Full-seed write scopes and historical reads](BOUNDED-TPCC.md)
