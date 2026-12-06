@@ -1437,24 +1437,33 @@
 (defn- ave-order [schema [e a v]]
   [(ave/attribute-prefix a) (or (ave/value-key (get-in schema [a :db/valueType]) v) (encode v)) e])
 
+(defn- sparse-index-results [database e a v xform]
+  (when (sparse-base database)
+    (with-snapshot-txn database
+      (fn [txn h]
+        (into [] xform (native-probe txn h database (volatile! {}) e a v))))))
+
 (defn datoms [database index & components]
   (when-not (and (#{:eav :ave} index) (<= (count components) 3))
     (throw (ex-info "Expected :eav or :ave and up to three components" {:index index})))
-  (let [[x y z] components]
+  (let [[x y z] components
+        schema (:schema database)
+        indexed? (fn [[_ attr _]] (not (get-in schema [attr :db/noindex])))]
     (when (= index :ave) (check-indexed! database x))
     (as-datoms
       (if (= index :eav)
         (sort-by (fn [[e a v]]
                    [e (ave/attribute-prefix a)
-                    (or (ave/value-key (get-in database [:schema a :db/valueType]) v) (encode v))])
-                 (or (when (and (some? x) (disk-versioned? database))
+                    (or (ave/value-key (get-in schema [a :db/valueType]) v) (encode v))])
+                 (or (sparse-index-results database x y z identity)
+                     (when (and (some? x) (column-base database))
                        (with-snapshot-txn database
                          #(native-probe %1 %2 database (volatile! {}) x y z)))
                      (query/facts (snapshot-data database) x y z)))
         (or (native-datoms database x y z)
-            (sort-by (partial ave-order (:schema database))
-                     (remove (fn [[_ attr _]] (get-in database [:schema attr :db/noindex]))
-                             (query/facts (snapshot-data database) z x y))))))))
+            (sort-by (partial ave-order schema)
+                     (or (sparse-index-results database z x y (filter indexed?))
+                         (filter indexed? (query/facts (snapshot-data database) z x y)))))))))
 
 (defn index-range
   "Return datoms for attr inside the inclusive AVE bounds. A nil bound is open."
@@ -1466,19 +1475,20 @@
       (throw (ex-info "Expected an indexed attribute" {:attribute attr})))
     (let [prefix (ave/attribute-prefix attr)
           first-key (when (some? start) (ave/value-key type start))
-          last-key (when (some? end) (ave/value-key type end))]
+          last-key (when (some? end) (ave/value-key type end))
+          in-range? (fn [[_ _ value]]
+                      (let [key (ave/value-key type value)]
+                        (and (or (nil? start)
+                                 (not (neg? (if first-key (compare key first-key) (compare value start)))))
+                             (or (nil? end)
+                                 (not (pos? (if last-key (compare key last-key) (compare value end))))))))]
       (as-datoms
         (or (when (and (or (nil? start) first-key) (or (nil? end) last-key))
               (native-ave database attr (str prefix first-key)
                           (ave/upper-bound (str prefix last-key))))
-            (->> (query/facts (snapshot-data database) nil attr nil)
-                 (filter (fn [[_ _ value]]
-                           (let [key (ave/value-key type value)]
-                             (and (or (nil? start)
-                                      (not (neg? (if first-key (compare key first-key) (compare value start)))))
-                                  (or (nil? end)
-                                      (not (pos? (if last-key (compare key last-key) (compare value end)))))))))
-                 (sort-by (partial ave-order (:schema database)))))))))
+            (sort-by (partial ave-order (:schema database))
+                     (or (sparse-index-results database nil attr nil (filter in-range?))
+                         (filter in-range? (query/facts (snapshot-data database) nil attr nil)))))))))
 
 (defn- seek-prefix [database index components]
   (let [[x y z] components

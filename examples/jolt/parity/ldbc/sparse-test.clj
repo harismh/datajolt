@@ -50,7 +50,13 @@
           (assert (= eid (d/entid (:db-after report) [:person/id 42]))))
         (d/close c)
         (assert (= birthday (:person/birth (d/entity before eid))))
-        (assert (= #{[eid other]} (d/q query before birthday))))
+        (assert (= #{[eid other]} (d/q query before birthday)))
+        (with-redefs-fn
+          {(ns-resolve 'datalevin.core 'read-entities)
+           (fn [& _] (throw (ex-info "Historical range enumerated the whole entity map" {})))}
+          #(do
+             (assert (= [birthday] (mapv :v (d/index-range before :person/birth birthday birthday))))
+             (assert (= [other] (mapv :v (d/datoms before :ave :person/edge other)))))))
       (finally (when-not (d/closed? c) (d/close c)))))
   (let [c (d/get-conn path)]
     (try
