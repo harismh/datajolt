@@ -9,6 +9,13 @@ Jolt `56ecb3659b03244e4d9711abdc6eae9841d79061` and upstream JVM `fc56446e29e038
 | Ordered results on both Datalevin implementations, one and eight workers | `7563edd2331c9757fd45948bc77b2d7ae402ba375846f935d3b3c8b9ac5d60be` |
 | Lucene 8.10.1, one worker, 40,000 ordered results | `bfaf40c99e4b70ccb833ed83a88c5a20dab203e61d9f04a88a6b6e821631f202` |
 
+Jolt `90f281999fac91df380f9459bb9aa69c7edef0ab` and original JVM
+`fc56446e29e0384e4ce5e373c29b6c524c263255` also ran the upstream
+one-task-per-query scheduler on these reopened 3,344-article indexes.
+All 40,000 ranked URL vectors matched at every fixed pool size from 1 to
+12 and with the work-stealing pool, for 520,000 comparisons. The result
+hash was the same at every pool size. [Per-pool counts, elapsed times and peak RSS](original-pools-90f28199-fc56446e.json)
+
 Lucene used the upstream indexer, `ClassicAnalyzer` and a fresh `QueryParser` per query. Its ranking provides an independent comparison. During these correctness runs, the host also ran other benchmark suites. The elapsed seconds and peak resident bytes cover the whole process, including startup and writing each result.
 
 | Engine | Index seconds | Index peak bytes | Query seconds, 1 worker | Query peak bytes, 1 worker | Query seconds, 8 workers | Query peak bytes, 8 workers |
