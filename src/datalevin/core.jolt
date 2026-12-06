@@ -1,16 +1,36 @@
 (ns datalevin.core
   "Embedded Datalevin subset for Jolt. Each db is an immutable revision view."
+  (:refer-clojure :exclude [sync])
   (:require [clojure.edn :as edn]
             [clojure.string :as str]
             [clojure.java.io :as io]
             [datalevin.jolt.ave :as ave]
             [datalevin.jolt.idoc :as idoc]
             [datalevin.jolt.idoc-index :as idoc-index]
+            [datalevin.jolt.kv :as kv]
             [datalevin.jolt.lmdb :as lmdb]
             [datalevin.jolt.prepared :as prepared]
             [datalevin.jolt.query :as query]
             [datalevin.jolt.query-source :as source]
             [datalevin.jolt.transaction :as tx]))
+
+(def open-kv kv/open-kv)
+(def close-kv kv/close-kv)
+(def closed-kv? kv/closed-kv?)
+(def open-dbi kv/open-dbi)
+(def list-dbis kv/list-dbis)
+(def clear-dbi kv/clear-dbi)
+(def drop-dbi kv/drop-dbi)
+(def stat kv/stat)
+(def entries kv/entries)
+(def get-env-flags kv/get-env-flags)
+(def sync kv/sync)
+(def transact-kv kv/transact-kv)
+(def update-kv kv/update-kv)
+(def get-value kv/get-value)
+(def prepare-get-value kv/prepare-get-value)
+(def get-range kv/get-range)
+(def get-first-n kv/get-first-n)
 
 (def ^:private header-key "datalevin/jolt/header")
 (def ^:private connections (atom {}))

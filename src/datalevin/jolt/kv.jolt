@@ -1,0 +1,275 @@
+(ns datalevin.jolt.kv
+  "Embedded key/value environments backed by named DLMDB databases."
+  (:refer-clojure :exclude [sync])
+  (:require [clojure.edn :as edn]
+            [clojure.java.io :as io]
+            [clojure.string :as str]
+            [datalevin.jolt.kv-codec :as codec]
+            [datalevin.jolt.lmdb :as lmdb]
+            [datalevin.jolt.prepared :as prepared]))
+
+(def ^:private catalog-name "datalevin/kv-info")
+(def ^:private catalog-key "datalevin.jolt/kv-catalog-v1")
+(defonce ^:private environments (atom {}))
+(def ^:private env-bits
+  {:nometasync 0x40000 :nosync 0x10000 :writemap 0x80000 :mapasync 0x100000
+   :notls 0x200000 :nordahead 0x800000 :nomeminit 0x1000000 :inmemory 0x4000000})
+(def ^:private dbi-bits {:create 0x40000 :counted 0x80 :prefix-compression 0x100})
+(def ^:private put-bits {:nooverwrite 0x10 :append 0x20000})
+
+(defn- flag-mask [bits flags]
+  (reduce (fn [mask flag]
+            (if-let [v (get bits flag)]
+              (bit-or mask v)
+              (throw (ex-info "Unsupported database flag" {:flag flag})))) 0 flags))
+
+(declare close-kv)
+(deftype KVStore [path env catalog dbis options]
+  java.io.Closeable
+  (close [this] (close-kv this)))
+(deftype NamedDBI [name id options])
+
+(defn- live [^KVStore db]
+  (or @(.-env db) (throw (ex-info "KV environment is closed" {}))))
+
+(defn closed-kv? [^KVStore db] (nil? @(.-env db)))
+
+(defn- check-name [name]
+  (when-not (and (string? name) (seq name) (not= name catalog-name)
+                 (not (str/includes? name "\u0000")))
+    (throw (ex-info "Invalid user DBI name" {:dbi name})))
+  name)
+
+(defn- initialize [handle]
+  (lmdb/transact-growing
+    handle (constantly true)
+    (fn [txn]
+      (let [existing? (lmdb/populated? txn)
+            catalog (lmdb/named-dbi txn catalog-name (if existing? 0 0x40000))
+            cat-txn (assoc txn 1 catalog)
+            raw (lmdb/lookup cat-txn catalog-key)
+            specs (if existing?
+                    (if raw (edn/read-string raw)
+                        (throw (ex-info "Unrecognized KV catalog" {})))
+                    (do (lmdb/store! cat-txn catalog-key "{}") {}))]
+        [catalog (into {} (map (fn [[n options]] [n (NamedDBI. n (lmdb/named-dbi txn n 0) options)])) specs)]))))
+
+(defn open-kv
+  ([dir] (open-kv dir {}))
+  ([dir opts]
+   (let [memory? (or (nil? dir) (:inmemory? opts) (contains? (:flags opts) :inmemory))
+         flags (cond-> (get opts :flags #{:nordahead :notls}) memory? (conj :inmemory))
+         size (get opts :mapsize 1000)
+         max-dbs (get opts :max-dbs 128)]
+     (when-not (and (or (nil? dir) (and (string? dir) (seq dir) (not (str/includes? dir "://"))))
+                    (or (nil? opts) (map? opts)) (set? flags)
+                    (integer? size) (<= 1 size (quot Long/MAX_VALUE 1048576))
+                    (integer? max-dbs) (<= 1 max-dbs 32765))
+       (throw (ex-info "Invalid embedded KV environment options" {:directory dir :options opts})))
+     (when (:wal? opts) (throw (ex-info "KV WAL is unavailable for this environment" {:options opts})))
+     (let [file (when-not memory? (io/file dir))
+           path (when file (.getCanonicalPath file))]
+       (locking environments
+         (when (and path (contains? @environments path))
+           (throw (ex-info "KV environment already open in this process" {:path path})))
+         (when (and file (not (or (.isDirectory file) (.mkdirs file) (.isDirectory file))))
+           (throw (ex-info "Cannot create KV directory" {:path path})))
+         (let [handle (lmdb/open path (* size 1048576) (flag-mask env-bits flags) (inc max-dbs))]
+           (try
+             (let [[catalog dbis] (initialize handle)
+                   db (KVStore. path (atom handle) catalog (atom dbis) opts)]
+               (when path (swap! environments assoc path db))
+               db)
+             (catch Throwable e (lmdb/close-env handle) (throw e)))))))))
+
+(defn close-kv [^KVStore db]
+  (locking environments
+    (locking db
+      (when-let [handle @(.-env db)]
+        (lmdb/close-env handle)
+        (reset! (.-env db) nil)
+        (when-let [path (.-path db)] (swap! environments dissoc path)))))
+  nil)
+
+(defn- save-catalog! [^KVStore db txn dbis]
+  (let [specs (into {} (map (fn [[n ^NamedDBI h]] [n (.-options h)])) dbis)]
+    (binding [*print-length* nil *print-level* nil]
+      (lmdb/store! (assoc txn 1 (.-catalog db)) catalog-key (pr-str specs)))))
+
+(defn open-dbi
+  ([db name] (open-dbi db name {}))
+  ([^KVStore db name opts]
+   (check-name name)
+   (let [flags (get opts :flags #{:create :counted :prefix-compression})]
+     (locking db
+       (let [handle (live db)
+             dbis @(.-dbis db)]
+         (or (get dbis name)
+             (let [h (lmdb/transact-growing
+                       handle (constantly true)
+                       (fn [txn]
+                         (let [id (lmdb/named-dbi txn name (flag-mask dbi-bits flags))
+                               h (NamedDBI. name id opts)]
+                           (save-catalog! db txn (assoc dbis name h))
+                           h)))]
+               (swap! (.-dbis db) assoc name h)
+               h)))))))
+
+(defn list-dbis [^KVStore db]
+  (locking db (live db) (keys @(.-dbis db))))
+
+(defn- named-txn [^KVStore db txn name]
+  (if-let [^NamedDBI dbi (get @(.-dbis db) name)]
+    (assoc txn 1 (.-id dbi))
+    (throw (ex-info "DBI is not open" {:dbi name}))))
+
+(defn clear-dbi [^KVStore db name]
+  (locking db (lmdb/transact-growing (live db) (constantly true)
+                #(lmdb/clear-dbi! (named-txn db % name) false))))
+
+(defn drop-dbi [^KVStore db name]
+  (locking db
+    (let [remain (dissoc @(.-dbis db) name)]
+      (lmdb/transact-growing (live db) (constantly true)
+        (fn [txn]
+          (lmdb/clear-dbi! (named-txn db txn name) true)
+          (save-catalog! db txn remain)))
+      (reset! (.-dbis db) remain)
+      nil)))
+
+(defn stat
+  ([db] (locking db (lmdb/transact (live db) false lmdb/stats)))
+  ([db name] (locking db (lmdb/transact (live db) false #(lmdb/stats (named-txn db % name))))))
+(defn entries [db name] (:entries (stat db name)))
+
+(defn get-env-flags [db]
+  (locking db
+    (let [v (lmdb/env-flags (live db))]
+      (into #{} (keep (fn [[k bit]] (when (pos? (bit-and v bit)) k))) env-bits))))
+
+(defn sync
+  ([db] (sync db 1))
+  ([db force] (locking db (lmdb/sync-env! (live db) force))))
+
+(defn- key-bytes [k kt]
+  (when (nil? k) (throw (ex-info "KV key is nil" {})))
+  (codec/encode kt k))
+
+(defn- value-bytes [v vt]
+  (when (nil? v) (throw (ex-info "KV value is nil" {})))
+  (codec/encode vt v))
+
+(defn- prepare-op [name kt vt row]
+  (let [op (first row)
+        dbi (or name (nth row 1))
+        i (if name 1 2)
+        k (nth row i nil)]
+    (case op
+      :clear [dbi :clear]
+      :del [dbi :del (key-bytes k (if name kt (nth row (inc i) :data)))]
+      :put (let [v (nth row (inc i))
+                 k-type (if name kt (nth row (+ i 2) :data))
+                 v-type (if name vt (nth row (+ i 3) :data))
+                 flags (nth row (+ i (if name 2 4)) nil)]
+             [dbi :put (key-bytes k k-type) (value-bytes v v-type) (flag-mask put-bits flags)])
+      (throw (ex-info "Unsupported KV transaction operation" {:op op})))))
+
+(defn- apply-ops! [db txn ops]
+  (doseq [[dbi op k v flags] ops]
+    (let [t (named-txn db txn dbi)]
+      (case op
+        :clear (lmdb/clear-dbi! t false)
+        :del (lmdb/put-bytes! t k nil 0)
+        :put (lmdb/put-bytes! t k v flags))))
+  :transacted)
+
+(defn transact-kv
+  ([db txs] (transact-kv db nil txs :data :data))
+  ([db name txs] (transact-kv db name txs :data :data))
+  ([db name txs kt] (transact-kv db name txs kt :data))
+  ([db name txs kt vt]
+   (let [ops (mapv #(prepare-op name kt vt %) txs)]
+     (locking db (lmdb/transact-growing (live db) (constantly true) #(apply-ops! db % ops))))))
+
+(defn get-value
+  ([db name k] (get-value db name k :data :data true))
+  ([db name k kt] (get-value db name k kt :data true))
+  ([db name k kt vt] (get-value db name k kt vt true))
+  ([db name k kt vt ignore-key?]
+   (let [kb (key-bytes k kt)]
+     (locking db
+       (lmdb/transact (live db) false
+         (fn [txn]
+           (when-let [bytes (lmdb/get-bytes (named-txn db txn name) kb)]
+             (let [value (codec/decode (if (= vt :ignore) :data vt) bytes)]
+               (if ignore-key? value [k value])))))))))
+
+(defn update-kv
+  ([db name k f] (update-kv db name k f :data :data))
+  ([db name k f kt] (update-kv db name k f kt :data))
+  ([db name k f kt vt & args]
+   (let [kb (key-bytes k kt)
+         ;; A stalled write may retry after a map resize. Run the user function once.
+         encoded (volatile! nil)]
+     (locking db
+       (lmdb/transact-growing (live db) (constantly true)
+         (fn [txn]
+           (let [t (named-txn db txn name)
+                 v (or @encoded
+                       (let [prior (some->> (lmdb/get-bytes t kb) (codec/decode vt))]
+                         (vreset! encoded (value-bytes (apply f prior args) vt))))]
+             (lmdb/put-bytes! t kb v 0)
+             :transacted)))))))
+
+(defn prepare-get-value
+  ([db name] (prepare-get-value db name :data :data true))
+  ([db name kt] (prepare-get-value db name kt :data true))
+  ([db name kt vt] (prepare-get-value db name kt vt true))
+  ([db name kt vt ignore-key?]
+   (locking db (named-txn db (live db) name))
+   (prepared/prepared-read #(get-value db name % kt vt ignore-key?)
+                           #(get-value %1 name %2 kt vt ignore-key?))))
+
+;; Backward two-sided ranges receive their high endpoint first.
+(defn- range-args [[op a b :as r] kt]
+  (let [back? (str/ends-with? (name op) "-back")
+        kind (if back? (keyword (subs (name op) 0 (- (count (name op)) 5))) op)
+        ab (when (some? a) (key-bytes a kt))
+        bb (when (some? b) (key-bytes b kt))]
+    (case kind
+      :all [(not back?) nil false nil false]
+      (:at-least :greater-than)
+      (if back? [false nil false ab (= kind :at-least)] [true ab (= kind :at-least) nil false])
+      (:at-most :less-than)
+      (if back? [false ab (= kind :at-most) nil false] [true nil false ab (= kind :at-most)])
+      (:open :closed :closed-open :open-closed)
+      [(not back?) ab (#{:closed :closed-open} kind) bb (#{:closed :open-closed} kind)]
+      (throw (ex-info "Unknown KV range" {:range r})))))
+
+(defn- scan [db name n r kt vt ignore-key?]
+  (let [[forward? start start? stop stop?] (range-args r kt)]
+    (locking db
+      (lmdb/transact (live db) false
+        (fn [txn]
+          (let [t (named-txn db txn name)]
+            (if (and n (not (pos? n))) []
+                (lmdb/reduce-bytes t forward? start start? stop stop?
+                  (fn [rows k v]
+                    (let [value (when-not (= vt :ignore) (codec/decode vt v))
+                          rows (conj rows (if ignore-key? value [(codec/decode kt k) value]))]
+                      (if (= n (count rows)) (reduced rows) rows)))
+                  []))))))))
+
+(defn get-first-n
+  ([db name n r] (get-first-n db name n r :data :data false))
+  ([db name n r kt] (get-first-n db name n r kt :data false))
+  ([db name n r kt vt] (get-first-n db name n r kt vt false))
+  ([db name n r kt vt ignore-key?] (scan db name n r kt vt ignore-key?)))
+
+(defn get-range
+  ([db name r] (get-range db name r :data :data false))
+  ([db name r kt] (get-range db name r kt :data false))
+  ([db name r kt vt] (get-range db name r kt vt false))
+  ([db name r kt vt ignore-key?]
+   (when (and (= vt :ignore) ignore-key?) (throw (ex-info "Range must return a key or value" {})))
+   (scan db name nil r kt vt ignore-key?)))

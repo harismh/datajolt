@@ -10,6 +10,9 @@
 (ffi/defcfn max-key-size "mdb_env_get_maxkeysize" [:pointer] :int)
 (ffi/defcfn env-info "mdb_env_info" [:pointer :pointer] :int)
 (ffi/defcfn set-mapsize "mdb_env_set_mapsize" [:pointer :size_t] :int)
+(ffi/defcfn set-max-dbs "mdb_env_set_maxdbs" [:pointer :uint] :int)
+(ffi/defcfn read-env-flags "mdb_env_get_flags" [:pointer :pointer] :int)
+(ffi/defcfn flush-env "mdb_env_sync" [:pointer :int] :int)
 (ffi/defcfn open-darwin "mdb_env_open" [:pointer :string :uint :uint16] :int)
 (ffi/defcfn open-linux "mdb_env_open" [:pointer :string :uint :uint] :int)
 (ffi/defcfn close-raw-env "mdb_env_close" [:pointer] :void)
@@ -17,6 +20,8 @@
 (ffi/defcfn abort-txn "mdb_txn_abort" [:pointer] :void)
 (ffi/defcfn commit-txn "mdb_txn_commit" [:pointer] :int)
 (ffi/defcfn open-dbi "mdb_dbi_open" [:pointer :string :uint :pointer] :int)
+(ffi/defcfn dbi-stat "mdb_stat" [:pointer :uint :pointer] :int)
+(ffi/defcfn drop-dbi "mdb_drop" [:pointer :uint :int] :int)
 (ffi/defcfn get-val "mdb_get" [:pointer :uint :pointer :pointer] :int)
 (ffi/defcfn put-val "mdb_put" [:pointer :uint :pointer :pointer :uint] :int)
 (ffi/defcfn delete-val "mdb_del" [:pointer :uint :pointer :pointer] :int)
@@ -52,13 +57,14 @@
 (defn open
   ([path] (open path (* 256 1024 1024) false))
   ([path bytes memory?]
+   (open path bytes (if memory? 0x4200000 0x200000) 0))
+  ([path bytes flags max-dbs]
    (with-open [arena (ffi/confined-arena)]
      (let [out (ffi/alloc arena :pointer)]
        (check :env-create (create-env out))
-       (let [env (ffi/read out :pointer)
-             ;; MDB_NOTLS and optionally MDB_INMEMORY.
-             flags (if memory? 0x4200000 0x200000)]
+       (let [env (ffi/read out :pointer)]
          (try
+           (when (pos? max-dbs) (check :env-maxdbs (set-max-dbs env max-dbs)))
            (check :env-mapsize (set-mapsize env bytes))
            (check :env-open
                   ((if (= "Mac OS X" (System/getProperty "os.name")) open-darwin open-linux)
@@ -109,6 +115,97 @@
 
 (defn release-read [[txn]]
   (abort-txn txn))
+
+(defn env-flags [[env]]
+  (with-open [arena (ffi/confined-arena)]
+    (let [out (ffi/alloc arena :uint)]
+      (check :env-flags (read-env-flags env out))
+      (ffi/read out :uint))))
+
+(defn sync-env! [[env] force]
+  (check :env-sync (flush-env env force)))
+
+(defn named-dbi [[txn] name flags]
+  (with-open [arena (ffi/confined-arena)]
+    (let [out (ffi/alloc arena :uint)]
+      (check :dbi-open (open-dbi txn name flags out))
+      (ffi/read out :uint))))
+
+(def ^:private stat-layout
+  (ffi/layout [:struct [[:psize :uint] [:depth :uint] [:branch-pages :size_t]
+                        [:leaf-pages :size_t] [:overflow-pages :size_t] [:entries :size_t]]]))
+
+(defn stats [[txn dbi]]
+  (with-open [arena (ffi/confined-arena)]
+    (let [out (ffi/alloc arena stat-layout)]
+      (check :db-stat (dbi-stat txn dbi out))
+      (ffi/read out stat-layout))))
+
+(defn clear-dbi! [[txn dbi] delete?]
+  (check :db-drop (drop-dbi txn dbi (if delete? 1 0))))
+
+(defn- set-bytes! [arena slot bs]
+  (ffi/write slot mdb-val {:size (alength bs) :data (ffi/string->ptr arena bs)}))
+
+(defn- slot-bytes [slot]
+  (let [{:keys [size data]} (ffi/read slot mdb-val)]
+    (if (zero? size) (byte-array 0) (ffi/read-array data size))))
+
+(defn get-bytes [[txn dbi] key]
+  (with-open [arena (ffi/confined-arena)]
+    (let [k (ffi/alloc arena mdb-val) v (ffi/alloc arena mdb-val)]
+      (set-bytes! arena k key)
+      (let [rc (get-val txn dbi k v)]
+        (when-not (= rc not-found)
+          (check :get rc)
+          (slot-bytes v))))))
+
+(defn put-bytes! [[txn dbi] key value flags]
+  (with-open [arena (ffi/confined-arena)]
+    (let [k (ffi/alloc arena mdb-val) v (ffi/alloc arena mdb-val)]
+      (set-bytes! arena k key)
+      (if (nil? value)
+        (let [rc (delete-val txn dbi k ffi/null)]
+          (when-not (= rc not-found) (check :delete rc)))
+        (do (set-bytes! arena v value)
+            (check :put (put-val txn dbi k v flags)))))))
+
+(defn reduce-bytes
+  "Visit copied key/value bytes in cursor order, respecting both endpoints and reduced."
+  [[txn dbi] forward? start include-start? stop include-stop? f init]
+  (with-open [arena (ffi/confined-arena)]
+    (let [out (ffi/alloc arena :pointer)
+          k (ffi/alloc arena mdb-val) v (ffi/alloc arena mdb-val)
+          step (if forward? 8 12)] ; MDB_NEXT / MDB_PREV
+      (check :cursor-open (open-cursor txn dbi out))
+      (let [cursor (ffi/read out :pointer)]
+        (try
+          (when start (set-bytes! arena k start))
+          (let [rc (cursor-get cursor k v (if start 17 (if forward? 0 6))) ; SET_RANGE / FIRST / LAST
+                rc (cond
+                     (and start (not forward?) (= rc not-found)) (cursor-get cursor k v 6)
+                     (and start (zero? rc))
+                     (let [cmp (java.util.Arrays/compareUnsigned (slot-bytes k) start)]
+                       (if (or (and (zero? cmp) (not include-start?))
+                               (and (not forward?) (pos? cmp)))
+                         (cursor-get cursor k v step)
+                         rc))
+                     :else rc)]
+            (loop [rc rc acc init]
+              (if (= rc not-found)
+                acc
+                (do
+                  (check :cursor-get rc)
+                  (let [key (slot-bytes k)
+                        cmp (when stop (java.util.Arrays/compareUnsigned key stop))]
+                    (if (and stop (or (if forward? (pos? cmp) (neg? cmp))
+                                      (and (zero? cmp) (not include-stop?))))
+                      acc
+                      (let [next-acc (f acc key (slot-bytes v))]
+                        (if (reduced? next-acc)
+                          @next-acc
+                          (recur (cursor-get cursor k v step) next-acc)))))))))
+          (finally (close-cursor cursor)))))))
 
 (defn- write-text! [arena slot text]
   (let [bs (.getBytes ^String text "UTF-8")]
