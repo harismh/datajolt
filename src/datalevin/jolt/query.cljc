@@ -2,6 +2,7 @@
   "Positive Datalog patterns over an immutable entity and attribute/value snapshot."
   (:require [datalevin.jolt.expressions :as expr]
             [datalevin.jolt.window :as window]
+            [datalevin.jolt.aggregate :as agg]
             [datalevin.parser :as p]))
 
 (defn- bucket-cardinality [buckets]
@@ -206,13 +207,17 @@
       (unsupported "aggregate (expected a registered unary MIN)" element))
     [(:symbol (first args)) step]))
 
-(defn- projection [find]
+(defn- projection [find with-vars]
   (let [elements (p/find-elements find)]
-    (if (some p/aggregate? elements)
-      (do
-        (when-not (every? p/aggregate? elements)
-          (unsupported "grouped aggregate projection" elements))
-        [:minimum (mapv aggregate-column elements)])
+    (cond
+      ;; Ungrouped MIN is insensitive to tuple multiplicity; retain its
+      ;; constant-memory path for existing immutable revision callers.
+      (every? #(and (p/aggregate? %)
+                    (contains? aggregate-steps (str (:symbol (:fn %))))) elements)
+      [:minimum (mapv aggregate-column elements)]
+      (or (seq with-vars) (some p/aggregate? elements))
+      [:grouped (agg/prepare elements with-vars)]
+      :else
       [:variables
        (mapv (fn [element]
                (when-not (instance? datalevin.parser.Variable element)
@@ -231,7 +236,7 @@
 
 (defn execute-with [query args probe estimate]
   (let [qm (if (map? query) query (p/query->map query))]
-    (when-not (every? #{:find :in :where :order-by :limit :offset} (keys qm))
+    (when-not (every? #{:find :in :where :with :order-by :limit :offset} (keys qm))
       (unsupported "section" (keys qm)))
     (let [{:keys [qfind qin qwhere] :as parsed} (p/parse-query qm)
           clauses (mapv compile-clause qwhere)
@@ -243,9 +248,11 @@
                                            (keep (fn [[kind x]] (when (= kind :var) x)) terms))
                                          patterns))
           _ (check-expression-vars (into pattern-vars (keys initial)) expressions)
-          [kind columns] (projection qfind)
-          result (if (= :minimum kind)
-                   (if-let [minima (join-results probe estimate (partial accumulate-minima columns) nil
+          [kind columns] (projection qfind (mapv :symbol (:qwith parsed)))
+          result (case kind
+                   :grouped ((:finish columns) (join-results probe estimate (:collect columns) #{}
+                                                            initial patterns expressions))
+                   :minimum (if-let [minima (join-results probe estimate (partial accumulate-minima columns) nil
                                                 initial patterns expressions)]
                      (list minima)
                      ())
