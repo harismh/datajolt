@@ -10,6 +10,7 @@
             [datalevin.jolt.kv :as kv]
             [datalevin.jolt.lmdb :as lmdb]
             [datalevin.jolt.prepared :as prepared]
+            [datalevin.jolt.pull :as pull-engine]
             [datalevin.jolt.query :as query]
             [datalevin.jolt.query-source :as source]
             [datalevin.jolt.transaction :as tx]))
@@ -41,6 +42,17 @@
   (deref [this] (db this))
   java.io.Closeable
   (close [this] (close this)))
+
+(deftype WriteConnection [parent txn current active aborted owner]
+  clojure.lang.IDeref
+  (deref [this] (db this)))
+
+(def ^:dynamic *active-writer* nil)
+
+(defn- check-writer! [^WriteConnection tx]
+  (when-not (and @(.-active tx) (identical? (Thread/currentThread) (.-owner tx)))
+    (throw (ex-info "Write transaction is inactive or belongs to another thread" {})))
+  tx)
 
 (deftype Database [conn schema options revision high-id materialized scope]
   clojure.lang.ILookup
@@ -256,7 +268,8 @@
         scope (.-scope database)]
     (if scope
       (locking scope
-        (when-not @(:active scope)
+        (when-not (and @(:active scope) (or (nil? (:owner scope))
+                                            (identical? (:owner scope) (Thread/currentThread))))
           (throw (ex-info "Scoped database view has expired" {:revision (.-revision database)})))
         (or @state
             (let [data (entity-view (:schema database) (read-entities (:txn scope)))]
@@ -287,6 +300,9 @@
               (lmdb/release-read txn))))))))
 
 (defn close [^Connection conn]
+  (when (or (instance? WriteConnection conn)
+            (and *active-writer* (identical? conn (.-parent ^WriteConnection *active-writer*))))
+    (throw (ex-info "Cannot close a connection from its active write transaction" {})))
   ;; Registry before connection is the lock order used by both open and close.
   (locking connections
     (locking conn
@@ -307,7 +323,7 @@
   (or @(.-env conn)
       (throw (ex-info "Connection is closed" {:path (.-path conn)}))))
 
-(defn db [^Connection conn]
+(defn- connection-db [^Connection conn]
   (locking conn
     (let [txn (lmdb/retain-read (open-env! conn))
           adopted? (volatile! false)]
@@ -324,6 +340,11 @@
                 view))))
         (finally
           (when-not @adopted? (lmdb/release-read txn)))))))
+
+(defn db [conn]
+  (if (instance? WriteConnection conn)
+    (do (check-writer! conn) @(.-current ^WriteConnection conn))
+    (connection-db conn)))
 
 (defn with-db
   "Call f with a database view backed by one read transaction, then release it.
@@ -352,45 +373,103 @@
         (locking conn
           (swap! (.-scopes conn) disj scope))))))
 
-(defn transact! [^Connection conn tx-data]
-  (locking conn
-    (let [env (open-env! conn)]
-      (retire-reader! conn false)
-      (let [forms (tx-forms tx-data)
-            result
-            (lmdb/transact-growing
-              env #(empty? @(.-scopes conn))
-              (fn [txn]
-                ;; Allocate IDs and commit entity, index and header changes together.
-                (let [h (header txn)
-                      prior (:view @(.-cached conn))
-                      before (if (and prior (= (:revision h) (:revision prior)))
-                               prior
-                               (snapshot conn h (entity-view (:schema h) (read-entities txn))))
-                      before-data (snapshot-data before)
-                      schema (tx/schema-for-tx (:schema h) (get-in h [:opts :closed-schema?]) forms)
-                      {:keys [entities high-id tempids changed tx-data identity-index]}
-                      (tx/apply-tx schema (:entities before-data) (:high-id h)
-                                   forms (:identity-index before-data) (:ave before-data))
-                      changes (remove :report-only tx-data)
-                      overflow (reduce (partial maintain-index! txn schema) (:ave-overflow h) changes)
-                      after-h (assoc h :schema schema :revision (inc (:revision h)) :high-id high-id :ave-overflow overflow)]
-                  (maintain-document-index! txn schema (:entities before-data) entities changes)
-                  (doseq [id changed]
-                    (lmdb/store! txn (str "e/" id) (when-let [attrs (get entities id)] (encode attrs))))
-                  (lmdb/store! txn header-key (encode after-h))
-                  {:db-before before
-                   :db-after (snapshot conn after-h
-                                       {:entities entities
-                                        :identity-index identity-index
-                                        :ave (reduce query/index-change (:ave before) changes)})
-                   :tempids (assoc tempids :db/current-tx (inc (:revision after-h)))
-                   :tx-data (mapv (fn [{:keys [e a v added]}]
-                                    (datom e a v (inc (:revision after-h)) added))
-                                  tx-data)})))]
-        ;; Publish only after a successful native commit.
-        (reset! (.-cached conn) {:view (:db-after result)})
-        result))))
+(defn- write-forms! [source-conn txn prior forms]
+  (let [h (header txn)
+        before (if (and prior (= (:revision h) (:revision prior)))
+                 prior
+                 (snapshot source-conn h (entity-view (:schema h) (read-entities txn))))
+        before-data (snapshot-data before)
+        schema (tx/schema-for-tx (:schema h) (get-in h [:opts :closed-schema?]) forms)
+        {:keys [entities high-id tempids changed tx-data identity-index]}
+        (tx/apply-tx schema (:entities before-data) (:high-id h)
+                     forms (:identity-index before-data) (:ave before-data))
+        changes (remove :report-only tx-data)
+        overflow (reduce (partial maintain-index! txn schema) (:ave-overflow h) changes)
+        after-h (assoc h :schema schema :revision (inc (:revision h)) :high-id high-id :ave-overflow overflow)]
+    (maintain-document-index! txn schema (:entities before-data) entities changes)
+    (doseq [id changed]
+      (lmdb/store! txn (str "e/" id) (when-let [attrs (get entities id)] (encode attrs))))
+    (lmdb/store! txn header-key (encode after-h))
+    {:db-before before
+     :db-after (snapshot source-conn after-h
+                         {:entities entities
+                          :identity-index identity-index
+                          :ave (reduce query/index-change (:ave before) changes)})
+     :tempids (assoc tempids :db/current-tx (inc (:revision after-h)))
+     :tx-data (mapv (fn [{:keys [e a v added]}]
+                      (datom e a v (inc (:revision after-h)) added))
+                    tx-data)}))
+
+(defn transact! [conn tx-data]
+  (let [forms (tx-forms tx-data)]
+    (if (instance? WriteConnection conn)
+      (let [tx ^WriteConnection (check-writer! conn)]
+        (when @(.-aborted tx) (throw (ex-info "Write transaction is aborted" {})))
+        (try
+          ;; Detached before/after values retain exactly the staged report.
+          (let [report (write-forms! nil (.-txn tx) @(.-current tx) forms)]
+            (reset! (.-current tx) (:db-after report))
+            report)
+          (catch Throwable e (reset! (.-aborted tx) true) (throw e))))
+      (locking conn
+        (when (and *active-writer* (identical? conn (.-parent ^WriteConnection *active-writer*)))
+          (throw (ex-info "Use the transaction-bound connection for writes" {})))
+        (let [env (open-env! conn)]
+          (retire-reader! conn false)
+          (let [result (lmdb/transact-growing
+                         env #(empty? @(.-scopes ^Connection conn))
+                         #(write-forms! conn % (:view @(.-cached ^Connection conn)) forms))]
+            (reset! (.-cached ^Connection conn) {:view (:db-after result)})
+            result))))))
+
+(defn abort-transact [^WriteConnection tx]
+  (check-writer! tx)
+  (reset! (.-aborted tx) true)
+  nil)
+
+(defn call-with-transaction [conn options f]
+  (when (seq (dissoc options :timeout-ms)) (throw (ex-info "Unsupported transaction options" options)))
+  (when (some? (:timeout-ms options)) (throw (ex-info "Timed explicit transactions are unsupported" options)))
+  (if (instance? WriteConnection conn)
+    (f (check-writer! conn))
+    (do
+      (when (and *active-writer* (identical? conn (.-parent ^WriteConnection *active-writer*)))
+        (throw (ex-info "Use the transaction-bound connection for nested work" {})))
+      (locking conn
+        (let [env (open-env! conn)]
+          (retire-reader! conn false)
+          (try
+            ;; Never retry an arbitrary user callback. Intermediate writes share one native txn.
+            (let [[value after]
+                  (lmdb/transact env true
+                    (fn [txn]
+                      (let [h (header txn)
+                            active (atom true)
+                            scope {:txn txn :header h :active active :owner (Thread/currentThread)}
+                            old (:view @(.-cached ^Connection conn))
+                            previous (when (and old (= (:revision old) (:revision h)))
+                                       @(.-materialized ^Database old))
+                            initial (Database. nil (:schema h) (:opts h) (:revision h) (:high-id h)
+                                               (atom previous) scope)
+                            tx (WriteConnection. conn txn (atom initial) active (atom false) (Thread/currentThread))]
+                        (try
+                          (let [value (binding [*active-writer* tx] (f tx))]
+                            (when @(.-aborted tx)
+                              (throw (ex-info "Transaction aborted" {::abort value})))
+                            [value (when-not (identical? initial @(.-current tx)) @(.-current tx))])
+                          (finally (reset! active false))))))]
+              (when after
+                ;; Reads through the parent inside the callback may have retained its old revision.
+                (retire-reader! conn false)
+                (let [view (Database. conn (:schema after) (:opts after) (:revision after) (:high-id after)
+                                      (.-materialized ^Database after) nil)]
+                  (reset! (.-cached ^Connection conn) {:view view})))
+              value)
+            (catch Exception e
+              (if (contains? (ex-data e) ::abort) (::abort (ex-data e)) (throw e)))))))))
+
+(defmacro with-transaction [[name conn options] & body]
+  `(call-with-transaction ~conn ~options (fn [~name] ~@body)))
 
 (defn db? [x] (instance? Database x))
 (defn conn? [x] (and (instance? Connection x) (not (closed? x))))
@@ -449,7 +528,8 @@
 (defn- with-snapshot-txn [^Database database f]
   (if-let [scope (.-scope database)]
     (locking scope
-      (when-not @(:active scope)
+      (when-not (and @(:active scope) (or (nil? (:owner scope))
+                                          (identical? (:owner scope) (Thread/currentThread))))
         (throw (ex-info "Scoped database view has expired" {:revision (.-revision database)})))
       (f (:txn scope) (:header scope)))
     (when-let [conn (.-conn database)]
@@ -514,6 +594,22 @@
                       [eid a (when document-value? doc)])))
             (query/facts (snapshot-data database) nil attr nil)))))
 
+(defn entid [^Database database id]
+  (cond
+    (and (integer? id) (<= 0 id Long/MAX_VALUE)) id
+    (keyword? id) (when (get-in database [:schema :db/ident :db/unique])
+                    (entid database [:db/ident id]))
+    (and (sequential? id) (= 2 (count id)))
+    (let [[a v] id]
+      (when-not (get-in database [:schema a :db/unique])
+        (throw (ex-info "Lookup ref requires a unique attribute" {:lookup id})))
+      (when (some? v)
+        (if-let [result (with-snapshot-txn database
+                          (fn [txn h] (when-some [rows (ava-scan txn h a v)] [(ffirst rows)])))]
+          (first result)
+          (get (:identity-index (snapshot-data database)) [a v]))))
+    :else (throw (ex-info "Invalid entity identifier" {:entity id}))))
+
 (defn entity [^Database database eid]
   (when-not (ave/entity-key eid)
     (throw (ex-info "Expected a numeric entity ID" {:entity eid})))
@@ -523,6 +619,15 @@
       (reduce-kv (fn [entity a values]
                    (assoc entity a (if (tx/many? (:schema database) a) values (first values))))
                  {:db/id eid} attrs))))
+
+(defn pull [^Database database pattern id]
+  (let [e (entid database id)
+        reverse-ids (fn [a target]
+                      (or (with-snapshot-txn database
+                            (fn [txn h]
+                              (when-some [rows (ava-scan txn h a target)] (mapv first rows))))
+                          (get-in (snapshot-data database) [:ave a target])))]
+    (pull-engine/project (:schema database) (partial entity database) reverse-ids pattern e)))
 
 (defn- native-probe [txn h database cached-entities e a v]
   (or (cond
@@ -689,3 +794,48 @@
                                   (or (nil? end)
                                       (not (pos? (if last-key (compare key last-key) (compare value end)))))))))
                  (sort-by (partial ave-order (:schema database)))))))))
+
+(defn- seek-prefix [database index components]
+  (let [[x y z] components
+        [e a v] (if (= index :ave) [z x y] [x y z])
+        attr (when a (ave/attribute-prefix a))
+        value (when (some? v)
+                (or (ave/value-key (get-in database [:schema a :db/valueType]) v) (encode v)))
+        entity (when (some? e) (ave/entity-key e))]
+    (if (= index :ave)
+      (str (or attr ave/prefix) value entity)
+      (str entity attr value))))
+
+(defn- seek [db index forward? components]
+  (when-not (and (#{:ave :eav} index) (<= (count components) 4))
+    (throw (ex-info "Expected an AVE or EAV seek boundary and optional limit" {:index index})))
+  (let [[x _ _ limit] components
+        _ (when (and limit (not (and (integer? limit) (pos? limit))))
+            (throw (ex-info "Expected a positive seek limit" {:limit limit})))
+        coords (take 3 components)
+        prefix (seek-prefix db index coords)
+        bound (if forward? prefix (ave/upper-bound prefix))
+        native
+        (when (= :ave index)
+          (check-indexed! db x)
+          (with-snapshot-txn db
+            (fn [txn h]
+              (when (native-ave-range? txn h nil bound)
+                (let [stop (if forward? (ave/upper-bound ave/prefix) ave/prefix)]
+                  (lmdb/reduce-bytes txn forward? (.getBytes ^String bound "UTF-8") true
+                                     (.getBytes ^String stop "UTF-8") true
+                                     (fn [out _ value]
+                                       (let [out (conj out (edn/read-string (String. ^bytes value "UTF-8")))]
+                                         (if (= (count out) limit) (reduced out) out))) []))))))]
+    (if native (as-datoms native)
+      (let [key-of (fn [d]
+                     (seek-prefix db index (if (= :ave index) [(:a d) (:v d) (:e d)]
+                                                 [(:e d) (:a d) (:v d)])))
+            sorted (datoms db index)
+            rows (if forward?
+                   (drop-while #(neg? (compare (key-of %) bound)) sorted)
+                   (drop-while #(pos? (compare (key-of %) bound)) (rseq sorted)))]
+        (vec (if limit (take limit rows) rows))))))
+
+(defn seek-datoms [database index & components] (seek database index true components))
+(defn rseek-datoms [database index & components] (seek database index false components))

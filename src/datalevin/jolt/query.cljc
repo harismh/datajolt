@@ -2,6 +2,7 @@
   "Positive Datalog patterns over an immutable entity and attribute/value snapshot."
   (:require [datalevin.jolt.expressions :as expr]
             [datalevin.jolt.query.rules :as rule-engine]
+            [datalevin.jolt.inputs :as inputs]
             [datalevin.jolt.window :as window]
             [datalevin.jolt.aggregate :as agg]
             [datalevin.parser :as p]))
@@ -234,32 +235,6 @@
                   result (pattern-candidates probe row clause)))
         result))))
 
-(defn- inputs [qin args]
-  (let [db-input (first qin)
-        rest-inputs (subvec (vec qin) 1)
-        rules? (and (seq rest-inputs)
-                    (instance? datalevin.parser.BindScalar (first rest-inputs))
-                    (instance? datalevin.parser.RulesVar
-                               (:variable (first rest-inputs))))
-        scalar-inputs (if rules? (subvec rest-inputs 1) rest-inputs)
-        variables (mapv (fn [input]
-                          (when-not (and (instance? datalevin.parser.BindScalar input)
-                                         (instance? datalevin.parser.Variable (:variable input)))
-                            (unsupported "input binding" input))
-                          (:symbol (:variable input))) scalar-inputs)
-        scalar-args (if rules?
-                      (if (seq args) (subvec (vec args) 1) [])
-                      (vec args))]
-    (when-not (and (instance? datalevin.parser.BindScalar db-input)
-                   (instance? datalevin.parser.SrcVar (:variable db-input))
-                   (= '$ (:symbol (:variable db-input)))
-                   (= (count variables) (count scalar-args))
-                   (= (count args) (+ (count scalar-args) (if rules? 1 0))))
-      (unsupported "inputs (expected $ followed by optional %, then scalar arguments)"
-                   (mapv p/source qin)))
-    {:values (zipmap variables scalar-args)
-     :rules (when rules? (first args))}))
-
 (defn- minimum [initialized? current candidate]
   ;; Aggregate MIN uses Clojure compare, unlike ordered query predicates.
   (if (or (not initialized?) (neg? (compare candidate current))) candidate current))
@@ -337,7 +312,7 @@
         {:keys [parsed clauses]} (if (instance? PreparedQuery query) query (prepare query))]
     (let [{:keys [qfind qin]} parsed
           compiled-rule-calls (filterv #(= :rule (:kind %)) clauses)
-          {:keys [values rules]} (inputs qin args)
+          {:keys [rows scalars variables rules]} (inputs/prepare qin args)
           rule-relations (when (seq compiled-rule-calls)
                            (when-not rules
                              (unsupported "rules input (expected % and a rule program)" query))
@@ -349,23 +324,23 @@
                              clause))
                          (filter #(contains? #{:pattern :rule} (:kind %)) clauses))
           expressions (filterv #(= :expression (:kind %)) clauses)
-          initial values
-          select-window (window/prepare parsed initial)
+          select-window (window/prepare parsed scalars)
           pattern-vars (into #{} (mapcat (fn [clause]
                                            (keep (fn [[kind x]] (when (= kind :var) x))
                                                  (:terms clause)))
                                          patterns))
-          _ (check-expression-vars (into pattern-vars (keys initial)) expressions)
+          _ (check-expression-vars (into pattern-vars variables) expressions)
+          collect (fn [accumulate initial]
+                    (reduce (fn [out row]
+                              (join-results probe estimate accumulate out row patterns expressions))
+                            initial rows))
           [kind columns] (projection qfind (mapv :symbol (:qwith parsed)))
           result (case kind
-                   :grouped ((:finish columns) (join-results probe estimate (:collect columns) #{}
-                                                            initial patterns expressions))
-                   :minimum (if-let [minima (join-results probe estimate (partial accumulate-minima columns) nil
-                                                initial patterns expressions)]
+                   :grouped ((:finish columns) (collect (:collect columns) #{}))
+                   :minimum (if-let [minima (collect (partial accumulate-minima columns) nil)]
                      (list minima)
                      ())
-                   (join-results probe estimate (fn [rows row] (conj rows (mapv row columns))) #{}
-                                 initial patterns expressions))]
+                   (collect (fn [out row] (conj out (mapv row columns))) #{}))]
       (cond
         (instance? datalevin.parser.FindRel qfind) (if select-window (select-window result) result)
         (instance? datalevin.parser.FindTuple qfind) (first result)
