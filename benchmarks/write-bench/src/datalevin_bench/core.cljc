@@ -5,19 +5,19 @@
    [clojure.pprint :as pprint]
    [clojure.string :as s]
    [datalevin-bench.harness :as h]
-   [datalevin.constants :as c]
+   #?(:jolt [datalevin.jolt.benchmark-info :as c] :clj [datalevin.constants :as c])
    [datalevin.core :as d]
-   [next.jdbc :as jdbc])
+   #?@(:jolt [] :clj [[next.jdbc :as jdbc]]))
   (:import
-   [datalevin.cpp Util]
-   [datalevin.io PosixFsync]
-   [java.lang.management ManagementFactory]
-   [java.sql Connection PreparedStatement]
-   [java.time Instant]
+   #?@(:jolt [] :clj [[datalevin.cpp Util]])
+   #?@(:jolt [] :clj [[datalevin.io PosixFsync]])
+   #?@(:jolt [] :clj [[java.lang.management ManagementFactory]])
+   #?@(:jolt [] :clj [[java.sql Connection PreparedStatement]])
+   #?@(:jolt [] :clj [[java.time Instant]])
    [java.util BitSet Random UUID]
    [java.util.concurrent.atomic AtomicLong]
-   [java.util.function Supplier]
-   [org.eclipse.collections.impl.list.mutable FastList]))
+   #?@(:jolt [] :clj [[java.util.function Supplier]])
+   #?@(:jolt [] :clj [[org.eclipse.collections.impl.list.mutable FastList]])))
 
 (def max-write-dbi "test")
 (def total 1000000)
@@ -62,13 +62,14 @@
    {:name "person_last_name_idx" :column "last_name"}
    {:name "person_age_idx" :column "age"}])
 
+#?(:jolt nil :clj (do
 (deftype ^:private SQLiteBatchWriter
   [^Connection conn ^PreparedStatement statement])
 
 (deftype ^:private SQLiteMixedWriter
   [^Connection conn
    ^PreparedStatement read-statement
-   ^PreparedStatement upsert-statement])
+   ^PreparedStatement upsert-statement])))
 
 (def ^:private workload-description
   {:name :small-person-record
@@ -218,7 +219,7 @@
   [{:keys [name wal? kind]}]
   (when (and wal?
              (#{:kv :datalog} kind)
-             (not (PosixFsync/available)))
+             #?(:jolt false :clj (not (PosixFsync/available))))
     (throw
       (ex-info
         (str "Native WAL fsync path unavailable for " name
@@ -394,6 +395,7 @@
     (and wal? durability-profile)
     (assoc :wal-durability-profile durability-profile)))
 
+#?(:jolt nil :clj (do
 (defn- sql-sync-mode-for
   [durability-profile]
   (case durability-profile
@@ -555,7 +557,7 @@
       (.addSuppressed primary rollback-error))))
 
 (defn- transact-sqlite-person-batch!
-  [^SQLiteBatchWriter writer ^FastList txs]
+  [^SQLiteBatchWriter writer #?(:jolt ^java.util.ArrayList txs :clj ^FastList txs)]
   (let [^Connection conn             (.-conn writer)
         ^PreparedStatement statement (.-statement writer)]
     (try
@@ -584,6 +586,8 @@
          :auto-commit (.getAutoCommit ^Connection (.-conn writer))
          :insert-mode :prepared-jdbc-batch
          :secondary-indexes sqlite-person-secondary-indexes))
+
+))
 
 (defn- verify-count!
   [label expected actual]
@@ -650,7 +654,7 @@
                         (callback
                           (d/transact-kv db max-write-dbi txs
                                          :string :data))))
-           :add-fn  (fn [^FastList txs]
+           :add-fn  (fn [#?(:jolt ^java.util.ArrayList txs :clj ^FastList txs)]
                       (let [{:keys [person-id] :as person} (next-person)]
                         (.add txs [:put person-id (person-value person)])))
            :verify! (fn [expected]
@@ -658,7 +662,7 @@
                                      (d/entries db max-write-dbi)))
            :close!  #(d/close-kv db)
            :storage {:engine :datalevin-kv
-                     :native-version (Util/version)
+                     :native-version #?(:jolt (c/native-version) :clj (Util/version))
                      :configuration
                      (cond-> {:wal? wal?
                               :env-flags
@@ -683,19 +687,20 @@
                         (d/transact-async conn txs nil callback))
                       (fn [txs callback]
                         (callback (d/transact! conn txs nil))))
-           :add-fn  (fn [^FastList txs]
+           :add-fn  (fn [#?(:jolt ^java.util.ArrayList txs :clj ^FastList txs)]
                       (.add txs (datalog-person (next-person))))
            :verify! (fn [expected]
                       (verify-datalog-counts! (d/db conn) expected :datalog))
            :close!  #(d/close conn)
            :storage {:engine :datalevin-datalog
-                     :native-version (Util/version)}}
+                     :native-version #?(:jolt (c/native-version) :clj (Util/version))}}
           (catch Throwable t
             (d/close conn)
             (throw t))))
 
       :sqlite
-      (let [journal-mode (if wal? "WAL" "DELETE")
+      #?(:jolt (throw (ex-info "SQLite comparison requires the JVM JDBC driver" {}))
+         :clj       (let [journal-mode (if wal? "WAL" "DELETE")
             sync-mode    (sql-sync-mode-for durability-profile)
             spec         {:dbtype "sqlite" :dbname target}]
         (if (= threads 1)
@@ -712,7 +717,7 @@
                 {:tx-fn   (fn [txs callback]
                             (callback
                               (transact-sqlite-person-batch! writer txs)))
-                 :add-fn  (fn [^FastList txs]
+                 :add-fn  (fn [#?(:jolt ^java.util.ArrayList txs :clj ^FastList txs)]
                             (.add txs (sqlite-person (next-person))))
                  :verify! #(verify-count! :sqlite % (sqlite-count conn))
                  :close!  #(close-sqlite-batch-writer! writer)
@@ -768,7 +773,7 @@
                             (callback
                               (transact-sqlite-person-batch!
                                 (.get ^ThreadLocal thread-writer) txs)))
-                 :add-fn  (fn [^FastList txs]
+                 :add-fn  (fn [#?(:jolt ^java.util.ArrayList txs :clj ^FastList txs)]
                             (.add txs (sqlite-person (next-person))))
                  :verify! (fn [expected]
                             (verify-count! :sqlite expected
@@ -784,7 +789,12 @@
                   (try
                     (when-not (.isClosed conn) (.close conn))
                     (catch Throwable _)))
-                (throw t)))))))))
+                (throw t))))))))))
+
+(defn- timestamp []
+  #?(:jolt (let [printed (pr-str (java.util.Date.))]
+             (s/replace (subs printed 7 (dec (count printed))) "-00:00" "Z"))
+     :clj (str (Instant/now))))
 
 (defn- run-write-pass
   [{:keys [base-dir batch f threads durability-profile total report
@@ -833,7 +843,7 @@
         context            (open-write-context info target threads
                                                effective-profile
                                                kv-non-durable-profile seed)
-        started-at         (str (Instant/now))]
+        started-at         (timestamp)]
     (try
       (let [metrics (h/run-benchmark!
                       {:total-writes total-writes
@@ -848,7 +858,7 @@
         ((:verify! context) total-writes)
         (assoc metrics
                :started-at started-at
-               :finished-at (str (Instant/now))
+               :finished-at (timestamp)
                :target target
                :task (:name info)
                :batch batch
@@ -914,12 +924,10 @@
    :available-processors (.availableProcessors (Runtime/getRuntime))
    :java-version         (System/getProperty "java.version")
    :java-vm-name         (System/getProperty "java.vm.name")
-   :jvm-arguments        (vec
-                           (.getInputArguments
-                             (ManagementFactory/getRuntimeMXBean)))
+   :jvm-arguments        #?(:jolt nil :clj (vec (.getInputArguments (ManagementFactory/getRuntimeMXBean))))
    :clojure-version      (clojure-version)
    :datalevin-version    c/version
-   :native-version       (Util/version)})
+   :native-version       #?(:jolt (c/native-version) :clj (Util/version))})
 
 (defn suite
   "Compatibility alias for the one-pass `write` protocol. The legacy
@@ -985,7 +993,7 @@
                         (callback
                           (d/transact-kv db max-write-dbi txs
                                          :string :data))))
-           :add-fn  (fn [^FastList txs]
+           :add-fn  (fn [#?(:jolt ^java.util.ArrayList txs :clj ^FastList txs)]
                       (let [slot                       (write-slot)
                             {:keys [person-id] :as person}
                             (next-person slot)]
@@ -995,7 +1003,7 @@
                                     (d/entries db max-write-dbi))
            :close!  #(d/close-kv db)
            :storage {:engine :datalevin-kv
-                     :native-version (Util/version)}}
+                     :native-version #?(:jolt (c/native-version) :clj (Util/version))}}
           (catch Throwable t
             (d/close-kv db)
             (throw t))))
@@ -1016,7 +1024,7 @@
                         (d/q datalog-mixed-person-query
                              (d/db conn) (read-id))
                         (callback (d/transact! conn txs nil))))
-           :add-fn  (fn [^FastList txs]
+           :add-fn  (fn [#?(:jolt ^java.util.ArrayList txs :clj ^FastList txs)]
                       (let [slot (write-slot)]
                         (.set expected (int slot))
                         (.add txs (datalog-person (next-person slot)))))
@@ -1027,13 +1035,14 @@
                                                 :datalog-mixed)))
            :close!  #(d/close conn)
            :storage {:engine :datalevin-datalog
-                     :native-version (Util/version)}}
+                     :native-version #?(:jolt (c/native-version) :clj (Util/version))}}
           (catch Throwable t
             (d/close conn)
             (throw t))))
 
       :sqlite
-      (let [journal-mode (if wal? "WAL" "DELETE")
+      #?(:jolt (throw (ex-info "SQLite comparison requires the JVM JDBC driver" {}))
+         :clj       (let [journal-mode (if wal? "WAL" "DELETE")
             sync-mode    (sql-sync-mode-for durability-profile)
             spec         {:dbtype "sqlite" :dbname target}
             {:keys [conn config]}
@@ -1042,11 +1051,11 @@
         (try
           (verify-count! :sqlite-initial initial-total (sqlite-count conn))
           (let [writer (open-sqlite-mixed-writer conn)]
-            {:tx-fn   (fn [^FastList txs callback]
+            {:tx-fn   (fn [#?(:jolt ^java.util.ArrayList txs :clj ^FastList txs) callback]
                         (read-sqlite-person! writer (read-id))
                         (callback
                           (upsert-sqlite-person! writer (.get txs 0))))
-             :add-fn  (fn [^FastList txs]
+             :add-fn  (fn [#?(:jolt ^java.util.ArrayList txs :clj ^FastList txs)]
                         (let [slot (write-slot)
                               {:keys [person-id first-name last-name age]}
                               (next-person slot)]
@@ -1068,7 +1077,7 @@
                               sqlite-person-secondary-indexes)}})
           (catch Throwable t
             (.close conn)
-            (throw t)))))))
+            (throw t))))))))
 
 (defn mixed
   "Run a mixed workload against a database produced by `write`. Each request
@@ -1097,7 +1106,7 @@
         _                  (ensure-existing-target! dir)
         context            (open-mixed-context info dir effective-profile
                                                initial-total seed)
-        started-at         (str (Instant/now))]
+        started-at         (timestamp)]
     (try
       (let [metrics (h/run-benchmark!
                       {:total-writes total-operations
@@ -1114,7 +1123,7 @@
           :measurement
           (assoc metrics
                  :started-at started-at
-                 :finished-at (str (Instant/now))
+                 :finished-at (timestamp)
                  :target dir
                  :task (:name info)
                  :batch 1

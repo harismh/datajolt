@@ -5,7 +5,7 @@
    [java.util.concurrent CountDownLatch ExecutionException Executors Semaphore
     TimeUnit]
    [java.util.concurrent.atomic AtomicIntegerArray AtomicLong AtomicReference]
-   [org.eclipse.collections.impl.list.mutable FastList]))
+   #?(:jolt [java.util ArrayList] :clj [org.eclipse.collections.impl.list.mutable FastList])))
 
 (defn- positive-long!
   [label value]
@@ -45,7 +45,8 @@
 
 (defn- format-number
   [format-string value]
-  (String/format Locale/ROOT format-string (object-array [value])))
+  #?(:jolt (format format-string value)
+     :clj (String/format Locale/ROOT format-string (object-array [value]))))
 
 (defn- percentile-ns
   ^long [^longs sorted-values ^double percentile]
@@ -76,11 +77,11 @@
        :p99-ms  (/ (double (percentile-ns sorted 0.99)) 1000000.0)})))
 
 (defn- build-batch
-  ^FastList [^long batch-size add-fn]
-  (let [^FastList txs (FastList. (int batch-size))]
+  [^long batch-size add-fn]
+  (let [txs #?(:jolt (ArrayList. (int batch-size)) :clj (FastList. (int batch-size)))]
     (dotimes [_ (int batch-size)]
       (add-fn txs))
-    txs))
+    #?(:jolt (vec txs) :clj txs)))
 
 (defn- print-progress!
   [^AtomicLong next-report

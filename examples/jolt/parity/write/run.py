@@ -1,0 +1,61 @@
+#!/usr/bin/env python3
+"""Run a full original write-bench configuration and compare its two post-reopen samples."""
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+here = Path(__file__).resolve().parent
+repo = here.parents[3]
+sys.path.insert(0, str(repo / "examples/jolt/full"))
+from oracle import classpath_for, java_command
+
+p = argparse.ArgumentParser(description=__doc__)
+p.add_argument("--engine", choices=["jolt", "jvm", "compare"], required=True)
+p.add_argument("--jvm-root", type=Path, required=True)
+p.add_argument("--jvm-cp", type=Path, required=True)
+p.add_argument("--jolt", type=Path, required=True)
+p.add_argument("--jolt-source", type=Path, default=repo)
+p.add_argument("--jolt-revision", required=True)
+p.add_argument("--output", type=Path, required=True)
+p.add_argument("--task", choices=[f"{api}-{mode}{suffix}" for api in ["dl","kv"]
+                                 for mode in ["sync","async"] for suffix in ["","-wal"]], required=True)
+p.add_argument("--batch", type=int, default=1000)
+p.add_argument("--threads", type=int, default=1)
+p.add_argument("--records", type=int, default=1000000)
+p.add_argument("--mixed", type=int, default=0)
+p.add_argument("--profile", choices=["strict","relaxed","extra"])
+a = p.parse_args()
+up = a.jvm_root.resolve()
+jvm_sha = subprocess.check_output(["git","rev-parse","HEAD"],cwd=up,text=True).strip()
+if jvm_sha != "fc56446e29e0384e4ce5e373c29b6c524c263255":
+    sys.exit("Expected original JVM fc56446e")
+out = a.output.resolve()
+out.mkdir(parents=True,exist_ok=True)
+project = out / "project"
+project.mkdir(exist_ok=True)
+bench = Path("benchmarks/write-bench/src")
+native = a.jolt_source.resolve()
+(project / "deps.edn").write_text("{:paths ["+" ".join(json.dumps(str(x)) for x in [native/"src",native/bench])+"]}")
+cp = str(up/bench)+os.pathsep+classpath_for(up, up, a.jvm_cp)
+jvm = [*java_command(cp, heap="5g"),"clojure.main"]
+pairs = {engine:out / f"{engine}-{sha}" for engine,sha in [("jvm",jvm_sha),("jolt",a.jolt_revision)]}
+if a.engine == "compare":
+    expression = ('(require (quote clojure.edn)) (let [[a b] (map #(clojure.edn/read-string (slurp %)) ['+
+                  ' '.join(json.dumps(str(d/"verified.edn")) for d in pairs.values())+
+                  ']) keys [:pure :after-write :mixed :after-mixed]] (assert (= (select-keys a keys) (select-keys b keys))) (println "WRITE-REOPENED-SAMPLES-MATCH" (count (:after-write a))))')
+    subprocess.run([*jvm,"-e",expression],check=True)
+else:
+    d = pairs[a.engine]
+    d.mkdir()
+    rev = jvm_sha if a.engine == "jvm" else a.jolt_revision
+    cmd = jvm if a.engine == "jvm" else [str(a.jolt.resolve()),"repl"]
+    phase = json.dumps(a.task)+" "+str(a.batch)+" "+str(a.threads)+" "+str(a.records)+" "+(":"+a.profile if a.profile else "nil")+" "+str(a.mixed)
+    form = '(load-file '+json.dumps(str(here/"workload.clj"))+')\n(write-parity/run! '+json.dumps(str(d))+' '+phase+')\n(shutdown-agents)\n'
+    env = dict(os.environ, WRITE_REVISION=rev, WRITE_ENGINE=a.engine, DATALEVIN_JOLT_REVISION=a.jolt_revision)
+    with (d/"process.log").open("w") as log:
+        proc = subprocess.run(cmd,cwd=project,env=env,input=form,text=True,stdout=log,stderr=subprocess.STDOUT)
+    if proc.returncode or not (d/"verified.edn").is_file():
+        sys.exit(f"Missing original result; inspect {d/'process.log'}")
