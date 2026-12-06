@@ -28,6 +28,8 @@ A separate three-pass JVM control before the successful live probe totaled 43.16
 | 31c | JVM | 196.96 ms | 80.75 ms | 116.20 ms |
 | 8c | JVM | 105.89 ms | 8.53 ms | 97.36 ms |
 
+[Follow-up latency and memory measurements and recommended experiments](next-performance.md)
+
 ### What ran
 
 Sol ran the full-data Jolt capture first and released the host to Luna for the JVM capture. Both used public `datalevin.core/q` over the original ordered registry of [upstream query definitions](https://github.com/datalevin/datalevin/blob/fc56446e29e0384e4ce5e373c29b6c524c263255/benchmarks/JOB-bench/src/datalevin_bench/core.clj). The Jolt source revision was `fdf50d78`, on macOS arm64, with its Jolt parser/lowering and C++ immutable column operators. JVM Datalevin used `fc56446e`, Clojure 1.12.6 and its original DLMDB-backed database. Each engine kept one database handle across its measured passes. OS file caches were left as found.
