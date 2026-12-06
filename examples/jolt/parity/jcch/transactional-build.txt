@@ -1,0 +1,23 @@
+Frozen source f10c61d568ca665ce84422c924455a95bc80f5bc
+Pinned JVM fc56446e29e0384e4ce5e373c29b6c524c263255
+Apple clang version 21.0.0 (clang-2100.4.1.1)
+Target: arm64-apple-darwin27.0.0
+Artifact SHA-256, original build then clean archive build
+ad22369a8e4f63a81f60e13422476ab05b948fa2be45e8a971e38b4db76b2fb7  /private/tmp/dtlv-jolt63-build.j9aXZf/import
+d8f09ddf2676a0e5fabaffedda16d62d076d90f2e9df3c09e2d95928c32b6980  /private/tmp/dtlv-jolt63-build.j9aXZf/libdtlv_transactional.dylib
+ad22369a8e4f63a81f60e13422476ab05b948fa2be45e8a971e38b4db76b2fb7  /private/tmp/dtlv-jolt63-frozen.WOMLmh/build/import
+3996c7262e6eb5c5615852525e59aec180f30efa8626b5da5e6ecb526968be49  /private/tmp/dtlv-jolt63-frozen.WOMLmh/build/libdtlv_transactional.dylib
+7de48bad54b03ac23a3a0b7a0b117256c38970d04aef9426fb9f12f079a4acf1  /Users/hareisu/Developer/datalevin/common-lisp/.cache/native/libdlmdb.dylib
+ac96e87fac5e49fa4b54e361bd9d7b7c462be12b25c9baa1ddd9fc30bbca6742  /private/tmp/dtlv-jolt-dec06-PhW4cA/jolt-v0.8.33-aarch64-macos/jolt
+cc6351193bde5728d2016d77879a99a38edf3eb5e353e36cf7fc57725bf8e816  /private/tmp/dtlv-jolt45-jcch-queries.edn
+8e71a1e808d5d5754b3a4283dd6a6a1683b9ce3a3c45572d10bea78c11524bd7  /private/tmp/dtlv-jolt45-dsb-queries.edn
+jcch canonical admission inputs
+81977206473e20506c2bdf10eee94a9ac770f1be3bfe0a0eb348c667b1aa192a  schema.edn
+c9d8a7855b6be36d870083751556eb230c384c6ab87cf3eff225d6f411b0cf36  schema.tsv
+cc26cf10f9ed34eb6eabaa115fe04b4424ef2741e5461f29ee48ecff02626e70  tables.ednl
+dsb canonical admission inputs
+d003eab9619f81fbfb4ecaa656ade9e0694dbe1928e6832bef253797845ba68a  schema.edn
+eaca5ecd46379cfe1524f74d8fe8daca65435df7f3d58e7d7dacaceb3523485c  schema.tsv
+72f721c4a21ff2192dfdb548d7a568ece2d6f87ddb482c4ef8d41e855fdb80a9  tables.ednl
+927236cdd1fbf6d7fa117a38e48357f3c17686badfbee9ad8d23a7d354eab3e5  /private/tmp/dtlv-dec06-bench-3o9oai1g/upstream/benchmarks/tpcds-bench/test/data/sf1-seed42-answers.edn
+a04c19db4dbbdedc110737de661f350cc77e859750bc75087751219e10b19f13  /private/tmp/dtlv-all-benches.CPZs4S/jcch-replay/comparison.edn
