@@ -1,4 +1,4 @@
-# TPC-C-derived embedded Datalevin replay
+# TPC-C-derived Datalevin replay
 
 The canonical one-warehouse, seed-42 input has 599,411 rows and 5,702,172 facts. Native Jolt `3a41f0d1c863957f0c24bbf00204d6913cc13822` and original JVM `fc56446e29e0384e4ce5e373c29b6c524c263255` both persisted all nine tables under strict fsync WAL and reopened with identical counts. Both original `load-table!` definitions consumed the same frozen source rows. The native run used 164.25 seconds and 3,790,422,016 bytes maximum RSS. The JVM used 19.63 seconds and 3,163,095,040 bytes maximum RSS. These are single correctness runs with a 16,384 MiB initial map; time includes loading, counts, close and reopen. [Warehouse receipt](warehouse-receipt.json)
 
@@ -44,3 +44,14 @@ Both engines loaded all 1,098,600 rows of the two-warehouse seed through the ori
 The original seed verifier reconstructed all 599,411 rows of the closed one-warehouse store and all 1,098,600 rows of the closed two-warehouse store on Jolt `79dbcf8d40724425d9bc8ee0b5f6e126425c0eda` and JVM `fc56446e29e0384e4ce5e373c29b6c524c263255`. All nine per-table row counts and fingerprints matched each runtime's independently generated seed-42 reference and each other at both sizes. Both reported zero reference errors. The two-warehouse verification used 2,021.24 s and 3,291,136,000 B peak RSS on Jolt, and 1,353.34 s and 2,323,824,640 B on the JVM. [One-warehouse fingerprints](seed-1-79dbcf8d-fc56446e.json) · [Two-warehouse fingerprints](seed-2-79dbcf8d-fc56446e.json)
 
 Native client/server Jolt `336d40d18ac4eee09e81651c29fad28fb0bfd2c2` reached its 300-second read timeout in the first transaction on the full one-warehouse seed. The archive includes the failed run and its resource measurements. The application uses an authenticated JLT1 connection to a separate native process. [Published reference-model settings](https://github.com/datalevin/datalevin/tree/fc56446e29e0384e4ce5e373c29b6c524c263255/benchmarks/tpcc-bench#measured-results)
+
+### Separate native and JVM servers
+
+The one-warehouse, one-terminal run completed on Jolt `d5c3a1ff01ee4ff69dc9d349db3d2497d5b1565e` and JVM `fc56446e29e0384e4ce5e373c29b6c524c263255`. Each client connected to its own server and ran 1,000 warmups and 10,000 measured transactions. Both drivers counted 4,384 committed NewOrders and 49 expected rollbacks. All five transaction counts, district payment counts and amounts, and original accounting checks matched. [Original reports, strict comparison and per-process measurements](remote-d5c3a1ff-fc56446e-w1-t1-10000.tar.gz)
+
+| Engine | Measured transactions, seconds | Client maximum RSS, bytes | Server maximum RSS, bytes |
+| --- | ---: | ---: | ---: |
+| Jolt `d5c3a1ff` | 1,856.61 | 2,026,668,032 | 958,251,008 |
+| JVM `fc56446e` | 76.41 | 852,426,752 | 1,112,965,120 |
+
+Both runs shared the host with other parity work. Each RSS figure covers the lifetime of one process.

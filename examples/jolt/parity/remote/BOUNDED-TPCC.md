@@ -88,12 +88,14 @@ performs this setup. Read views captured through ordinary `d/db`
 retain their revision across commits and close. Intermediate write
 transaction views belong to the active write scope.
 
-The published one-warehouse, one-terminal native control started from
-the same revision with 1,000 warmups and 10,000 requested measured
-transactions. The server published its ready port at 18:04:26 JST.
-At 18:08:31 JST its WAL was 520,443,012 bytes, up 38,806,814 bytes
-from the pristine seed. This records live committed work during
-startup and leaves the complete run in JOLT-62.
+The full one-warehouse, one-terminal driver exposed an idle write scope
+during Delivery on Jolt `8b8cfebad5ece43117da927f18d6d87ccdcc083b`.
+The server timed out the scope and sent an error between client requests.
+Jolt `d5c3a1ff01ee4ff69dc9d349db3d2497d5b1565e` closes an expired
+connection and rolls back its scope. It completed all 1,000 warmups and
+10,000 measured transactions against a separate native server. Both
+native and original JVM client/server runs passed all accounting checks
+and matched the district-level results. [Full reports and resource measurements](../tpcc/remote-d5c3a1ff-fc56446e-w1-t1-10000.tar.gz)
 
 ## Concurrent Stock-Level on two full warehouses
 
