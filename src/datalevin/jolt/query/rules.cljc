@@ -543,68 +543,49 @@
             (matrix-result {:rows rows :in-rows incoming} nodes goals))
           (recur (mapv (fn [i] (aget next-delta i)) (range n))))))))
 
+(defn- join-dag-rule-shape [branch]
+  (let [head (p/flatten-rule-vars (:vars branch))
+        clauses (::compiled branch)
+        shapes (mapv (fn [clause]
+                       (case (:kind clause)
+                         :pattern (when-let [shape (binary-pattern-shape clause)]
+                                    (assoc shape :kind :pattern))
+                         :rule (let [args (mapv second (:terms clause))]
+                                 (when (and (= 2 (count args)) (every? symbol? args)
+                                            (not= (first args) (second args)))
+                                   {:kind :rule :name (:name clause) :args args}))
+                         nil)) clauses)
+        vars (mapv (fn [shape] (when shape
+                                 (if (= :pattern (:kind shape))
+                                   [(:from shape) (:to shape)] (:args shape)))) shapes)
+        one? (= 1 (count vars)) two? (= 2 (count vars))
+        shared (when two? (set/intersection (set (first vars)) (set (second vars))))
+        head-ok? (and (= 2 (count head)) (every? symbol? head)
+                      (not= (first head) (second head)))
+        clauses-ok? (and (or one? two?) (every? some? shapes)
+                         (every? (fn [pair] (and (= 2 (count pair)) (every? symbol? pair))) vars))
+        join-ok? (if one? (= (set head) (set (first vars)))
+                     (and two? (= 1 (count shared))
+                          (contains? (set (first vars)) (first head))
+                          (contains? (set (second vars)) (second head))
+                          (= (set (concat head shared))
+                             (set/union (set (first vars)) (set (second vars))))))]
+    (when (and head-ok? clauses-ok? join-ok?) {:head head :clauses shapes})))
+
 (defn- join-dag-shape [program]
-  ;; Nonrecursive binary relation DAGs have a direct BitSet relational
-  ;; composition path. The shape is inferred from the clauses; predicates and
-  ;; attributes are not named or special-cased.
   (when (every? #(= 1 (count (val %))) program)
-    (let [dependencies
-          (reduce-kv (fn [out name branches]
-                       (assoc out name
-                              (into #{} (keep (fn [clause]
-                                                (when (= :rule (:kind clause))
-                                                  (:name clause)))
-                                              (::compiled (first branches))))))
-                     {} program)
-          order (loop [remaining (set (keys program)) resolved #{} order []]
-                  (if (empty? remaining)
-                    order
-                    (let [ready (into #{} (filter #(set/subset? (get dependencies %) resolved)) remaining)]
-                      (if (empty? ready)
-                        nil
-                        (recur (set/difference remaining ready)
-                               (into resolved ready)
-                               (into order ready))))))]
+    (let [order (acyclic-order program)]
       (when order
-        (let [shapes
-              (reduce (fn [out name]
-                        (let [branch (first (get program name))
-                              head (p/flatten-rule-vars (:vars branch))
-                              clauses (::compiled branch)
-                              clauses-shape (mapv (fn [clause]
-                                                    (case (:kind clause)
-                                                      :pattern (let [shape (binary-pattern-shape clause)]
-                                                                 (when shape
-                                                                   (assoc shape :kind :pattern)))
-                                                      :rule (let [args (mapv second (:terms clause))]
-                                                              (when (and (= 2 (count args))
-                                                                         (every? symbol? args)
-                                                                         (not= (first args) (second args)))
-                                                                {:kind :rule :name (:name clause)
-                                                                 :args args}))
-                                                      nil))
-                                                  clauses)]
-                          (if-not (and (= 2 (count head))
-                                       (every? symbol? head)
-                                       (not= (first head) (second head))
-                                       (<= 1 (count clauses) 2)
-                                       (every? some? clauses-shape))
-                            (reduced nil)
-                            (let [vars (mapv #(if (= :pattern (:kind %))
-                                                [(:from %) (:to %)]
-                                                (:args %)) clauses-shape)]
-                              (when (and (every? #(= 2 (count %)) vars)
-                                         (if (= 1 (count vars))
-                                           (= (set head) (set (first vars)))
-                                           (let [shared (set/intersection (set (first vars)) (set (second vars)))]
-                                             (and (= 1 (count shared))
-                                                  (contains? (set (first vars)) (first head))
-                                                  (contains? (set (second vars)) (second head))
-                                                  (= (set (concat head shared))
-                                                     (set (concat (first vars) (second vars)))))))
-                                (assoc out name {:head head :clauses clauses-shape})))))))
-                      {} order)]
-          (when shapes {:order order :shapes shapes :dependencies dependencies}))))))
+        (let [pairs (mapv (fn [name]
+                            [name (join-dag-rule-shape (first (get program name)))]) order)
+              shapes (into {} pairs)
+              dependencies (into {}
+                                 (map (fn [[name shape]]
+                                        [name (into #{} (keep (fn [clause]
+                                                                (when (= :rule (:kind clause)) (:name clause)))
+                                                              (:clauses shape)))]) pairs))]
+          (when (every? (comp some? second) pairs)
+            {:order order :shapes shapes :dependencies dependencies}))))))
 
 (defn- empty-matrix [nodes args]
   (let [n (count nodes)
@@ -672,53 +653,131 @@
             (recur (.nextSetBit row (inc j)))))))
     result))
 
+(defn- relation-count [relation]
+  (reduce + 0 (map count (vals (:adj relation)))))
+
+(defn- orient-relation [relation args]
+  (let [[source target] (:args relation)
+        [want-source want-target] args]
+    (cond
+      (= [source target] args) (:adj relation)
+      (= [target source] args)
+      (reduce-kv (fn [out from tos]
+                   (reduce (fn [out to] (update out to (fnil conj #{}) from)) out tos))
+                 {} (:adj relation))
+      :else (throw (ex-info "Invalid sparse rule relation orientation"
+                            {:relation (:args relation) :requested args})))))
+
+(defn- adjacency-relation [args rows]
+  {:args args
+   :adj (reduce (fn [out [from to]] (update out from (fnil conj #{}) to)) {} rows)})
+
+(defn- relation-tuples [relation goals name]
+  (let [adj (:adj relation)
+        constraints (filterv #(= name (:name %)) goals)]
+    (if (seq constraints)
+      (reduce (fn [out {:keys [constraints]}]
+                (reduce-kv (fn [out from tos]
+                             (if (and (or (not (contains? constraints 0))
+                                          (= from (get constraints 0)))
+                                      (or (not (contains? constraints 1))
+                                          (contains? tos (get constraints 1))))
+                               (reduce (fn [out to]
+                                         (if (or (not (contains? constraints 1))
+                                                 (= to (get constraints 1)))
+                                           (conj out [from to]) out))
+                                       out tos)
+                               out))
+                           out adj))
+              #{} constraints)
+      (into #{} (mapcat (fn [[from tos]] (map #(vector from %) tos))) adj))))
+
+(defn- compose-adjacencies [left-adj right-adj]
+  (let [target-values (vec (distinct (mapcat identity (vals right-adj))))
+        target-index (zipmap target-values (range))
+        width (count target-values)]
+    (if (<= width 65536)
+      (let [right-bits
+            (reduce-kv (fn [out middle targets]
+                         (let [^BitSet bits (BitSet. width)]
+                           (doseq [target targets]
+                             (.set bits (int (get target-index target))))
+                           (assoc out middle bits)))
+                       {} right-adj)]
+        (reduce-kv (fn [out from middles]
+                     (let [^BitSet bits (BitSet. width)]
+                       (doseq [middle middles]
+                         (when-let [^BitSet row (get right-bits middle)]
+                           (.or bits row)))
+                       (when-not (.isEmpty bits)
+                         (let [targets (loop [i (.nextSetBit bits 0) result (transient #{})]
+                                         (if (= i -1)
+                                           (persistent! result)
+                                           (recur (.nextSetBit bits (inc i))
+                                                  (conj! result (nth target-values i)))))]
+                           (assoc out from targets)))))
+                   {} left-adj))
+      (reduce-kv (fn [out from middles]
+                   (let [targets (reduce (fn [targets middle]
+                                           (into targets (get right-adj middle #{})))
+                                         #{} middles)]
+                     (if (seq targets) (assoc out from targets) out)))
+                 {} left-adj))))
+
 (defn- join-dag-relations [program probe shape requested goals]
+  ;; Keep intermediate relations as source-to-target adjacency sets. Compose
+  ;; by unioning target sets per source, then expand only requested outputs.
   (let [started (System/nanoTime)
-        pattern-shapes (for [[_ {:keys [clauses]}] (:shapes shape)
-                             clause clauses
-                             :when (= :pattern (:kind clause))]
-                         clause)
-        pattern-rows (mapv (fn [clause]
-                             [clause (pattern-edges probe clause)]) pattern-shapes)
-        nodes (vec (distinct (mapcat (fn [[_ edges]] (mapcat identity edges)) pattern-rows)))
-        _ (when *rule-profile*
-            (println "RULE-PROFILE patterns" (mapv (fn [[shape edges]] [(:attribute shape) (count edges)]) pattern-rows)
-                     "nodes" (count nodes) "ms" (/ (- (System/nanoTime) started) 1000000.0)))
-        node-index (zipmap nodes (range))
-        matrices
-        (reduce (fn [relations name]
-                  (let [{:keys [head clauses]} (get (:shapes shape) name)
-                        stage-start (System/nanoTime)
-                        sources (mapv (fn [clause]
-                                        (case (:kind clause)
-                                          :pattern (let [edges (second (first (filter #(= clause (first %))
-                                                                                     pattern-rows)))
-                                                         matrix (empty-matrix nodes [(:from clause) (:to clause)])]
-                                                     (doseq [[from to] edges]
-                                                       (add-matrix-edge! matrix node-index from to))
-                                                     matrix)
-                                          :rule (matrix-view (get relations (:name clause)) (:args clause))))
-                                      clauses)
-                        matrix (if (= 1 (count sources))
-                                 (matrix-view (first sources) head)
-                                 (let [x (first head)
-                                       left (first (filter #(some #{x} (:args %)) sources))
-                                       right (first (remove #(identical? left %) sources))]
-                                   (compose-matrices nodes head left right)))]
+        needed (loop [todo (seq requested) needed #{}]
+                 (if-let [name (first todo)]
+                   (if (contains? needed name)
+                     (recur (next todo) needed)
+                     (recur (concat (get (:dependencies shape) name) (next todo))
+                            (conj needed name)))
+                   needed))
+        order (filterv needed (:order shape))
+        relation-for
+        (fn [relations clause]
+          (let [relation (if (= :pattern (:kind clause))
+                           (adjacency-relation [(:from clause) (:to clause)]
+                                               (pattern-edges probe clause))
+                           (get relations (:name clause)))
+                args (if (= :pattern (:kind clause))
+                       [(:from clause) (:to clause)]
+                       (:args clause))]
+            (if (= (first args) (second args))
+              (let [diagonal (reduce-kv (fn [out value values]
+                                          (if (contains? values value)
+                                            (assoc out value #{value}) out))
+                                        {} (:adj relation))]
+                {:args args :adj diagonal})
+              (assoc relation :args args))))
+        relations
+        (reduce (fn [out name]
+                  (let [stage-start (System/nanoTime)
+                        {:keys [head clauses]} (get (:shapes shape) name)
+                        sources (mapv #(relation-for out %) clauses)
+                        adj
+                        (if (= 1 (count sources))
+                          (orient-relation (first sources) head)
+                          (let [left (first (filter #(some #{(first head)} (:args %)) sources))
+                                right (first (remove #(identical? left %) sources))
+                                shared (first (set/intersection (set (:args left)) (set (:args right))))
+                                left-adj (orient-relation left [(first head) shared])
+                                right-adj (orient-relation right [shared (second head)])]
+                            (compose-adjacencies left-adj right-adj)))
+                        relation {:args head :adj adj}]
                     (when *rule-profile*
-                      (println "RULE-PROFILE matrix" name "ms"
+                      (println "RULE-PROFILE compressed" name "tuples" (relation-count relation) "ms"
                                (/ (- (System/nanoTime) stage-start) 1000000.0)))
-                    (assoc relations name matrix)))
-                {} (:order shape))]
-    (reduce (fn [out name]
-              (let [stage-start (System/nanoTime)
-                    result (matrix-result (get matrices name) nodes
-                                          (filterv #(= name (:name %)) goals))]
-                (when *rule-profile*
-                  (println "RULE-PROFILE result" name "tuples" (count result) "ms"
-                           (/ (- (System/nanoTime) stage-start) 1000000.0)))
-                (assoc out name result)))
-            {} requested)))
+                    (assoc out name relation)))
+                {} order)
+        result (into {} (map (fn [name]
+                               [name (relation-tuples (get relations name) goals name)]))
+                     requested)]
+    (when *rule-profile*
+      (println "RULE-PROFILE compressed-total ms" (/ (- (System/nanoTime) started) 1000000.0)))
+    result))
 
 (defn evaluate
   "Compute the least fixed point of a positive rule program. `probe` reads
