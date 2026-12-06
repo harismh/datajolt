@@ -21,7 +21,9 @@
     (with-open [reader (io/reader (table-file dataset table))]
       (validate table base (or next-base c/emax) reader))))
 
-(defn- write-fact! [^DataOutputStream output attr-ids schema {:keys [e a v]}]
+(defn write-fact!
+  "Write one persisted or imported JOB datom using the canonical big-endian format."
+  [^DataOutputStream output attr-ids schema {:keys [e a v]}]
   (let [attribute-index (get attr-ids a)
         type (get-in schema [a :db/valueType])]
     (check! (and (integer? e) (<= 1 e Long/MAX_VALUE))

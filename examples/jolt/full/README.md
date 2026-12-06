@@ -2,6 +2,8 @@
 
 All 113 unchanged Datalevin JOB forms returned the same rows as a separate JVM run on the May 2013 IMDb dataset. There were 108 nonempty relations and five empty relations. This run used Jolt v0.8.33 on a 14-core Apple M4 Pro with 24 GiB of RAM running macOS 27.0.1 with Apple clang 21.0.0. The shared Datalog parser and benchmark query registry descend from upstream commit `fc56446e29e0384e4ce5e373c29b6c524c263255`. [Upstream benchmark](https://github.com/datalevin/datalevin/tree/fc56446e29e0384e4ce5e373c29b6c524c263255/benchmarks/JOB-bench)
 
+The [full query-by-query Jolt versus upstream JVM comparison](compare/README.md) records all 113 results from both engines, individual timings, win counts and the scoped transactional fixture check.
+
 ## Selective immutable joins
 
 A new process ran all 113 original public `d/q` calls three times on the same 277,878,454-fact snapshot for each build. Every pass matched the independently generated JVM rows: 108 nonempty relations and five empty. The old and new series used the same query order, arm64 host and Jolt v0.8.33. OS pages could be warm from earlier runs. [Per-query timings for both builds](results/2026-12-06/native-perf.csv)

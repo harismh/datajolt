@@ -518,6 +518,87 @@
         "result": "339 exact baseline and 339 exact optimized results on 277878454 facts. Baseline 27.756509 / 27.722808 / 27.816769s; candidate 11.414656 / 9.973023 / 9.960037s. All 113 retained query means fell. 21 tiny public DLMDB/bulk cases plus 20 reordered queries on 385345 facts. Eight ref directories 238905954 bytes plus 2866448 for 17 zone arrays, around 0.650 s first-use work in an instrumented pass. No disk format change."
       },
       "verification": "Full public Jolt calls compared directly to independently generated JVM rows on every pass: 108 nonempty and five empty each. Also verified missing facts, clashing hash buckets, independent signed minima, two tile boundaries, exact cycles and UTF-8 LIKE anchors/fallback. A slower 10.19 s origin-shifted bitmap candidate was dropped."
+    },
+    {
+      "id": "JOLT-22",
+      "role": "sol",
+      "state": "done",
+      "title": "Capture full original query rows and timings from immutable public Jolt",
+      "requires": [
+        "JOLT-21"
+      ],
+      "paths": [
+        "examples/jolt/full/compare/jolt*"
+      ],
+      "accept": "Probe the actual Jolt REPL on full immutable IMDb; use all 113 original query values and public datalevin.core/q. Measure three serial passes, emitting per-query actual result EDN, warm/retained milliseconds, compare every pass against the independent oracle outside the timer. Keep capture fresh, replayable, and report any variation. Own the timing host FIRST; tell Astra when finished.",
+      "evidence": {
+        "paths": [
+          "examples/jolt/full/compare/jolt-replay.clj",
+          "examples/jolt/full/compare/jolt-rows.ednl",
+          "examples/jolt/full/compare/jolt-README.md"
+        ],
+        "check": "From examples/jolt in the actual Jolt v0.8.33 REPL, set DATALEVIN_DLMDB_LIBRARY and DATALEVIN_JOLT_COLUMNS_LIBRARY=/private/tmp/dtlv-jolt-perf21/final.dylib. Checked original q-2c public d/q against full-oracle.edn. Loaded full/compare/jolt-replay.clj and ran jolt-replay/capture! on /private/tmp/dtlv-jolt-dec06-PhW4cA/{imdb-columns-final,replayed-queries.edn,full-oracle.edn} with a fresh capture path. Then replayed jolt-replay/verify-capture! against the durable jolt-rows.ednl without queries.",
+        "result": "Full 277878454-fact immutable IMDb on one retained handle. All 339 actual rows across 3 serial passes matched the independent frozen oracle, all actual row representations identical per query across phases, 108 nonempty + 5 empty per pass. Public d/q time sums: warm 16478.978 ms, retained-1 10024.861 ms, retained-2 9998.938 ms; summed per-query three-pass medians 10030.543 ms, retained-pair medians 10011.8995 ms. Durable EDN lines retain each actual result and elapsed nanoseconds. Replay verifier checked all 339 records. Exclusive timing window was released to coordinator as soon as q-9d in retained-2 finished."
+      },
+      "verification": "Astra independently read and structurally verified all 339 phase/query observations in jolt-rows.ednl against the 113-ID frozen oracle. No duplicate or missing IDs, three positive timings per form, five zero-row relations in each pass. Warm/retained sums 16.478978s / 10.024861s / 9.998938s. The live REPL probe and input hashes are documented with the replay."
+    },
+    {
+      "id": "JOLT-23",
+      "role": "luna",
+      "state": "done",
+      "title": "Capture full original query rows and timings from upstream JVM Datalevin",
+      "requires": [
+        "JOLT-21"
+      ],
+      "paths": [
+        "examples/jolt/full/compare/jvm*"
+      ],
+      "accept": "Probe a real upstream JVM REPL at fc56446e on the full IMDb database. Record actual EDN rows and elapsed milliseconds for all 113 originals on a warmup and the two retained seeds (397/396 in verified order), keeping the established result-cache and plan policy. Use JVM public d/q; check every phase against upstream assertions independently. Prepare now, hold timed JVM work until Astra signals after Sol's full Jolt series. Produce reusable commands/source and independent per-query evidence.",
+      "evidence": {
+        "paths": [
+          "examples/jolt/full/compare/jvm-capture.clj",
+          "examples/jolt/full/compare/jvm-capture.py",
+          "examples/jolt/full/compare/jvm-probe.clj",
+          "examples/jolt/full/compare/jvm-provenance.clj",
+          "examples/jolt/full/compare/jvm-README.md",
+          "examples/jolt/full/compare/jvm-rows.ednl"
+        ],
+        "check": "First run jvm-capture.py --probe against the upstream fc56446e JOB database, then run jvm-capture.py timed capture using the pinned JOB .cpcache classpath; provenance mode compares ordered job/queries to replayed-queries.edn.",
+        "result": "Separate real JVM REPL probe matched original correct-results-test: q-1a returned 1 row; q-2c returned 0. Subsequent fresh JVM REPL opened a fresh connection and captured all original 113 d/q queries in warm seed397, retained-1 seed397, retained-2 seed396; each actual EDN row vector checked against original assertions before write, including empty answers. REPL marker JVM-CAPTURE-PASSED 339; 340-line EDNL has 113 unique IDs/phase, 5 empty/phase. Ordered vector structural provenance marker JVM-PROVENANCE-PASSED 113 ordered query forms equal. Final elapsed sums: 37.434s, 32.851s, 33.234s. Previous successful 339-row capture preserved at /private/tmp/dtlv-jolt-compare24/first-jvm.ednl."
+      },
+      "verification": "Astra independently joined all 339 post-probe records against the frozen oracle, cross-checked them with immutable Jolt, verified phase seeds and 113 distinct IDs each, and confirmed warm 37.433665966 s, retained 32.851423874/33.234013202 s. The separate live JVM public probe for original 1a/2c passed first; the separate provenance probe matched the ordered 113 original forms."
+    },
+    {
+      "id": "JOLT-24",
+      "role": "astra",
+      "state": "done",
+      "title": "Compare full immutable Jolt and original JVM rows and verify scoped fixture parity",
+      "requires": [
+        "JOLT-22",
+        "JOLT-23"
+      ],
+      "paths": [
+        "examples/jolt/full/compare/*",
+        "examples/jolt/full/README.md",
+        "examples/jolt/test/*"
+      ],
+      "accept": "Independently join exact per-query rows and warm/retained measurements, identify all wins and largest absolute gaps, verify distinct full and fixture datasets and scoped/ordinary Jolt/immutable/JVM fixture paths over all 113; inventory compatible full transactional stores and disclose extent.",
+      "evidence": {
+        "paths": [
+          "examples/jolt/full/compare/README.md",
+          "examples/jolt/full/compare/comparison.csv",
+          "examples/jolt/full/compare/all-queries.md",
+          "examples/jolt/full/compare/jolt-jvm.svg",
+          "examples/jolt/full/compare/join.clj",
+          "examples/jolt/full/compare/fixture.py",
+          "examples/jolt/full/compare/fixture-jolt.clj",
+          "examples/jolt/full/compare/fixture-jvm.clj",
+          "examples/jolt/full/compare/fixture-rows.ednl",
+          "examples/jolt/full/extract.clj"
+        ],
+        "check": "Run the native EDN validation and table join with the separate public engine captures and frozen independent oracle. Replay fixture.py with a pinned original JVM checkout and Jolt v0.8.33; it creates three fresh stores and compares actual reopened rows over four public read paths. See examples/jolt/full/compare/README.md.",
+        "result": "All 678 full-dataset observations from the two 3-pass series matched the independent oracle for every original query. Two retained means summed to 10.0118995s for immutable Jolt and 33.042718538s for upstream JVM, with Jolt faster for 93 and JVM faster for 20 queries. On the independent 165-datom fixture all four paths agreed for every query (26 nonempty, 87 empty). Two fresh fixture runs produced byte-identical rows. A read-only header check found no compatible full transactional Jolt DB among the benchmark DLMDB stores."
+      }
     }
   ]
 }
