@@ -20,3 +20,15 @@ done
 ```
 
 The driver defaults to the documented four-terminal, 1,000 warmup transactions per terminal and 100,000 measured transactions. It runs the original transaction selection, terminal workers and order/Payment accounting checks. Both engines bypass the optional macOS media-daemon controls in this functional replay. The upstream runner also supports one terminal and client/server mode. [Original driver and instructions](https://github.com/datalevin/datalevin/tree/fc56446e29e0384e4ce5e373c29b6c524c263255/benchmarks/tpcc-bench)
+
+## Full embedded four-terminal workload
+
+Jolt `a79cd3e29c71d4b71ada46227cd338b921e46e21` and JVM
+`fc56446e29e0384e4ce5e373c29b6c524c263255` each ran the original seeded driver against its own reopened warehouse. Both performed 1,000 warmups per terminal and 100,000 measured transactions. Both produced 45,173 NewOrders, 44,714 committed and 459 rolled back. The district next-order ID, total order count and Payment accounting checks passed in both engines. The two receipts include the original payment counts and sums for each district. [Jolt report](a79cd3e2-4-terminal.edn) · [JVM report](fc56446e-4-terminal.edn) · [Comparison](check-driver.clj)
+
+| Engine and revision | Measured schedule | Process peak RSS |
+| --- | ---: | ---: |
+| Native Jolt `a79cd3e29c71d4b71ada46227cd338b921e46e21` | 1,192.90 s | 6,392,823,808 B |
+| JVM Datalevin `fc56446e29e0384e4ce5e373c29b6c524c263255` | 76.99 s | Unmeasured |
+
+Other parity runs were active during both captures. The driver accepted these as correctness runs. JOLT-44 separately tracks the single-terminal configuration and client/server transport.

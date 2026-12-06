@@ -967,7 +967,8 @@
       "accept": "Implement typed instant storage; bulk loader, ordered limit, recursive graph rules, or-join, grouping and pull. Verify all IC1–IC14 and IS1–IS7, exact original typed SF1 values, with Neo4j and updates clearly scoped.",
       "sources": [
         "benchmarks/LDBC-SNB-bench"
-      ]
+      ],
+      "checkpoint": "Native Jolt cf0bb9f4 supports scoped disjunction, negation, destructured function output and get-some. Six nonempty query controls match JVM fc56446e. The unmodified typed LDBC schema loaded. Current whole-fixture replay, source table ingestion and SF1 queries are separate gates. All 18 unmodified constructors emitted 55085334 Datoms at Jolt 95f3aef1 and JVM fc56446e, SHA256 3521510a1e6e1fcf246117fbabfcb79be0b66195bf5498f6dfab7e5b90c9be8c. Seven short reads on the typed fixture matched with the grounded rule fix in review."
     },
     {
       "id": "JOLT-39",
@@ -1108,7 +1109,8 @@
       "accept": "Support doubles, unique-value, composite tuples, strict WAL and atomic read/write transaction, remote modes. Check all five original transactions and contention/rollback on deterministic warehouse data.",
       "sources": [
         "benchmarks/tpcc-bench"
-      ]
+      ],
+      "checkpoint": "Native Jolt a79cd3e2 / JVM fc56446e both completed 100000 measured original TPC-C transactions after 4000 warmups, one warehouse and four terminals, strict embedded WAL: 45173 NewOrders, 44714 commits, 459 expected rollbacks. All original order/district/payment invariants passed. Full row receipts: examples/jolt/parity/tpcc/{a79cd3e2,fc56446e}-4-terminal.edn. One-terminal and client/server modes remain."
     },
     {
       "id": "JOLT-45",
@@ -1427,7 +1429,37 @@
         "src/datalevin/jolt/columns.jolt"
       ],
       "accept": "Use the real public Datalog transaction store with its actual write and read transactions; full original 277878454 facts, close, new process, all 113 unchanged public d/q rows vs JVM fc56446e. Account for partial failure/retry, revision, later writes, old views, native ownership, disk and RSS. Reuse mapped native planning when warranted without substituting immutable snapshots. Record true progress if full storage still pending. Coordinates JOLT-47 and JOLT-48.",
-      "claim": "39ed89cdb7ac4252835e0f67c1362059"
+      "claim": "39ed89cdb7ac4252835e0f67c1362059",
+      "checkpoint": "Native one-batch d/fill-db of all 277878454 canonical JOB Datoms passed analysis and new-process 113/113; b28b5085 separately supports later writes, stale reads and bounded attribute probes. Original 21-table CSV loader is running."
+    },
+    {
+      "id": "JOLT-60",
+      "role": "sol",
+      "state": "ready",
+      "title": "Admit the full typed LDBC SF1 corpus with bounded sparse transactional storage and original public fill-db",
+      "requires": [
+        "JOLT-59"
+      ],
+      "paths": [
+        "src/datalevin/jolt/*",
+        "src/datalevin/core.jolt",
+        "examples/jolt/parity/ldbc/**"
+      ],
+      "accept": "Run all 18 original SF1 CSV constructors through public d/fill-db with sparse 64-bit IDs, dates, identities, cardinality-many, duplicates and overlapping batches. Verify atomic retry, stale views and selective native EAV/AVE reads after reopen without materializing all entities. Record 55085334 source facts, 55076359 unique EAVs and compare representative typed values with pinned JVM fc56446e. The full 21-query and harness gate stays on JOLT-38."
+    },
+    {
+      "id": "JOLT-61",
+      "role": "astra",
+      "state": "active",
+      "title": "Execute the 21 original typed LDBC reads including scoped clauses, grouping, pull and query helpers",
+      "requires": [],
+      "paths": [
+        "src/datalevin/jolt/query*",
+        "src/datalevin/jolt/expressions.cljc",
+        "src/datalevin/jolt/aggregate.cljc",
+        "examples/jolt/parity/ldbc/**"
+      ],
+      "accept": "Use authentic definitions, inputs, ordered typed rows and original JVM oracle on the bounded controls and on the reopened SF1 store once JOLT-60 is ready. Preserve nulls, duplicates, positional order, pull structure and recursive rule paths. Distinguish counted empty controls and oracle error cases."
     }
   ]
 }
