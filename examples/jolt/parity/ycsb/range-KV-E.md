@@ -69,3 +69,17 @@ server shutdown. It writes an intermediate receipt before reopening.
 `range-compare.clj` takes the native receipt, original JVM receipt, and
 comparison output path. `range-reopen.clj` can separately audit the
 retained stores if the timed process has already exited.
+
+The encoded-page transport at
+`693aff025fb1a601b4f5874ac6e2780041b7a0db` completed the original 100,000
+measurement operations in **414.382494 seconds** with the corrected
+seed-17 request schedule. The entire timed client process ran for
+587.02 seconds and reached 285,999,104 bytes peak RSS. The original
+runner completed both phases, checked the stores and shut down the
+separate server. Its timed wrapper had the same post-close audit
+argument error. The independent corrected audit reopened the actual
+two stores and matched both JVM digests across all ten fields of
+all 11,072 warmup and 15,011 measured records. The final archived
+quota-fallback build passed the real peer fixture. The corrected
+combined runner passed a separate small original case through shutdown
+and reopen. [Full encoded-page receipt](range-jlp2-full.edn)
