@@ -1222,7 +1222,8 @@
         "JOLT-66",
         "JOLT-73",
         "JOLT-74",
-        "JOLT-79"
+        "JOLT-79",
+        "JOLT-82"
       ],
       "remote-kv-e": "Native remote KV/E at Jolt 336d40d18ac4eee09e81651c29fad28fb0bfd2c2 reached the one-terminal seed-17 deadline (600,000ms). Four preceding KV A–D one-terminal configurations passed JVM. JOLT-70 tracks diagnosis and full original retry.",
       "strict-mixed": "Original 1M-person strict mixed workload (1M requests): Jolt bd49ca67be48f02ead76cfd67bdf131074da5148 measured 5115.24s; original JVM fc56446e29e0384e4ce5e373c29b6c524c263255 measured 300.82s. Full native and JVM original cardinality checks and 48 original public reopen samples agreed. See parity/write/mixed-million-bd49ca67.tar.gz."
@@ -2049,7 +2050,8 @@
         "JOLT-77",
         "JOLT-78",
         "JOLT-80",
-        "JOLT-81"
+        "JOLT-81",
+        "JOLT-83"
       ]
     },
     {
@@ -2142,7 +2144,7 @@
       "id": "JOLT-81",
       "role": "sol",
       "owner": "sol_access",
-      "state": "active",
+      "state": "done",
       "title": "Measure within-stream search posting reuse on the verified article subset",
       "requires": [
         "JOLT-80"
@@ -2155,7 +2157,77 @@
         "examples/jolt/parity/search",
         "src/datalevin/jolt/search.jolt"
       ],
-      "claim": "f4569b1c92cb4b42b8788493b94a3cd8"
+      "evidence": {
+        "paths": [
+          "examples/jolt/parity/performance/search/posting-report.md",
+          "examples/jolt/parity/performance/search/posting-results.ednl",
+          "examples/jolt/parity/performance/search/posting-provenance.edn",
+          "examples/jolt/parity/performance/search/posting-control.clj",
+          "examples/jolt/parity/performance/search/posting-replay.sh"
+        ],
+        "check": "Jolt v0.8.33 actual REPL on scratch copy of 90f28199 native 3344-article subset, original 40000 TREC and fc56446e ordered oracle; bare/cache/cache/bare plus reuse and cache-count; posting-check.clj exact accounting, immutable index digest and posting-cache-fixture.clj bounds",
+        "result": "240000 exact ordered oracle vectors. 2173945 block reads, 154073 distinct, 95155 across different strings; 48,666,385 original decoded triples. LRU 1,255,260 hits/916,725 evictions, 23,509,683 avoided tuple decodes, max 3401 blocks/65536 triples; same bytes touched and index before/after SHA. Baseline 65.939/71.645s vs LRU 83.470/89.169s, a 25.5% mean slowdown. Scope replay only."
+      },
+      "verification": "Astra independently replayed the native receipt verifier on all six 40,000-query phases, checked key/tuple capacity and byte accounting, and confirmed the average regression with 48.3% fewer decoded triples. Full-Wikipedia parity remains on the parent card."
+    },
+    {
+      "id": "JOLT-82",
+      "role": "astra",
+      "owner": "astra_jolt",
+      "state": "active",
+      "title": "Verify full relaxed-sync and default-async mixed Datalog Write cells",
+      "requires": [
+        "JOLT-52"
+      ],
+      "paths": [
+        "examples/jolt/parity/write/**"
+      ],
+      "accept": "Run the two assigned original 1,000,000-person mixed cells on independent clones: mixed-dl-sync-wal-relaxed-b1000-t1 and mixed-dl-async-default-b1000-t1. Freeze Jolt bd49ca67be48f02ead76cfd67bdf131074da5148 and upstream JVM fc56446e29e0384e4ce5e373c29b6c524c263255, use stock million-pair verifier and public reopening; preserve request/ack cardinalities, 48 reopened slots, raw process wall/RSS, original per-phase metrics and successful markers in the shared job scheduler directory."
+    },
+    {
+      "id": "JOLT-83",
+      "role": "astra",
+      "owner": "astra_jolt",
+      "state": "active",
+      "parent": "JOLT-76",
+      "title": "Explain original DataScript benchmark differences at paired pinned revisions",
+      "requires": [],
+      "paths": [
+        "examples/jolt/parity/performance/datascript/**"
+      ],
+      "accept": "Reconcile original 20 median timings, functional receipts, data and result cache policy and memory/time boundaries at Jolt 601803481316f33430ee5fb7cf2cafc2705ba26c versus JVM fc56446e29e0384e4ce5e373c29b6c524c263255. Verify independent read/rule and init/write stage experiments and strongest falsifiable next controls.",
+      "children": [
+        "JOLT-84",
+        "JOLT-85"
+      ]
+    },
+    {
+      "id": "JOLT-84",
+      "role": "sol",
+      "owner": "sol_access",
+      "state": "active",
+      "parent": "JOLT-83",
+      "title": "Measure DataScript predicate, q5, and wide rule execution on both engines",
+      "requires": [],
+      "paths": [
+        "examples/jolt/parity/performance/datascript/read*"
+      ],
+      "accept": "Reuse seed-42 original 20000 persons and original cache bindings. Focus qpred1/qpred2, q5, and wide-7x3 rules; run public pinned persistent REPLs, full row checks, physical plans / counts for actual inputs and visits, warm repeated & independently changed controls, separate plan/data/result caches and timing boundaries. Include times, memory where measured, and one-variable same-input controls.",
+      "claim": "46fbcc4e3f1a451c89fda14502fbb79c"
+    },
+    {
+      "id": "JOLT-85",
+      "role": "luna",
+      "owner": "luna_parity",
+      "state": "active",
+      "parent": "JOLT-83",
+      "title": "Isolate DataScript init-db and add-1 costs in the original timed inputs",
+      "requires": [],
+      "paths": [
+        "examples/jolt/parity/performance/datascript/write*"
+      ],
+      "accept": "Use 60180348 and fc56446e in paired real REPLs, identical original people vector and exact projected Datoms, original timing/cleanup boundary and verified relation/triple counts. Separate datom build, public init-db/open/index/fill, durabilities, closure and native serialization where observed. Probe add-1 near-equal control and measured memory/CPU or allocations. Provide a falsifiable same-input experiment.",
+      "claim": "27ee049252ae4fcf8047071517ce8773"
     }
   ]
 }
