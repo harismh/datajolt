@@ -48,8 +48,7 @@
 
     (instance? datalevin.parser.Function clause)
     (let [binding (:binding clause)]
-      (when-not (and (instance? datalevin.parser.DefaultSrc (:source clause))
-                     (instance? datalevin.parser.BindScalar binding)
+      (when-not (and (instance? datalevin.parser.BindScalar binding)
                      (instance? datalevin.parser.Variable (:variable binding)))
         (unsupported "function binding" clause))
       (let [{:keys [run vars]} (expr/compile-call (:fn clause) (:args clause))]
