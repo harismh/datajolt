@@ -763,6 +763,85 @@
         "result": "All 2,034 primary answers matched. Mean retained suite seconds at 2 GiB were 15.953 baseline Jolt, 9.657 optimized Jolt and 656.801 upstream JVM. At 4 GiB they were 9.718, 7.569 and 387.489. All six cells finished with zero kernel OOM events and zero swap. All 678 disk-scratch repeat observations matched. Full JOB created no spill files at the default threshold, and the forced-spill fixture passed."
       },
       "verification": "The independent live Jolt REPL verified all 2,034 primary rows and 678 disk-scratch repeat rows against the frozen oracle. The original JVM REPL verified 113 ordered query forms. The six raw cgroups show the exact limits, zero swap and zero OOM events. Regenerating the 226 query/limit comparisons produced byte-identical CSV and Markdown tables."
+    },
+    {
+      "id": "JOLT-31",
+      "role": "sol",
+      "state": "done",
+      "title": "Investigate LDBC Interactive SNB parity",
+      "requires": [
+        "JOLT-30"
+      ],
+      "paths": [
+        "examples/jolt/parity/ldbc*"
+      ],
+      "accept": "Inventory original reads, update and auxiliary paths; exercise actual small official cases with a real Jolt REPL and JVM reference; distinguish original row, blocked API, source/loader and SF-scale evidence.",
+      "evidence": {
+        "paths": [
+          "examples/jolt/parity/ldbc/README.md",
+          "examples/jolt/parity/ldbc/replay.sh",
+          "examples/jolt/parity/ldbc/jvm.clj",
+          "examples/jolt/parity/ldbc/jolt.clj",
+          "examples/jolt/parity/ldbc/auxiliary.clj",
+          "examples/jolt/parity/ldbc/typed-jvm.edn",
+          "examples/jolt/parity/ldbc/projected-input.edn",
+          "examples/jolt/parity/ldbc/jolt-rows.edn",
+          "examples/jolt/parity/ldbc/jvm-auxiliary.edn",
+          "examples/jolt/parity/ldbc/sf1-recorded-jvm-rows.edn"
+        ],
+        "check": "examples/jolt/parity/ldbc/replay.sh with official JVM SF1 store, pinned JVM fc56446, Jolt v0.8.33, and DLMDB",
+        "result": "Exit 0. Bounded 50 entity/684 fact official slice: 21 original forms attempted on both hosts, IS5 exact row on unchanged five-attribute store, IS1 epoch-normalized match, 19 Jolt blockers, typed Jolt schema rejected. JVM IC10 failed free-var check on sparse slice; historical SF1 oracle all 21 counts verified. Auxiliary JVM 19 tests/74 assertions all pass. No scale or update run."
+      },
+      "verification": "Astra independently reopened the committed official projection in a new v0.8.33 REPL: LDBC-JOLT-OK 21 2. One original typed IS5, one date-normalized IS1, sixteen section and three clause rejections; checked the raw JVM, Jolt and SF1 records."
+    },
+    {
+      "id": "JOLT-32",
+      "role": "luna",
+      "state": "done",
+      "title": "Investigate original Datalevin IDoc suite parity",
+      "requires": [
+        "JOLT-30"
+      ],
+      "paths": [
+        "examples/jolt/parity/idoc*"
+      ],
+      "accept": "Inventory the original workload operation matrix, data generators and APIs, exercise real Jolt REPL plus upstream JVM oracle on deterministic small data with nonempty expected results, separate document serialization from indexed document query support.",
+      "evidence": {
+        "paths": [
+          "examples/jolt/parity/idoc/README.md",
+          "examples/jolt/parity/idoc/jvm.clj",
+          "examples/jolt/parity/idoc/jolt.clj",
+          "examples/jolt/parity/idoc/run.py"
+        ],
+        "check": "DATALEVIN_DLMDB_LIBRARY=... JOLT=... python3 examples/jolt/parity/idoc/run.py --jvm-root <pinned-fc56446e-checkout> --jvm-cp <prepared-jvm.cp> --jolt <jolt-v0.8.33>",
+        "result": "Pinned JVM: nested, deep-wildcard, array, range each returned #{1}; patched stats/profile index changes persisted across close/reopen (old queries {}, new queries #{1}). Jolt v0.8.33: IDoc schema rejected as Unsupported attribute schema; map passed to ordinary string attr rejected as Unknown attribute or invalid value; separate EDN print/read roundtrip passed. Fresh paired replay completed."
+      },
+      "verification": "Astra independently ran five index shapes on the same nested fixture, verified JVM patch/index persistence after reopen and asserted both separate Jolt failures. Raw values in parity/idoc/observations.ednl."
+    },
+    {
+      "id": "JOLT-33",
+      "role": "astra",
+      "state": "done",
+      "title": "Audit the remaining benchmark suites and README logic surface",
+      "requires": [
+        "JOLT-30"
+      ],
+      "paths": [
+        "examples/jolt/parity/**"
+      ],
+      "accept": "Compare every upstream benchmark directory including helpers/external engines; run original OpenRuleBench cases on a real JVM and Jolt where practical, probe other representative operations; document scale, concrete gaps and next steps without changing engines.",
+      "evidence": {
+        "paths": [
+          "examples/jolt/parity/README.md",
+          "examples/jolt/parity/core",
+          "examples/jolt/parity/stats",
+          "examples/jolt/parity/ldbc",
+          "examples/jolt/parity/idoc"
+        ],
+        "check": "The pinned tree has 16 distinct documented entries. On two fresh full core replays, 18 fixture groups yielded 72 original and diagnostic calls: 16 matches, 27 explicit query errors, 29 load blockers. Original JVM returned and independently checked all 21 tiny Logic cases. Pinned JVM controls for search and TPC-C, two authentic DSB translation tests, and the typed TPC-H Q6 witness retained.",
+        "result": "Complete capability investigation. Only JOB has a full-data Jolt replay; materialized STATS matches all 146 bindings on its new fixture. No new throughput claims."
+      },
+      "verification": "Compared all 16 names with git ls-tree, checked every local report link, reviewed checked-in observations, independently reran worker Jolt/IDoc fixtures and protected previously matched core results."
     }
   ]
 }
