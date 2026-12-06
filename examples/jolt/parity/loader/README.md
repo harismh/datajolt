@@ -53,7 +53,19 @@ one transaction from the caller's input. The original STATS caller limits
 each batch to 10,000 rows. The full corpus has 1,029,842 rows and 4,945,922
 facts. The bounded prefix produced a 7,110,656-byte DLMDB data file and macOS
 reported 401,408,000 bytes peak RSS for import and reopen in one Jolt process.
-The full original STATS input subsequently passed on Jolt `12c7e8aa21d20959a61c46bdf5a38e3658bc5e4d` with the original loader definitions at JVM revision `fc56446e29e0384e4ce5e373c29b6c524c263255`. Across all eight tables, 1,029,842 rows and 4,945,922 datoms survived close and reopen. The store occupied 1,391,476,736 bytes. The single correctness run used 5,446,238,208 bytes maximum resident memory and took 141.18 seconds including reopen. A native write that exhausts the map now retries after doubling it when there are no active scoped readers. Use the full prepared TSV directory as `STATS_PREPARED` in the command above to repeat this check. The 146 full count queries have separate immutable-store evidence. [Full transactional receipt](stats-full-observed.edn) · [Full immutable count comparison](../stats/full/README.md)
+The full original STATS input subsequently passed on Jolt `12c7e8aa21d20959a61c46bdf5a38e3658bc5e4d` with the original loader definitions at JVM revision `fc56446e29e0384e4ce5e373c29b6c524c263255`. Across all eight tables, 1,029,842 rows and 4,945,922 datoms survived close and reopen. The store occupied 1,391,476,736 bytes. The single correctness run used 5,446,238,208 bytes maximum resident memory and took 141.18 seconds including reopen. A native write that exhausts the map now retries after doubling it when there are no active scoped readers. Use the full prepared TSV directory as `STATS_PREPARED` in the command above to repeat this check. The 146 full count queries also have independent immutable-store evidence. [Full transactional receipt](stats-full-observed.edn) · [Full immutable count comparison](../stats/full/README.md)
+
+## Full transactional STATS counts
+
+Jolt `b5a417e2675c1a05e005b8d4f806c53135baac96` and JVM `fc56446e29e0384e4ce5e373c29b6c524c263255` matched all 146 published counts across 58 join shapes. Each runtime loaded all eight original TSVs into a fresh transactional database, verified the counts and closed it. Separate processes then reopened those databases and matched all 146 counts again. The Jolt store reopened at revision 108. The largest answer was 17,849,233,970. [Per-binding counts and timings](stats-transactional-counts.edn) · [Reopen driver](stats-counts-reopen.cljc)
+
+| Stage | Jolt seconds | Jolt peak RSS bytes | JVM seconds | JVM peak RSS bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Fresh loader and original verifier, whole process | 233.94 | 2,740,142,080 | 38.33 | 2,658,467,840 |
+| Reopen and verify, whole process | 97.94 | 3,370,844,160 | 28.03 | 2,730,213,376 |
+| Sum of 146 count calls after reopen | 58.72 | — | 15.43 | — |
+
+The native counter reads indexed long and reference facts from the active transaction and groups matching join keys. It reads sparse columns without allocating space for missing entity IDs. The regression checks cover a retained revision after a write, a hypothetical database, entity zero, cardinality-many projection, and transactional column storage. The full immutable corpus and its overflow checks also passed against the new library. Other benchmark suites shared the host during measurement. Both processes ran with default memory settings. [Run the original verifier](../../../../benchmarks/stats-ceb/README.md) · [Snapshot regression](../../stats/transactional_count.clj)
 
 Jolt accepts local persisted options and anonymous memory, with no background
 sampler or WAL. `analyze` realizes exact AVE counts in the snapshot planner.
