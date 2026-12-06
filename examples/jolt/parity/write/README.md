@@ -24,3 +24,7 @@ python3 examples/jolt/parity/write/matrix.py \
 ```
 
 The default is one million people per database and one million read/write pairs per mixed workload. Use `--list` to see the case names. A selected mixed case needs its matching pure batch-1,000 case in the same output directory.
+
+## Full mixed Datalog run
+
+With one million original people already stored, Jolt `bd49ca67be48f02ead76cfd67bdf131074da5148` and JVM `fc56446e29e0384e4ce5e373c29b6c524c263255` each issued one million random reads paired with one million strict-WAL Datalog writes using the original seed-42 synchronous one-caller driver. Both completed the original four-attribute cardinality verifier, and 48 sampled primary keys and field sets matched after fresh reopen. Native measurement took 5,115.24 s (195.49 requests/s), JVM 300.82 s. Their complete correctness processes took 5,941.30 s / 4,794,859,520 B peak RSS and 319.24 s / 2,151,268,352 B respectively on the shared host. The independent input clones, full phase receipts and audit used the same driver as the pure write. [Original phase reports and reopened samples](mixed-million-bd49ca67.tar.gz)

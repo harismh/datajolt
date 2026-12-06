@@ -1143,7 +1143,8 @@
         "JOLT-62",
         "JOLT-64",
         "JOLT-66"
-      ]
+      ],
+      "native-w2": "Full embedded W2/T4 10,000 transactions passed original accounting. The real remote 8b8cfeba W2/T4 timed out inside :q after 681s. Coordinator reproduced four stale-view full EAV scans and owns indexed historical AVE recovery and the full remote retries."
     },
     {
       "id": "JOLT-45",
@@ -1205,7 +1206,9 @@
         "JOLT-62",
         "JOLT-64",
         "JOLT-66"
-      ]
+      ],
+      "remote-kv-e": "Native remote KV/E at Jolt 336d40d18ac4eee09e81651c29fad28fb0bfd2c2 reached the one-terminal seed-17 deadline (600,000ms). Four preceding KV A–D one-terminal configurations passed JVM. JOLT-70 tracks diagnosis and full original retry.",
+      "strict-mixed": "Original 1M-person strict mixed workload (1M requests): Jolt bd49ca67be48f02ead76cfd67bdf131074da5148 measured 5115.24s; original JVM fc56446e29e0384e4ce5e373c29b6c524c263255 measured 300.82s. Full native and JVM original cardinality checks and 48 original public reopen samples agreed. See parity/write/mixed-million-bd49ca67.tar.gz."
     },
     {
       "id": "JOLT-47",
@@ -1592,7 +1595,8 @@
       "children": [
         "JOLT-64",
         "JOLT-66"
-      ]
+      ],
+      "full-w2-evidence": "Full embedded W2/T4 10,000 transactions passed original accounting. The real remote 8b8cfeba W2/T4 timed out inside :q after 681s. Coordinator reproduced four stale-view full EAV scans and owns indexed historical AVE recovery and the full remote retries."
     },
     {
       "id": "JOLT-63",
@@ -1683,7 +1687,7 @@
     {
       "id": "JOLT-65",
       "role": "sol",
-      "state": "backlog",
+      "state": "active",
       "title": "Run DSB and JCC-H preparation and original benchmark CLI natively from published SQL, bindings and source tables",
       "requires": [
         "JOLT-63"
@@ -1695,7 +1699,9 @@
       ],
       "accept": "Run from the frozen SF1 raw tables and generated SQL/parameters. Compare prepared schemas, native table input and query forms to original JVM fc56446e before comparing all 480 DSB / 44 JCC-H public results and LIMIT ties after fresh reopen. JOLT-63 already proves native execution of the exported original forms plus transactional store integrity. A required external SQL generator or parse tool must have explicit version and scope.",
       "coordinator-component": "Coordinator /root owns the native original parameterized JCC-H query generator and nested form differential across both streams; the DSB SQL translation and end-to-end original analytical CLI stay open.",
-      "raw-jcch": "Jolt bb8e7cc580ae8b82313cf9a345ae232be3c94942 completed the raw-native SF1 load and reopened original CLI; 44/44 original normal/skew relations matched JVM fc56446e29e0384e4ce5e373c29b6c524c263255 and independent SQLite. examples/jolt/parity/jcch/raw-cli-bb8e7cc5-fc56446e.tar.gz SHA256 abf677177f4d40b9ad0a06402877e34c7fcb993b15c795098da3cb94a59db2f6. DSB raw/SQL path remains JOLT-67."
+      "raw-jcch": "Jolt bb8e7cc580ae8b82313cf9a345ae232be3c94942 completed the raw-native SF1 load and reopened original CLI; 44/44 original normal/skew relations matched JVM fc56446e29e0384e4ce5e373c29b6c524c263255 and independent SQLite. examples/jolt/parity/jcch/raw-cli-bb8e7cc5-fc56446e.tar.gz SHA256 abf677177f4d40b9ad0a06402877e34c7fcb993b15c795098da3cb94a59db2f6. DSB raw/SQL path remains JOLT-67.",
+      "owner": "astra",
+      "dsb-ownership": "Astra owns raw native DDL, typed tables and original benchmarking entry points; Luna owns SQL and full query compiler execution on JOLT-67."
     },
     {
       "id": "JOLT-66",
@@ -1808,6 +1814,23 @@
       ],
       "accept": "Run the actual complete, unchanged bundled IC5 on the closed SF1 graph; strict equality to all 20 original typed/ordered JVM fc56446e rows. Use the exact source at 9e26bb71 as a scoped-input control and centrally recorded full original run. Diagnose dominant broad posting and entity property reads in a real REPL. Preserve fanout multiplicity, empty components, repeated values, retained views and bounded fallback. Avoid query-specific branches, invalid read caches, and database rewrites. If the original passes without a worthwhile change, return exact measured corpus/fixture receipts and leave the faster supported code in place.",
       "claim": "6c09d686a62345079bb7766f166f824c"
+    },
+    {
+      "id": "JOLT-70",
+      "role": "sol",
+      "state": "backlog",
+      "title": "Complete original remote YCSB one-terminal KV/E range page within its documented timeout",
+      "requires": [
+        "JOLT-69"
+      ],
+      "paths": [
+        "src/datalevin/jolt/kv.jolt",
+        "src/datalevin/jolt/remote_client.jolt",
+        "src/datalevin/server.jolt",
+        "src/datalevin/jolt/lmdb.jolt",
+        "examples/jolt/parity/ycsb/range-*"
+      ],
+      "accept": "Reproduce actual seed17 remote KV/E scan from original URI client in a live REPL; measure traversal/sorting, frames, payload and returned rows. Use real separate client and server. Preserve binary inclusive/exclusive direction and limit, committed writes, duplicate values and channel isolation. Demonstrate public work proportional to requested page where index permits. Rerun exact full 10,000 record + 20,000 warmup + 100,000 measured case under original 600000ms phase deadline, comparing full reopened ten-field SHA256 and operation schedule to JVM fc56446e29e0384e4ce5e373c29b6c524c263255; root owns full deployment matrix and any competing measurements."
     }
   ]
 }
