@@ -33,8 +33,15 @@
               (when-not (or (empty? word) (contains? stop-words word)) word)))
           (str/split text separators))))
 
-(defn- tf [n]
+(defn tf [n]
   (+ 1.0 (Math/log10 (double n))))
+
+(defn idf [max-doc df]
+  ;; The original divides two Clojure integers. Ratio.doubleValue rounds
+  ;; through DECIMAL64 before passing the quotient to Math.log10.
+  (Math/log10 (.doubleValue (.divide (java.math.BigDecimal/valueOf (long max-doc))
+                                     (java.math.BigDecimal/valueOf (long df))
+                                     java.math.MathContext/DECIMAL64))))
 
 (defn- lesser? [a b]
   (< (first a) (first b)))
@@ -50,7 +57,7 @@
           (recur (assoc heap i (nth heap child)) child)
           (assoc heap i hit))))))
 
-(defn- insert-hit [heap hit bound]
+(defn insert-hit [heap hit bound]
   (if (<= (count heap) bound)
     (loop [heap (conj heap hit) i (dec (count heap))]
       (let [parent (quot i 2)]
@@ -61,7 +68,7 @@
       (sift-down heap hit)
       heap)))
 
-(defn- drain [heap]
+(defn drain [heap]
   (loop [heap heap out ()]
     (case (count heap)
       1 out
@@ -75,7 +82,7 @@
                 (when-let [{:keys [df postings]} (term-source term)]
                   (when (pos? df)
                     (when-let [rows (seq postings)]
-                      [df (* (tf freq) (Math/log10 (/ (double max-doc) df))) rows])))))
+                      [df (* (tf freq) (idf max-doc df)) rows])))))
         query-frequencies))
 
 (defn- collect-hits [streams consume init]

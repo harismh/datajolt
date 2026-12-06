@@ -1,10 +1,12 @@
 (ns datalevin.jolt.search
   "Persistent lexical index used by the bulk search writer."
   (:require [clojure.string :as str]
+            [datalevin.jolt.digest :as digest]
             [datalevin.jolt.kv :as kv]
             [datalevin.jolt.kv-codec :as codec]
             [datalevin.jolt.lmdb :as lmdb]
-            [datalevin.jolt.ranked-text :as rank])
+            [datalevin.jolt.ranked-text :as rank]
+            [datalevin.jolt.wand :as wand])
   (:import [java.io ByteArrayInputStream ByteArrayOutputStream DataInputStream DataOutputStream
             File RandomAccessFile]
            [java.util HashMap]))
@@ -28,7 +30,7 @@
 (defn- ref-key [txn bytes]
   (if (<= (alength bytes) (nth txn 2)) bytes
     ;; 255 is outside the tags emitted by our data codec.
-    (let [digest (.digest (java.security.MessageDigest/getInstance "SHA-256") bytes)
+    (let [digest (digest/sha256 bytes)
           key (byte-array 33)]
       (aset-byte key 0 (unchecked-byte 255))
       (System/arraycopy digest 0 key 1 32)
@@ -48,7 +50,7 @@
                   (let [n (str "datalevin.jolt.search.v1/" domain "/" (name k))]
                     (kv/open-dbi db n)
                     [k n])))
-        [:terms :postings :docs :refs :texts :meta]))
+        [:terms :weights :postings :docs :refs :texts :meta]))
 
 (defn- view [tables dbi]
   (into {} (map (fn [[k name]] [k (dbi name)])) tables))
@@ -109,7 +111,19 @@
     (lmdb/put-bytes! docs id-key ref 0)
     (when include-text? (lmdb/put-bytes! texts id-key text 0))))
 
-(defn- index-batch! [{:keys [terms postings] :as tables} opts [last-doc last-term] rows]
+(declare posting-rows)
+
+(defn- blocks [postings tid]
+  (posting-rows postings (codec/encode :id (pair tid 0)) (codec/encode :id (pair tid 0xffffffff))))
+
+(defn- max-weight [{:keys [weights postings]} tid]
+  (if-let [b (lmdb/get-bytes weights (codec/encode :int tid))]
+    (codec/decode :float b)
+    ;; Earlier Jolt search indexes stored the postings and frequency only.
+    (float (reduce (fn [best [_ n norm]] (max best (/ (rank/tf n) (double norm))))
+                   0.0 (blocks postings tid)))))
+
+(defn- index-batch! [{:keys [terms weights postings] :as tables} opts [last-doc last-term] rows]
   (let [by-term (HashMap.)
         next-term (volatile! last-term)
         end (+ last-doc (count rows))]
@@ -120,17 +134,21 @@
             norm (count freqs)]
         (put-doc! tables id ref bytes (:include-text? opts))
         (doseq [[term n] freqs]
-          (let [[_ out] (or (.get by-term term)
-                            (let [entry (output)] (.put by-term term entry) entry))]
+          (let [[_ out best] (or (.get by-term term)
+                                 (let [entry (conj (output) (volatile! 0.0))]
+                                   (.put by-term term entry) entry))]
+            (vswap! best max (/ (rank/tf n) (double norm)))
             (.writeInt out id)
             (.writeInt out n)
             (.writeInt out norm)))))
-    (doseq [[term [b _]] by-term]
+    (doseq [[term [b _ best]] by-term]
       (let [key (codec/encode :string term)
             previous (number-at terms key)
             tid (if previous (high previous) (vswap! next-term inc))
             df (+ (if previous (low previous) 0) (quot (.size b) 12))]
         (when (> tid Integer/MAX_VALUE) (throw (ex-info "Search term IDs exhausted" {})))
+        (let [mw (if previous (max (max-weight tables tid) @best) @best)]
+          (lmdb/put-bytes! weights (codec/encode :int tid) (codec/encode :float (float mw)) 0))
         (put-number! terms key (pair tid df))
         (lmdb/put-bytes! postings (codec/encode :id (pair tid end)) (.toByteArray b) 0)))
     [end @next-term]))
@@ -231,12 +249,13 @@
          opts (merge (:search-opts defaults) opts)
          top (get opts :limit (get opts :top 10))
          offset (get opts :offset 0)
+         pages (get opts :paging-cache-pages 10)
          display (get opts :display :refs)
          doc-filter (:doc-filter opts)
          q (frequencies-for (or (:query-analyzer defaults) (:analyzer defaults)) query)]
      (when-not (and (every? #{:top :limit :offset :paging-cache-pages :display :doc-filter} (keys opts))
-                    (every? #(and (integer? %) (<= 0 % Integer/MAX_VALUE)) [top offset])
-                    (<= (+ top offset) Integer/MAX_VALUE)
+                    (every? #(and (integer? %) (<= 0 % Integer/MAX_VALUE)) [top offset pages])
+                    (<= (max (+ top offset) (if (contains? opts :limit) (* top pages) 0)) Integer/MAX_VALUE)
                     (#{:refs :refs+scores :texts} display))
        (throw (ex-info "Invalid lexical search options" {:options opts})))
      (when (seq q)
@@ -251,11 +270,10 @@
                             source (fn [term]
                                      (when-let [v (get info term)]
                                        (let [tid (high v)]
-                                         {:df (low v)
-                                          :postings (posting-rows postings
-                                                      (codec/encode :id (pair tid 0))
-                                                      (codec/encode :id (pair tid 0xffffffff)))})))]
+                                         {:df (low v) :mw (max-weight t tid)
+                                          :postings (fn [] (blocks postings tid))})))
+                            bound (max (+ offset top) (if (contains? opts :limit) (* top pages) 0))]
                         (when (seq info)
-                          (into [] (keep #(display-hit t display %))
-                                (rank/rank q max-doc source {:top top :offset offset}))))))]
+                          (into [] (comp (drop offset) (take top) (keep #(display-hit t display %)))
+                                (if (zero? top) [] (wand/rank q max-doc source bound)))))))]
          (into [] (keep (fn [[ref result]] (when (or (nil? doc-filter) (doc-filter ref)) result))) hits))))))
