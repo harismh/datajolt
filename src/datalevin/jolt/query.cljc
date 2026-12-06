@@ -3,6 +3,7 @@
   (:require [datalevin.jolt.expressions :as expr]
             [datalevin.jolt.query.rules :as rule-engine]
             [datalevin.jolt.query.branches :as branches]
+            [datalevin.jolt.query.projection :as projected]
             [datalevin.jolt.inputs :as inputs]
             [datalevin.jolt.window :as window]
             [datalevin.jolt.aggregate :as agg]
@@ -275,9 +276,11 @@
       (unsupported "aggregate (expected a registered unary MIN)" element))
     [(:symbol (first args)) step]))
 
-(defn- projection [find with-vars]
+(defn- projection [find with-vars having inputs]
   (let [elements (p/find-elements find)]
     (cond
+      (or (seq having) (some #(or (p/pull? %) (p/find-expr? %)) elements))
+      [:grouped (projected/prepare elements with-vars having inputs)]
       ;; Ungrouped MIN is insensitive to tuple multiplicity; retain its
       ;; constant-memory path for existing immutable revision callers.
       (every? #(and (p/aggregate? %)
@@ -313,7 +316,7 @@
 
 (defn prepare [query]
   (let [qm (if (map? query) query (p/query->map query))]
-    (when-not (every? #{:find :in :where :with :order-by :limit :offset} (keys qm))
+    (when-not (every? #{:find :in :where :with :order-by :limit :offset :having} (keys qm))
       (unsupported "section" (keys qm)))
     (let [parsed (p/parse-query qm)]
       (->PreparedQuery parsed (mapv compile-clause (:qwhere parsed))))))
@@ -480,7 +483,7 @@
                       (reduce (fn [out row]
                               (join-results probe estimate accumulate out row patterns expressions))
                             initial rows)))
-          [kind columns] (projection qfind (mapv :symbol (:qwith parsed)))
+          [kind columns] (projection qfind (mapv :symbol (:qwith parsed)) (:qhaving parsed) scalars)
           direct-rule-results? (and (= kind :variables)
                                     (instance? datalevin.parser.FindRel qfind)
                                     (= [{}] rows)

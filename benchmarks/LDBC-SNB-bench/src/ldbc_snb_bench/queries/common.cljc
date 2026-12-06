@@ -1,5 +1,6 @@
 (ns ldbc-snb-bench.queries.common
   "Shared helpers and rules for LDBC SNB queries."
+  #?(:jolt (:require [datalevin.jolt.expressions :as expr]))
   (:import [java.time Duration ZoneOffset ZonedDateTime]
            [java.time.temporal ChronoUnit]
            [java.util Date]))
@@ -36,6 +37,12 @@
   "Return the whole-minute difference between two instants."
   [^Date earlier ^Date later]
   (long (.between ChronoUnit/MINUTES (.toInstant earlier) (.toInstant later))))
+
+#?(:jolt
+   (do
+     (expr/register-function! 'ldbc-snb-bench.queries.common/add-days add-days)
+     (expr/register-function! 'ldbc-snb-bench.queries.common/birthday-in-window? birthday-in-window?)
+     (expr/register-function! 'ldbc-snb-bench.queries.common/minutes-between minutes-between)))
 
 ;; ============================================================
 ;; Rules

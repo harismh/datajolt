@@ -217,6 +217,16 @@
    "missing?" [3 3 missing? :source]
    "get-else" [4 4 get-else :source]})
 
+(defonce ^:private registered-functions (atom {}))
+
+(defn register-function!
+  "Expose a named local function to the embedded query evaluator."
+  [sym f]
+  (when-not (and (symbol? sym) (namespace sym) (ifn? f))
+    (invalid "Expected a qualified query function and a callable implementation" {:symbol sym}))
+  (swap! registered-functions assoc (str sym) [0 nil f])
+  sym)
+
 (declare compile-call)
 
 (defn- compile-argument [arg]
@@ -253,7 +263,7 @@
 
 (defn compile-call [f args]
   (let [op (when (instance? datalevin.parser.PlainSymbol f) (str (:symbol f)))
-        [minimum maximum invoke source?] (get operators op)
+        [minimum maximum invoke source?] (or (get operators op) (get @registered-functions op))
         n (count args)]
     (when-not (and invoke (<= minimum n) (or (nil? maximum) (<= n maximum)))
       (invalid "Unsupported Jolt query predicate" {:form [f args]}))

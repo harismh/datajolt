@@ -15,6 +15,7 @@
             [datalevin.jolt.prepared :as prepared]
             [datalevin.jolt.pull :as pull-engine]
             [datalevin.jolt.query :as query]
+            [datalevin.jolt.query.projection :as projected]
             [datalevin.jolt.query-source :as source]
             [datalevin.jolt.ranked-sources :as ranked]
             [datalevin.jolt.text-index :as text-index]
@@ -1161,7 +1162,8 @@
 (defn q [query-form database & args]
   (if (satisfies? source/ReadOnlyQuerySource database)
     (source/run-query database query-form args)
-    (binding [query/*unindexed-attrs* (unindexed-attrs (:schema database))]
+    (binding [query/*unindexed-attrs* (unindexed-attrs (:schema database))
+              projected/*pull* (partial pull database)]
       (embedded-q query-form database args))))
 
 (def execute-prepared prepared/execute)
