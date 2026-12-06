@@ -184,6 +184,12 @@
               first-value (rest facts)))
     default))
 
+(defn- get-some-attribute [probe e & attrs]
+  (some (fn [attr]
+          (when (seq (entity-facts probe e attr))
+            [attr (get-else probe e attr false)]))
+        attrs))
+
 (def ^:private operators
   {"="        [1 nil =]
    "+"        [0 nil +]
@@ -204,6 +210,10 @@
    "not-in"   [2 2 not-in]
    "like"     [2 3 like]
    "not-like" [2 3 not-like]
+   "ground" [1 1 identity]
+   "get-some" [3 nil get-some-attribute :source]
+   "get-some-else" [4 nil (fn [probe e default & attrs]
+                             (or (apply get-some-attribute probe e attrs) [nil default])) :source]
    "missing?" [3 3 missing? :source]
    "get-else" [4 4 get-else :source]})
 

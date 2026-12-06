@@ -4,7 +4,7 @@
 (defn- invalid [binding value]
   (throw (ex-info "Value does not match query input binding" {:binding (p/source binding) :value value})))
 
-(defn- bindings [binding]
+(defn bindings [binding]
   (cond
     (instance? datalevin.parser.BindScalar binding)
     (let [v (:variable binding)]
@@ -14,7 +14,7 @@
     (instance? datalevin.parser.BindTuple binding) (into #{} (mapcat bindings) (:bindings binding))
     :else (invalid binding nil)))
 
-(defn- expand [row binding input]
+(defn expand [row binding input]
   (cond
     (instance? datalevin.parser.BindScalar binding)
     (let [v (:symbol (:variable binding))]

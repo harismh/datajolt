@@ -2,6 +2,7 @@
   "Positive Datalog patterns over an immutable entity and attribute/value snapshot."
   (:require [datalevin.jolt.expressions :as expr]
             [datalevin.jolt.query.rules :as rule-engine]
+            [datalevin.jolt.query.branches :as branches]
             [datalevin.jolt.inputs :as inputs]
             [datalevin.jolt.window :as window]
             [datalevin.jolt.aggregate :as agg]
@@ -95,6 +96,8 @@
 
 (defn- compile-clause [clause]
   (cond
+    (branches/logical? clause) (branches/compile-branch clause)
+
     (instance? datalevin.parser.Pattern clause)
     {:kind :pattern :terms (pattern clause)}
 
@@ -111,12 +114,11 @@
     (instance? datalevin.parser.Function clause)
     (if (#{'idoc-match 'fulltext 'vec-neighbors} (:symbol (:fn clause)))
       (compile-source-call clause)
-      (let [binding (:binding clause)]
-        (when-not (and (instance? datalevin.parser.BindScalar binding)
-                       (instance? datalevin.parser.Variable (:variable binding)))
-          (unsupported "function binding (expected a scalar variable)" binding))
-        (assoc (expr/compile-call (:fn clause) (:args clause))
-               :kind :expression :binding (:symbol (:variable binding)))))
+      (let [binding (:binding clause)
+            call (expr/compile-call (:fn clause) (:args clause))]
+        (if (instance? datalevin.parser.BindScalar binding)
+          (assoc call :kind :expression :binding (:symbol (:variable binding)))
+          (assoc call :kind :expression :output binding :bindings (inputs/bindings binding)))))
 
     :else (unsupported "clause" clause)))
 
@@ -210,8 +212,14 @@
           (assoc row binding value)))
       (when value row))))
 
+(def ^:dynamic *nested-evaluator* nil)
+
 (defn- expression-rows [probe row clause]
-  (if-let [{:keys [op inputs outputs]} (:relation clause)]
+  (cond
+    (:logical clause) (*nested-evaluator* clause row)
+    (:output clause) (when-some [value ((:run clause) row probe)]
+                       (inputs/expand row (:output clause) value))
+    :else (if-let [{:keys [op inputs outputs]} (:relation clause)]
     (let [[attr spec options] (mapv #(value-of row %) inputs)
           document-value? (not= :any (first (nth outputs 2)))
           tuples (if (= 'idoc-match op)
@@ -222,7 +230,7 @@
                      (*ranked-query* op attr spec options document-value? false)
                      (unsupported "ranked source" attr)))]
       (keep #(match-row row outputs %) tuples))
-    (when-let [bound (expression-row probe row clause)] [bound])))
+    (when-let [bound (expression-row probe row clause)] [bound]))))
 
 (defn- join-results [probe estimate accumulate result row patterns expressions]
   (if-let [[i clause] (first (keep-indexed (fn [i clause]
@@ -335,7 +343,7 @@
     (when (and (= 1 (count rows)) (instance? datalevin.parser.FindRel qfind)
                (empty? qwith) (not-any? p/aggregate? (p/find-elements qfind))
                (pos-int? qlimit) (or (nil? qoffset) (= 0 qoffset))
-               (not-any? #(= :rule (:kind %)) clauses)
+               (not-any? #(or (= :rule (:kind %)) (:logical %)) clauses)
                (<= (count (filter :relation clauses)) 1))
       (let [alternatives
             (keep-indexed
@@ -446,17 +454,32 @@
                                     (rule-engine/rule-tuples rule-relations (:name clause)))
                              clause))
                          (filter #(contains? #{:pattern :rule} (:kind %)) clauses))
-          expressions (filterv #(= :expression (:kind %)) clauses)
           select-window (window/prepare parsed scalars)
           pattern-vars (into #{} (mapcat (fn [clause]
                                            (keep (fn [[kind x]] (when (= kind :var) x))
                                                  (:terms clause)))
                                          patterns))
-          _ (check-expression-vars (into pattern-vars variables) expressions)
+          available (into pattern-vars variables)
+          expressions (:expressions
+                       (reduce (fn [{:keys [bound] :as state} clause]
+                                 (if (= :expression (:kind clause))
+                                   (let [clause (branches/scope clause bound)]
+                                     (-> state
+                                         (update :bound into (cond-> (:bindings clause #{})
+                                                               (:binding clause) (conj (:binding clause))))
+                                         (update :expressions conj clause)))
+                                   (update state :bound into
+                                           (keep (fn [[kind x]] (when (= :var kind) x)) (:terms clause)))))
+                               {:bound variables :expressions []} clauses))
+          _ (check-expression-vars available expressions)
+          nested (fn [clause row]
+                   (branches/rows clause row scalars rules prepare
+                                  (fn [q params] (execute-with q params probe estimate))))
           collect (fn [accumulate initial]
-                    (reduce (fn [out row]
+                    (binding [*nested-evaluator* nested]
+                      (reduce (fn [out row]
                               (join-results probe estimate accumulate out row patterns expressions))
-                            initial rows))
+                            initial rows)))
           [kind columns] (projection qfind (mapv :symbol (:qwith parsed)))
           direct-rule-results? (and (= kind :variables)
                                     (instance? datalevin.parser.FindRel qfind)
