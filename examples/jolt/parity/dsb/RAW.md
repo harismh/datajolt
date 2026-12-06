@@ -6,7 +6,7 @@ The load admitted 20,130,640 source rows in 602.09 s, including analysis. Proces
 
 We compared independent filesystem clones of the finished raw store and the transactional native store built from the original JVM Datoms. All 6,528 columns matched in path, length and SHA-256, covering 1,185,245,036 bytes. The latter database used native Datalevin `f10c61d568ca665ce84422c924455a95bc80f5bc`. [Every column fingerprint](raw-column-sha256.json.gz) · [Original JVM-fed transactional construction](../jcch/TRANSACTIONAL.md)
 
-Native query compiler `b37e15163b6198e45a2ecd7a98ad614e50351477` emits the original JVM Datalog forms for all 480 SQL instances. The full raw load at `7d92b2e7d79f70d8482a8054d7cde1cf066cc54d` used the same projected attributes for every instance. The original verifier runs on the reopened store.
+Native query compiler `b37e15163b6198e45a2ecd7a98ad614e50351477` emits the original JVM Datalog forms for all 480 SQL instances. The full raw load at `7d92b2e7d79f70d8482a8054d7cde1cf066cc54d` used the same projected attributes for every instance. The original verifier ran on each independently raw-loaded database and produced 480 rows on each engine. The paired checker compared every returned value against the original JVM and the published SQL. Of the 480 rows, 244 contained at least one non-null minimum and 236 contained only nulls. [All actual native, JVM and published rows](raw-three-way.edn.gz) · [Separate raw original driver outputs](raw-original-answers.tar.gz)
 
 Set the v0.8.33 Jolt project source paths to `src` and `benchmarks/tpcds-bench/src` in the source checkout being tested. Set `DATALEVIN_DLMDB_LIBRARY`, `DATALEVIN_JOLT_COLUMN_IMPORTER` and `DATALEVIN_JOLT_COLUMNS_LIBRARY` as in the [native column build](../jcch/TRANSACTIONAL.md). Run with a fresh database directory.
 
@@ -18,3 +18,13 @@ jolt run "$DSB_PARITY/raw-verify.clj" "$SF1" "$NEW_DB" "$SQL_ANSWERS" "$OUT/nati
 ```
 
 For an original JVM capture, run the published `:load` alias from the pinned benchmark, then run the same `raw-verify.clj` in the original JVM project with arguments `"$SF1" "$JVM_DB" "$SQL_ANSWERS" "$OUT/jvm.ednl" jvm "$JVM_SHA"`. The separate [three-way checker](compare-raw.clj) compares each actual native and JVM row to the published SQL answer.
+
+
+## Original verification process measurements
+
+| Runtime | Raw load process s | Raw load peak RSS B | Full answer verifier process s | Verifier peak RSS B |
+|---|---:|---:|---:|---:|
+| Jolt load `7d92b2e7d79f70d8482a8054d7cde1cf066cc54d`, queries `b37e15163b6198e45a2ecd7a98ad614e50351477` | 606.69 | 1,171,750,912 | 187.33 | 926,302,208 |
+| JVM `fc56446e29e0384e4ce5e373c29b6c524c263255` | 293.78 | 2,416,082,944 | 818.07 | 2,616,377,344 |
+
+Each verification process reopened its own store and compiled the 480 SQL inputs with its own implementation. Times include those steps, query execution, row capture, and comparison. They were measured on a shared host.

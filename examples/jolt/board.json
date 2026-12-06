@@ -1179,7 +1179,8 @@
         "JOLT-67"
       ],
       "raw-jcch": "Jolt bb8e7cc580ae8b82313cf9a345ae232be3c94942 completed the raw-native SF1 load and reopened original CLI; 44/44 original normal/skew relations matched JVM fc56446e29e0384e4ce5e373c29b6c524c263255 and independent SQLite. examples/jolt/parity/jcch/raw-cli-bb8e7cc5-fc56446e.tar.gz SHA256 abf677177f4d40b9ad0a06402877e34c7fcb993b15c795098da3cb94a59db2f6. DSB raw/SQL path remains JOLT-67.",
-      "raw-dsb": "Original native SF1 DSB loader at 7d92b2e7d79f70d8482a8054d7cde1cf066cc54d finished all 24 raw files (20130640 source rows, 139693211 reopened facts); all 6528 column keys/1185245036 bytes equal the independent JVM-fed native store. Native b37e1516 compiler produces all 480 original JVM query forms. Full raw-source pipeline and original JVM actual return rows run separately; see dsb/RAW.md."
+      "raw-dsb": "Original native SF1 DSB loader at 7d92b2e7d79f70d8482a8054d7cde1cf066cc54d finished all 24 raw files (20130640 source rows, 139693211 reopened facts); all 6528 column keys/1185245036 bytes equal the independent JVM-fed native store. Native b37e1516 compiler produces all 480 original JVM query forms. Full raw-source pipeline and original JVM actual return rows run separately; see dsb/RAW.md.",
+      "dsb-three-way": "Original raw Jolt 7d92b2e7 loader / b37e15163b6198e45a2ecd7a98ad614e50351477 queries and original raw JVM fc56446e29e0384e4ce5e373c29b6c524c263255 independently passed all 480; all actual returned rows agreed with published SQL (244 non-null minima). examples/jolt/parity/dsb/raw-three-way.edn.gz and raw-original-answers.tar.gz. Default timed bench passes run separately."
     },
     {
       "id": "JOLT-46",
@@ -1253,7 +1254,8 @@
         "JOLT-67"
       ],
       "raw-jcch": "Jolt bb8e7cc580ae8b82313cf9a345ae232be3c94942 completed the raw-native SF1 load and reopened original CLI; 44/44 original normal/skew relations matched JVM fc56446e29e0384e4ce5e373c29b6c524c263255 and independent SQLite. examples/jolt/parity/jcch/raw-cli-bb8e7cc5-fc56446e.tar.gz SHA256 abf677177f4d40b9ad0a06402877e34c7fcb993b15c795098da3cb94a59db2f6. DSB raw/SQL path remains JOLT-67.",
-      "raw-dsb": "Original native SF1 DSB loader at 7d92b2e7d79f70d8482a8054d7cde1cf066cc54d finished all 24 raw files (20130640 source rows, 139693211 reopened facts); all 6528 column keys/1185245036 bytes equal the independent JVM-fed native store. Native b37e1516 compiler produces all 480 original JVM query forms. Full raw-source pipeline and original JVM actual return rows run separately; see dsb/RAW.md."
+      "raw-dsb": "Original native SF1 DSB loader at 7d92b2e7d79f70d8482a8054d7cde1cf066cc54d finished all 24 raw files (20130640 source rows, 139693211 reopened facts); all 6528 column keys/1185245036 bytes equal the independent JVM-fed native store. Native b37e1516 compiler produces all 480 original JVM query forms. Full raw-source pipeline and original JVM actual return rows run separately; see dsb/RAW.md.",
+      "dsb-three-way": "Original raw Jolt 7d92b2e7 loader / b37e15163b6198e45a2ecd7a98ad614e50351477 queries and original raw JVM fc56446e29e0384e4ce5e373c29b6c524c263255 independently passed all 480; all actual returned rows agreed with published SQL (244 non-null minima). examples/jolt/parity/dsb/raw-three-way.edn.gz and raw-original-answers.tar.gz. Default timed bench passes run separately."
     },
     {
       "id": "JOLT-48",
@@ -1710,7 +1712,8 @@
       "owner": "astra",
       "dsb-ownership": "Astra owns raw native DDL, typed tables and original benchmarking entry points; Luna owns SQL and full query compiler execution on JOLT-67.",
       "raw-dsb": "Original native SF1 DSB loader at 7d92b2e7d79f70d8482a8054d7cde1cf066cc54d finished all 24 raw files (20130640 source rows, 139693211 reopened facts); all 6528 column keys/1185245036 bytes equal the independent JVM-fed native store. Native b37e1516 compiler produces all 480 original JVM query forms. Full raw-source pipeline and original JVM actual return rows run separately; see dsb/RAW.md.",
-      "dsb-original-native": "Native b37e15163b6198e45a2ecd7a98ad614e50351477 ran the published original verify-answers on the fully raw-loaded store. All 480 output values matched the original SQL. The separate fresh JVM original store at fc56446e29e0384e4ce5e373c29b6c524c263255 is running its public answers; both original bench default passes are scheduled."
+      "dsb-original-native": "Native b37e15163b6198e45a2ecd7a98ad614e50351477 ran the published original verify-answers on the fully raw-loaded store. All 480 output values matched the original SQL. The separate fresh JVM original store at fc56446e29e0384e4ce5e373c29b6c524c263255 is running its public answers; both original bench default passes are scheduled.",
+      "dsb-three-way": "Original raw Jolt 7d92b2e7 loader / b37e15163b6198e45a2ecd7a98ad614e50351477 queries and original raw JVM fc56446e29e0384e4ce5e373c29b6c524c263255 independently passed all 480; all actual returned rows agreed with published SQL (244 non-null minima). examples/jolt/parity/dsb/raw-three-way.edn.gz and raw-original-answers.tar.gz. Default timed bench passes run separately."
     },
     {
       "id": "JOLT-66",
