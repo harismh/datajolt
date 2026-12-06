@@ -8,12 +8,15 @@
              :threads (parse-long (System/getenv "IDOC_THREADS"))
              :warmup (parse-long (System/getenv "IDOC_WARMUP")) :ops (parse-long (System/getenv "IDOC_OPS"))
              :dir (System/getenv "IDOC_STORE") :keep-db? false :idoc-trace? true)
+      opts (if-let [uri (System/getenv "IDOC_REMOTE_URI")] (assoc opts :dtlv-uri uri) opts)
       report (idoc/run-benchmark opts)
       result (first (:results report))
       n (count (:raw-samples result))]
   (assert (= (:ops opts) n))
   (assert (= :passed (get-in result [:correctness :status])))
-  (assert (pos? (reduce + 0 (map :count (vals (:idoc-trace result))))))
+  ;; Upstream's remote clients do not receive server-local IDoc trace counters.
+  (when-not (= "true" (System/getenv "IDOC_JVM_REMOTE"))
+    (assert (pos? (reduce + 0 (map :count (vals (:idoc-trace result)))))))
   ;; Persist exact protocol and verification data, retaining timings separately.
   (spit (System/getenv "IDOC_RESULT")
         (pr-str (update report :results
