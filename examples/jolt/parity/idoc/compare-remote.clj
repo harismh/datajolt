@@ -18,6 +18,8 @@
                     {:cell name :jolt native-rev :jvm jvm-rev :sample-count (get-in j [:results 0 :sample-count])
                      :schedule (:schedule j) :full-configuration (:configuration j)
                      :correctness (get-in j [:results 0 :correctness])
+                     :jolt-measurement (select-keys (first (:results j)) [:elapsed-ms :throughput-ops-per-second])
+                     :jvm-measurement (select-keys (first (:results v)) [:elapsed-ms :throughput-ops-per-second])
                      :jolt-traces (vec (sort (keys (get-in j [:results 0 :idoc-trace]))))
                      :jvm-traces (vec (sort (keys (get-in v [:results 0 :idoc-trace]))))}))
                 cases)]

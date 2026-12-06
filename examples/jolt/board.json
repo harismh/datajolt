@@ -1047,7 +1047,7 @@
     {
       "id": "JOLT-41",
       "role": "astra",
-      "state": "active",
+      "state": "done",
       "title": "Close IDoc workload parity gaps",
       "requires": [
         "JOLT-33",
@@ -1063,14 +1063,13 @@
         "benchmarks/idoc-bench"
       ],
       "prior-claim": "e0cbe6db242b43ebbf1ce7d52651015b",
-      "verification-pending": "Full original embedded driver at Jolt c5bd90aa27b314e59fb75e9206112811485ae466 and JVM fc56446e29e0384e4ce5e373c29b6c524c263255 passed 12/12 A,C,F × one/four workers × strict/relaxed WAL cells. 48 separate processes. Full schedules, point and update controls and all 20 query controls per cell matched. See examples/jolt/parity/idoc/embedded-captures.json and embedded-captures.tar.gz. Shared remote Datalevin URI remains open.",
       "owner": "astra_jolt",
-      "active-work": "12 original full embedded cases pass; full independent client/server run in progress on 336d40d18ac4eee09e81651c29fad28fb0bfd2c2 and JVM fc56446e29e0384e4ce5e373c29b6c524c263255.",
       "children": [
         "JOLT-52",
         "JOLT-62",
         "JOLT-64"
-      ]
+      ],
+      "verification": "12 original embedded cases and 12 separate-server cases passed. Native embedded c5bd90aa27b314e59fb75e9206112811485ae466, remote 336d40d18ac4eee09e81651c29fad28fb0bfd2c2, original JVM fc56446e29e0384e4ce5e373c29b6c524c263255. 96 independent phase reports plus separate 33000-operation deep functional trace in examples/jolt/parity/idoc/README.md."
     },
     {
       "id": "JOLT-42",
@@ -1613,7 +1612,8 @@
         "JOLT-66"
       ],
       "full-w2-evidence": "Full embedded W2/T4 10,000 transactions passed original accounting. The real remote 8b8cfeba W2/T4 timed out inside :q after 681s. Coordinator reproduced four stale-view full EAV scans and owns indexed historical AVE recovery and the full remote retries.",
-      "remote-w1-t1": "Original remote W1/T1, 1000 warmups and 10000 measured at native d5c3a1ff versus JVM fc56446e29e0384e4ce5e373c29b6c524c263255. Matched original invariants, all five classes, each district payment, 4384 NewOrder commits and 49 rollbacks. Measured 1856.61s vs 76.41s on shared host. Raw outputs and client/server resource captures at b5959193. Remaining W2/T4/10k and W1/T4/100k under coordinator."
+      "remote-w1-t1": "Original remote W1/T1, 1000 warmups and 10000 measured at native d5c3a1ff versus JVM fc56446e29e0384e4ce5e373c29b6c524c263255. Matched original invariants, all five classes, each district payment, 4384 NewOrder commits and 49 rollbacks. Measured 1856.61s vs 76.41s on shared host. Raw outputs and client/server resource captures at b5959193. Remaining W2/T4/10k and W1/T4/100k under coordinator.",
+      "idoc": "All 12 published full remote configurations passed at Jolt 336d40d18ac4eee09e81651c29fad28fb0bfd2c2 vs JVM fc56446e29e0384e4ce5e373c29b6c524c263255; examples/jolt/parity/idoc/remote-full-captures.tar.gz."
     },
     {
       "id": "JOLT-63",
