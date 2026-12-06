@@ -596,7 +596,7 @@
   (locking (.-env conn)
     (let [env (open-env! conn)
           h (lmdb/transact env false header)]
-      (when (and (not (:remote-history h)) (not (:transactional-base h))
+      (when (and (.-path conn) (not (:remote-history h)) (not (:transactional-base h))
                  (not (:sparse-base h)) (history/enabled? (:schema h)))
         (retire-reader! conn false)
         (wal/transact-growing env (constantly true)
@@ -942,7 +942,7 @@
           (let [after (wal/transact-growing env #(empty? @(.-scopes conn))
                         (fn [txn]
                           (let [h (header txn)]
-                            (when-not (and (.-path conn) (= schema (:schema h))
+                            (when-not (and (.-path conn) (= schema (:schema h)) (not (:remote-history h))
                                            (or (:sparse-base h) (zero? (:revision h))))
                               (throw (ex-info "Sparse fill requires a fresh or existing sparse disk store" {})))
                             (let [h (-> h
@@ -1019,6 +1019,7 @@
                       revision (inc (:revision h))]
                   (when-not (and (or (= 0 (:revision h))
                                      (and (:groups prior) (= (:revision h) (:revision prior))))
+                                 (not (:remote-history h))
                                  (not (get-in h [:opts :wal?]))
                                  (not (get-in h [:opts :kv-opts :wal?]))
                                  (column-schema? schema))

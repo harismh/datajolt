@@ -48,7 +48,25 @@
                 (assert (nil? (d/entity @tx 2)))
                 (d/abort-transact tx))
               (assert (= #{[1 10] [2 22] [3 30]} (d/q codes @peer)))
-              (d/transact! owner [[:db/add 1 :item/code 12]])
+              (assert (try
+                        (d/with-transaction [tx owner]
+                          (d/transact! tx [[:db/add 2 :item/id 1]]))
+                        false
+                        (catch Exception _ true)))
+              (assert (= 22 (:item/code (d/entity @peer 2))))
+              (let [ready (promise)
+                    continue (promise)
+                    read-peer (future
+                                (d/with-db peer
+                                  (fn [pinned]
+                                    (deliver ready true)
+                                    @continue
+                                    (d/q codes pinned))))]
+                @ready
+                (try
+                  (d/transact! owner [[:db/add 1 :item/code 12]])
+                  (finally (deliver continue true)))
+                (assert (= #{[1 10] [2 22] [3 30]} @read-peer)))
               (assert (= 10 (:item/code (d/entity old-peer 1))))
               (assert (= 12 (:item/code (d/entity @peer 1))))))
           (d/close owner)
@@ -56,4 +74,19 @@
           (with-open [reopened (d/get-conn path)]
             (assert (= #{[1 12] [2 22] [3 30]} (d/q codes @reopened))))
           (assert (zero? @enumeration)))))))
+(let [[path] *command-line-args*
+      probe (fn [f message]
+              (try (f) false
+                   (catch Exception e (= message (ex-message e)))))]
+  (with-open [conn (d/create-conn (str path "-layout")
+                                 {:id {:db/valueType :db.type/long}})]
+    (d/enable-bounded-remote-writes! conn)
+    (assert (probe #(binding [d/*sparse-fill* true]
+                      (d/fill-db @conn [(d/datom 1 :id 1)]))
+                   "Sparse fill requires a fresh or existing sparse disk store"))
+    (assert (probe #(d/fill-transactional-columns! conn "unused" 0)
+                   "Typed Datom admission requires a supported single-valued schema without ordinary writes or WAL"))
+    (assert (zero? (:revision @conn)))))
+
 (println "BOUNDED-TRANSACTIONAL-HISTORY-VERIFIED")
+(shutdown-agents)
