@@ -1,0 +1,12 @@
+{:revision "e9700dfc24107834b9bc5ebbbe86a81ced66016a"
+ :jvm-reference "fc56446e29e0384e4ce5e373c29b6c524c263255"
+ :runtime "Jolt v0.8.33"
+ :parameter-schedule-sha256 "78a0fbacddb0a7c230fdf212308666d182b00fb41c2cc65c824434eb0e8ca7ac"
+ :database-revision 18
+ :facts 55076359
+ :phase :warmup
+ :typed {:id "IC5", :rows 20, :matched true, :query-ms 221320.241}
+ :result-sha256 "9b70bee7e301fc7ef0a728f96fe6f22caafaddaa19865ffca1c774b96d646a3d"
+ :raw-csv-byte-match "bridge-ic5-9e26bb71-rows.csv"
+ :wall-seconds 225.09
+ :max-rss-bytes 1529413632}
