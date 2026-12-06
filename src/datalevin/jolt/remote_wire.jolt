@@ -6,6 +6,7 @@
            [java.net Socket]))
 
 (def version 1)
+(def default-timeout-ms 300000)
 (def max-frame-bytes (* 16 1024 1024))
 (def ^:private magic 0x4a4c5431)
 (def ^:private max-depth 128)

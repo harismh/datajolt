@@ -91,7 +91,7 @@
   (let [{:keys [pool-size read-cache-limit time-out] :as client} (:client-opts options)
         ms (or time-out
                (some-> (System/getenv "DATALEVIN_JOLT_REMOTE_TIMEOUT_MS") parse-long)
-               300000)]
+               wire/default-timeout-ms)]
     (when-not (and (or (nil? client) (map? client))
                    (every? #{:pool-size :read-cache-limit :time-out} (keys client))
                    (or (nil? pool-size) (= 1 pool-size))

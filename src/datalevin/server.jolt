@@ -182,9 +182,15 @@
              (wire/write! streams (wire/failure e))
              (throw e))))))
 
-(defn- scope-loop! [{:keys [streams] :as session}]
+(defn- scope-loop! [{:keys [streams socket] :as session}]
   (loop []
-    (let [message (wire/read! streams)]
+    (let [message (try (wire/read! streams)
+                       (catch Exception e
+                         ;; The client has received the scope opening. After an
+                         ;; incomplete read there is no request to reply to.
+                         ;; Closing also unwinds the held transaction.
+                         (.close ^Socket socket)
+                         (throw e)))]
       (case (:op message)
         :scope-finish :commit
         :scope-abort :abort
@@ -197,7 +203,7 @@
         before (set (keys @views))
         opened (fn [value] (wire/write! streams {:value value}) (vreset! opened? true))
         nested (assoc session :scoped? true)]
-    (.setSoTimeout ^Socket socket 15000)
+    (.setSoTimeout ^Socket socket wire/default-timeout-ms)
     (try
       (case kind
         :with-db
@@ -232,7 +238,8 @@
           (throw e)))
       (finally
         (swap! views #(select-keys % before))
-        (.setSoTimeout ^Socket socket session-idle-ms)))))
+        (when-not (.isClosed ^Socket socket)
+          (.setSoTimeout ^Socket socket session-idle-ms))))))
 
 (defn- dispatch! [{:keys [kind handle pinned tx update-value scoped?] :as session}
                   {:keys [op args view]}]
@@ -313,7 +320,9 @@
     (if-not (compare-and-set! update-value ::unset args)
       (fail :remote/operation "The update value is already set"))
 
-    :else (fail :remote/unsupported "Unsupported operation for this remote store or scope")))
+    :else (throw (ex-info "Unsupported operation for this remote store or scope"
+                          {:error :remote/unsupported :operation op :store-type kind
+                           :scope (cond tx :transaction pinned :read update-value :update :else :session)}))))
 
 (defn- run-session! [^Socket socket streams root pool users]
   (let [account (login! users (wire/read! streams 8192))]
