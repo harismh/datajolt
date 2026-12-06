@@ -5,6 +5,7 @@
 #include "join_domain.hpp"
 #include "ref_access.hpp"
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstring>
 #include <iomanip>
@@ -19,6 +20,9 @@
 #include <set>
 #include <sstream>
 #include <unordered_map>
+#ifdef DTLV_TRANSACTIONAL
+#include "dlmdb.h"
+#endif
 using namespace bulk;
 namespace {
 struct Store {
@@ -26,8 +30,11 @@ struct Store {
   RefAccess references;
   Mapping strings;
   std::map<std::string, std::unique_ptr<Column>> columns;
-  explicit Store(const fs::path &dir) : strings(dir / "strings.bin") {
-    std::ifstream f(dir / "catalog.tsv");
+  explicit Store(const fs::path &dir) : Store(BlobSource(dir)) {}
+  explicit Store(const BlobSource &source) : strings(source, "strings.bin") {
+    Mapping catalog(source, "catalog.tsv");
+    require(catalog.size != 0, "Empty bulk catalog");
+    std::istringstream f(std::string(catalog.data, catalog.size));
     std::string line, version, trailing;
     uint64_t facts = 0, total = 0;
     require(bool(std::getline(f, line)), "Invalid bulk catalog");
@@ -58,7 +65,7 @@ struct Store {
               "Invalid attribute");
       require(n <= facts - total, "Incomplete bulk catalog");
       columns[name] =
-          std::make_unique<Column>(dir, a++, name, type, width, lo, hi, n);
+          std::make_unique<Column>(source, a++, name, type, width, lo, hi, n);
       total += n;
     }
     require(f.eof() && total == facts && !columns.empty(),
@@ -1430,3 +1437,118 @@ extern "C" const char *dtlv_bulk_query(void *ptr, const char *wire) {
   }
   return result.c_str();
 }
+
+#ifdef DTLV_TRANSACTIONAL
+extern "C" void *dtlv_bulk_open_txn(MDB_txn *txn, MDB_dbi dbi) {
+  try {
+    return new Store(BlobSource([txn, dbi](std::string_view name) {
+      std::string key = "column/" + std::string(name);
+      MDB_val k{key.size(), key.data()}, v{};
+      int rc = mdb_get(txn, dbi, &k, &v);
+      require(rc == 0, "Cannot borrow column " + std::string(name) + ": " +
+                           mdb_strerror(rc));
+      return std::string_view(static_cast<const char *>(v.mv_data), v.mv_size);
+    }));
+  } catch (const std::exception &e) {
+    result = e.what();
+    return nullptr;
+  }
+}
+
+extern "C" const char *dtlv_bulk_summary(void *ptr) {
+  try {
+    const auto &store = *static_cast<Store *>(ptr);
+    uint64_t facts = 0, highest = 0;
+    std::string schema = "{";
+    for (const auto &[name, c] : store.columns) {
+      uint64_t occupied = 0;
+      for (size_t i = 0; i < c->present.size; ++i)
+        occupied += std::popcount(static_cast<unsigned char>(c->present.data[i]));
+      require(occupied == c->count, "Invalid occupancy count in " + name);
+      if (c->count && (c->hi - c->lo + 1) % 8) {
+        const auto used = (c->hi - c->lo + 1) % 8;
+        require((static_cast<unsigned char>(c->present.data[c->present.size - 1]) >> used) == 0,
+                "Invalid occupancy tail in " + name);
+      }
+      facts += occupied;
+      highest = std::max(highest, c->hi);
+      schema += name + " ";
+      switch (c->type) {
+      case 's': schema += ":db.type/string "; break;
+      case 'l': schema += ":db.type/long "; break;
+      case 'r': schema += ":db.type/ref "; break;
+      case 'd': schema += ":db.type/double "; break;
+      default: throw std::runtime_error("Invalid transactional column type");
+      }
+    }
+    result = "{:facts " + std::to_string(facts) + " :high-id " +
+             std::to_string(highest) + " :schema " + schema + "}}";
+  } catch (const std::exception &e) {
+    result = "!" + std::string(e.what());
+  }
+  return result.c_str();
+}
+
+static std::string entity_edn(const Store &store, uint64_t eid) {
+  std::string row = "{";
+  for (const auto &[name, c] : store.columns)
+    if (c->has(eid))
+      row += name + " #{" + Plan::print(cell(store, c.get(), eid)) + "} ";
+  return row + "}";
+}
+
+extern "C" const char *dtlv_bulk_entity(void *ptr, uint64_t eid) {
+  try {
+    result = entity_edn(*static_cast<Store *>(ptr), eid);
+  } catch (const std::exception &e) {
+    result = "!" + std::string(e.what());
+  }
+  return result.c_str();
+}
+
+extern "C" const char *dtlv_bulk_entities(void *ptr) {
+  try {
+    const auto &store = *static_cast<Store *>(ptr);
+    std::vector<std::pair<uint64_t, uint64_t>> extents;
+    for (const auto &[name, c] : store.columns)
+      if (c->count)
+        extents.emplace_back(c->lo, c->hi);
+    std::sort(extents.begin(), extents.end());
+    std::vector<std::pair<uint64_t, uint64_t>> merged;
+    for (auto extent : extents) {
+      if (merged.empty() || merged.back().second + 1 < extent.first)
+        merged.push_back(extent);
+      else
+        merged.back().second = std::max(merged.back().second, extent.second);
+    }
+    result = "{";
+    for (auto [lower, upper] : merged)
+      for (auto eid = lower; eid <= upper; ++eid) {
+        auto row = entity_edn(store, eid);
+        if (row.size() > 2)
+          result += std::to_string(eid) + " " + row + " ";
+      }
+    result += "}";
+  } catch (const std::exception &e) {
+    result = "!" + std::string(e.what());
+  }
+  return result.c_str();
+}
+
+extern "C" int dtlv_bulk_write_file(MDB_txn *txn, MDB_dbi dbi,
+                                      const char *name, const char *path) {
+  try {
+    Mapping input(path);
+    std::string key = "column/" + std::string(name);
+    MDB_val k{key.size(), key.data()};
+    MDB_val v{input.size, const_cast<char *>(input.data)};
+    int rc = mdb_put(txn, dbi, &k, &v, MDB_NOOVERWRITE);
+    if (rc)
+      result = mdb_strerror(rc);
+    return rc;
+  } catch (const std::exception &e) {
+    result = e.what();
+    return EIO;
+  }
+}
+#endif

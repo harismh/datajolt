@@ -4,6 +4,7 @@
 #include <fcntl.h>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <stdexcept>
 #include <string>
@@ -21,11 +22,32 @@ inline void require(bool ok, const std::string &msg) {
     throw std::runtime_error(msg);
 }
 
+struct BlobSource {
+  fs::path directory;
+  std::function<std::string_view(std::string_view)> borrow;
+
+  explicit BlobSource(fs::path directory) : directory(std::move(directory)) {}
+  explicit BlobSource(std::function<std::string_view(std::string_view)> borrow)
+      : borrow(std::move(borrow)) {}
+};
+
 struct Mapping {
   int fd = -1;
   const char *data = nullptr;
   size_t size = 0;
-  explicit Mapping(const fs::path &file) {
+  explicit Mapping(const fs::path &file) { open(file); }
+  Mapping(const BlobSource &source, const std::string &name) {
+    if (source.borrow) {
+      const auto bytes = source.borrow(name);
+      data = bytes.data();
+      size = bytes.size();
+    } else {
+      open(source.directory / name);
+    }
+  }
+
+private:
+  void open(const fs::path &file) {
     fd = ::open(file.c_str(), O_RDONLY);
     require(fd >= 0, "Cannot open " + file.string());
     struct stat s{};
@@ -43,10 +65,11 @@ struct Mapping {
       data = static_cast<const char *>(p);
     }
   }
+public:
   Mapping(const Mapping &) = delete;
   Mapping &operator=(const Mapping &) = delete;
   ~Mapping() {
-    if (data)
+    if (fd >= 0 && data)
       munmap(const_cast<char *>(data), size);
     if (fd >= 0)
       ::close(fd);
@@ -66,9 +89,12 @@ struct Column {
       : Column(dir, a, std::move(n), t, 8, l, h, c) {}
   Column(const fs::path &dir, int a, std::string n, char t, uint8_t bytes,
          uint64_t l, uint64_t h, uint64_t c)
+      : Column(BlobSource(dir), a, std::move(n), t, bytes, l, h, c) {}
+  Column(const BlobSource &source, int a, std::string n, char t, uint8_t bytes,
+         uint64_t l, uint64_t h, uint64_t c)
       : name(std::move(n)), type(t), value_bytes(bytes), lo(l), hi(h), count(c),
-        values(dir / (std::to_string(a) + ".v")),
-        present(dir / (std::to_string(a) + ".b")) {
+        values(source, std::to_string(a) + ".v"),
+        present(source, std::to_string(a) + ".b") {
     require(valid_value_width(type, value_bytes), "Invalid value width in " + name);
     require(hi >= lo && (!count || hi - lo < UINT64_MAX),
             "Invalid entity domain in " + name);

@@ -279,6 +279,14 @@
                           (str "A " (:symbol (:fn element)) " " (expr (:symbol (first (:args element))))))
                         (analytic-shape qm qfind qwith)))))))
 
+(defn execute-in [run form args]
+  (if-let [physical (plan form args #(execute-in run % []))]
+    (let [result (run physical)]
+      (if (.startsWith result "!")
+        (throw (ex-info (subs result 1) {:query form}))
+        (edn/read-string result)))
+    []))
+
 (defn- run-plan [db handle physical form]
   (locking db
     (when-not @handle (throw (ex-info "Bulk database is closed" {})))

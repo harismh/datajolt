@@ -34,7 +34,7 @@
 (def ^:private not-found -30798)
 (def ^:dynamic *record-mutation* nil)
 
-(defn- check [op rc]
+(defn check [op rc]
   (when-not (zero? rc)
     (throw (ex-info (str op ": " (error-text rc)) {:op op :code rc}))))
 
