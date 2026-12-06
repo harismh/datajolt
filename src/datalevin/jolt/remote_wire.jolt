@@ -2,7 +2,7 @@
   "Framed loopback protocol shared by the native client and server."
   (:require [clojure.edn :as edn]
             [clojure.walk :as walk])
-  (:import [java.io DataInputStream DataOutputStream]
+  (:import [java.io ByteArrayInputStream ByteArrayOutputStream DataInputStream DataOutputStream]
            [java.net Socket]))
 
 (def version 1)
@@ -10,6 +10,7 @@
 (def max-frame-bytes (* 16 1024 1024))
 (def ^:private magic 0x4a4c5431)
 (def ^:private max-depth 128)
+(def ^:private page-magic 0x4a4c5031)
 
 (defn streams [^Socket socket]
   (.setTcpNoDelay socket true)
@@ -49,29 +50,96 @@
         :else (throw (ex-info "Unsupported remote value" {:error :remote/value}))))
     value))
 
-(defn write! [{:keys [^DataOutputStream out]} value]
-  (let [frame (.getBytes ^String (pr-str (encode value)) "UTF-8")
-        size (alength frame)]
+(defn- write-frame! [^DataOutputStream out signature ^bytes frame]
+  (let [size (alength frame)]
     (when-not (<= 1 size max-frame-bytes)
       (throw (ex-info "Remote frame exceeds the size limit" {:error :remote/frame})))
-    (.writeInt out magic)
+    (.writeInt out signature)
     (.writeInt out size)
     (.write out frame)
     (.flush out)))
 
+(defn write! [{:keys [out]} value]
+  (write-frame! out magic (.getBytes ^String (pr-str (encode value)) "UTF-8")))
+
+(defn- string-page? [page]
+  (and (vector? page)
+       (every? (fn [row]
+                 (and (vector? row) (= 2 (count row)) (string? (nth row 0))
+                      (vector? (nth row 1)) (every? string? (nth row 1))))
+               page)))
+
+(defn- check-page-size! [size]
+  (when (> size max-frame-bytes)
+    (throw (ex-info "Remote frame exceeds the size limit" {:error :remote/frame}))))
+
+(defn- write-page-string! [^DataOutputStream out ^String text]
+  (let [encoded (.getBytes text "UTF-8")
+        size (alength ^bytes encoded)]
+    (check-page-size! (+ (.size out) 4 size))
+    (.writeInt out size)
+    (.write out ^bytes encoded)))
+
+(defn write-page! [{:keys [out] :as streams} {:keys [value] :as response}]
+  (if (and (not (:failed response)) (string-page? value))
+    (let [buffer (ByteArrayOutputStream.)
+          payload (DataOutputStream. buffer)]
+      (.writeInt payload (count value))
+      (doseq [[key fields] value]
+        (write-page-string! payload key)
+        (check-page-size! (+ (.size payload) 4))
+        (.writeInt payload (count fields))
+        (doseq [field fields] (write-page-string! payload field)))
+      (write-frame! out page-magic (.toByteArray buffer)))
+    (write! streams response)))
+
+(defn- page-count [^DataInputStream in bytes-per-entry]
+  (let [n (.readInt in)]
+    (when-not (<= 0 n (quot (.available in) bytes-per-entry))
+      (throw (ex-info "Invalid remote page count" {:error :remote/frame})))
+    n))
+
+(defn- read-page-string [^DataInputStream in ^bytes frame]
+  (let [n (page-count in 1)
+        start (- (alength frame) (.available in))]
+    (.skipBytes in n)
+    (String. frame (int start) (int n) "UTF-8")))
+
+(defn- read-string-page [^bytes frame]
+  (let [in (DataInputStream. (ByteArrayInputStream. frame))
+        rows (page-count in 8)
+        page (loop [i 0 page (transient [])]
+               (if (= i rows)
+                 (persistent! page)
+                 (let [key (read-page-string in frame)
+                       fields (page-count in 4)
+                       values (loop [j 0 values (transient [])]
+                                (if (= j fields)
+                                  (persistent! values)
+                                  (recur (inc j) (conj! values (read-page-string in frame)))))]
+                   (recur (inc i) (conj! page [key values])))))]
+    (when-not (zero? (.available in))
+      (throw (ex-info "Unexpected bytes after remote page" {:error :remote/frame})))
+    {:value page}))
+
 (defn read!
   ([streams] (read! streams max-frame-bytes))
-  ([{:keys [^DataInputStream in]} maximum]
-  (when-not (= magic (.readInt in))
-    (throw (ex-info "Expected Jolt remote protocol JLT1" {:error :remote/protocol})))
-  (let [size (.readInt in)]
-    (when-not (<= 1 size maximum)
-      (throw (ex-info "Invalid remote frame length" {:error :remote/frame})))
-    (let [frame (byte-array size)]
-      (.readFully in frame)
-      (let [text (String. ^bytes frame "UTF-8")]
-        (check-depth text)
-        (edn/read-string {:readers {'jolt/bytes byte-array}} text))))))
+  ([streams maximum] (read! streams maximum false))
+  ([{:keys [^DataInputStream in]} maximum allow-page?]
+   (let [signature (.readInt in)
+         page? (= signature page-magic)]
+     (when-not (or (= signature magic) (and allow-page? page?))
+       (throw (ex-info "Expected Jolt remote protocol JLT1" {:error :remote/protocol})))
+     (let [size (.readInt in)]
+       (when-not (<= 1 size maximum)
+         (throw (ex-info "Invalid remote frame length" {:error :remote/frame})))
+       (let [frame (byte-array size)]
+         (.readFully in frame)
+         (if page?
+           (read-string-page frame)
+           (let [text (String. ^bytes frame "UTF-8")]
+             (check-depth text)
+             (edn/read-string {:readers {'jolt/bytes byte-array}} text))))))))
 
 (defn failure [e]
   {:failed true

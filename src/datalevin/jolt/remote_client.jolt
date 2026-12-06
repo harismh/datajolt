@@ -42,7 +42,9 @@
   (try
     (let [streams (.-streams session)]
       (wire/write! streams request)
-      (wire/read! streams))
+      (if (:string-page request)
+        (wire/read! streams wire/max-frame-bytes true)
+        (wire/read! streams)))
     (catch Exception e
       (disconnect! session)
       (throw (ex-info "Remote transport failed"
@@ -68,8 +70,13 @@
 (defn call! [target op & args]
   (let [session (session-of target)]
     (locking session
-      (wire/result (exchange! session {:op op :args args
-                                       :view (when (view? target) (.-token ^View target))})))))
+      (wire/result
+        (exchange! session
+          (cond-> {:op op :args args :view (when (view? target) (.-token ^View target))}
+            (and (= op :get-first-n) (handle? target) (= :kv (.-kind ^Handle target))
+                 (= :string (nth args 3 nil)) (= :data (nth args 4 nil))
+                 (not (nth args 5 nil)))
+            (assoc :string-page true)))))))
 
 (defn- uri-options [s]
   (let [uri (try (URI. s)

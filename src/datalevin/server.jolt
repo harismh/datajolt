@@ -174,13 +174,15 @@
 
 (declare dispatch!)
 
-(defn- response! [streams f]
-  (let [response (try {:value (f)} (catch Exception e (wire/failure e)))]
-    (try (wire/write! streams response)
-         (catch clojure.lang.ExceptionInfo e
-           (if (#{:remote/value :remote/frame} (:error (ex-data e)))
-             (wire/write! streams (wire/failure e))
-             (throw e))))))
+(defn- response!
+  ([streams f] (response! streams false f))
+  ([streams string-page? f]
+   (let [response (try {:value (f)} (catch Exception e (wire/failure e)))]
+     (try ((if string-page? wire/write-page! wire/write!) streams response)
+          (catch clojure.lang.ExceptionInfo e
+            (if (#{:remote/value :remote/frame} (:error (ex-data e)))
+              (wire/write! streams (wire/failure e))
+              (throw e)))))))
 
 (defn- scope-loop! [{:keys [streams socket] :as session}]
   (loop []
@@ -346,6 +348,7 @@
               (response! streams release!)
               (do
                 (response! streams
+                  (and (= :kv (:kind session)) (= :get-first-n op) (true? (:string-page message)))
                   #(case op
                      :with-db (if (= :datalog (:kind session))
                                 (scope! session op args)
