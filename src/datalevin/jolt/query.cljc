@@ -295,7 +295,8 @@
 (defn- join-results [probe estimate accumulate result row patterns expressions]
   (if-let [[i clause] (first (keep-indexed (fn [i clause]
                                             (when (and (every? #(contains? row %) (:vars clause))
-                                                       (not (defer-reach? row clause patterns)))
+                                                       (not (defer-reach? row clause patterns))
+                                                       (not (bound-rules/defer-scoring? clause row patterns)))
                                               [i clause]))
                                           expressions))]
     (let [remaining (into (subvec expressions 0 i) (subvec expressions (inc i)))]
@@ -625,8 +626,9 @@
           nested (fn [clause row]
                    (let [execute (fn [q params] (execute-with q params probe estimate))]
                      (if (:bound-rule clause)
-                       (bound-rules/rows clause row prepare execute match-row)
-                       (branches/rows clause row scalars rules prepare execute branch-results anti-cache))))
+                       (bound-rules/rows clause row prepare execute match-row probe restricted)
+                       (or (bound-rules/score-rows clause row probe restricted scalars)
+                           (branches/rows clause row scalars rules prepare execute branch-results anti-cache)))))
           collect (fn [accumulate initial]
                     (binding [*nested-evaluator* nested]
                       (reduce (fn [out row]
