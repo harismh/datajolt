@@ -1111,7 +1111,8 @@
       "sources": [
         "benchmarks/tpcc-bench"
       ],
-      "checkpoint": "Native Jolt a79cd3e2 / JVM fc56446e both completed 100000 measured original TPC-C transactions after 4000 warmups, one warehouse and four terminals, strict embedded WAL: 45173 NewOrders, 44714 commits, 459 expected rollbacks. All original order/district/payment invariants passed. Full row receipts: examples/jolt/parity/tpcc/{a79cd3e2,fc56446e}-4-terminal.edn. One-terminal and client/server modes remain. Single-terminal native Jolt a79cd3e2 and JVM fc56446e also passed all 100000 measured and 1000 warmup, all 5 complete transaction counts and accounting. 45150 NewOrders, 44701 commits, 449 rollbacks; only remote remains for the two terminal configurations."
+      "checkpoint": "Native Jolt a79cd3e2 / JVM fc56446e both completed 100000 measured original TPC-C transactions after 4000 warmups, one warehouse and four terminals, strict embedded WAL: 45173 NewOrders, 44714 commits, 459 expected rollbacks. All original order/district/payment invariants passed. Full row receipts: examples/jolt/parity/tpcc/{a79cd3e2,fc56446e}-4-terminal.edn. One-terminal and client/server modes remain. Single-terminal native Jolt a79cd3e2 and JVM fc56446e also passed all 100000 measured and 1000 warmup, all 5 complete transaction counts and accounting. 45150 NewOrders, 44701 commits, 449 rollbacks; only remote remains for the two terminal configurations.",
+      "additional-controls": "Coordinator /root owns the original scalar/reference controls, W1/T1 and cross-warehouse W2/T4 for 10,000 transactions in embedded and remote modes; those differ from the already accepted embedded W1 100,000-transaction configurations."
     },
     {
       "id": "JOLT-45",
@@ -1184,7 +1185,8 @@
       ],
       "claim": "Astra assumed full gates after Sol delivered canonical primitives",
       "verification-pending": "Full canonical STATS transactional ingestion at Jolt 12c7e8aa21d20959a61c46bdf5a38e3658bc5e4d and upstream source/JVM fc56446e29e0384e4ce5e373c29b6c524c263255: 1,029,842 rows and 4,945,922 facts after close/reopen. See parity/loader/stats-full-observed.edn. Remaining large loaders, bounded ingestion, full JOB and transactional count execution are separate gates.",
-      "transactional-owner": "coordinator /root, full 146 transactional counts at the correct exposed revision, independent stale/updated read checks."
+      "transactional-owner": "coordinator /root, full 146 transactional counts at the correct exposed revision, independent stale/updated read checks.",
+      "stats-complete": "Original full transactional CLI, Jolt b5a417e2675c1a05e005b8d4f806c53135baac96 vs JVM fc56446e29e0384e4ce5e373c29b6c524c263255 matched all 146 on fresh loads and separate-process reopens (0c989715). Continue canonical DSB/JCC-H on JOLT-63."
     },
     {
       "id": "JOLT-48",
@@ -1522,7 +1524,8 @@
         "examples/jolt/parity/remote/**"
       ],
       "accept": "Start a separately owned process at a real loopback dtlv:// URI with credentials, path isolation, explicit handle close, transaction commit/abort and disconnect ownership. Cover named KV get/put/atomic update, prepared reads, Datalog queries and explicit transactions with read-your-writes for IDoc, TPC-C, YCSB and any documented write mode. Probe the original wire/version negotiation and record exact interoperability scope. Compare embedded/remote & original JVM rows, remote strict/relaxed acknowledgement, multi-client isolation and reconnect. Keep remote modes open until each workload passes its full original checks.",
-      "checkpoint": "0edeb818 checks embedded YCSB E at Jolt 568871c6596677f3bd7dacb526b19bdfdd7c0d63 against JVM fc56446e29e0384e4ce5e373c29b6c524c263255. Native remote client/server is independently required for JOLT-41, 44, 46 and this card."
+      "checkpoint": "0edeb818 checks embedded YCSB E at Jolt 568871c6596677f3bd7dacb526b19bdfdd7c0d63 against JVM fc56446e29e0384e4ce5e373c29b6c524c263255. Native remote client/server is independently required for JOLT-41, 44, 46 and this card.",
+      "tpcc-controls": "Run genuine remote URI/server W1/T1 and W2/T4 scalar/reference, 10,000 each, and full documented W1/T4; compare cross-warehouse amounts, districts and stock metrics with original JVM fc56446e."
     },
     {
       "id": "JOLT-63",

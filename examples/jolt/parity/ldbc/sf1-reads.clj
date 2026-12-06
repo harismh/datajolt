@@ -9,7 +9,7 @@
   (let [{:keys [cases]} (edn/read-string (slurp "typed-jvm.edn"))
         definitions (into {} (map (fn [item] [(keyword (str/lower-case (:name item))) item]))
                           (concat ic/all-queries is/all-queries))
-        oracle (edn/read-string (slurp "sf1-recorded-jvm-rows.edn"))]
+        oracle (into {} (map edn/read-string) (str/split-lines (slurp "sf1-exact-fc56446e.ednl")))]
     (with-open [conn (d/get-conn dir)]
       (d/with-db conn
         (fn [db]

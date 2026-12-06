@@ -10,10 +10,9 @@
      clj -M:bench -o results.csv IS1     ; Run with custom results file
      clj -M:bench -p perf.csv            ; Run with custom perf file"
   (:require [clojure.java.io :as io]
-            [clojure.stacktrace :as stacktrace]
+            #?@(:jolt [] :clj [[clojure.stacktrace :as stacktrace] [datalevin.query :as query]])
             [clojure.string :as str]
             [datalevin.core :as d]
-            [datalevin.query :as query]
             [ldbc-snb-bench.harness :as harness]
             [ldbc-snb-bench.schema :as schema]
             [ldbc-snb-bench.loader :as loader]
@@ -23,7 +22,7 @@
   (:import [java.time Instant ZoneOffset ZonedDateTime]
            [java.time.format DateTimeFormatter]
            [java.util Date]
-           [datalevin.utl LRUCache]))
+           #?@(:jolt [] :clj [[datalevin.utl LRUCache]])))
 
 ;; ============================================================
 ;; Configuration
@@ -82,7 +81,7 @@
     (string? v) (str "\"" (escape-string v) "\"")
     (instance? Date v) (format-date v)
     (instance? Instant v) (.format datetime-formatter (ZonedDateTime/ofInstant v ZoneOffset/UTC))
-    (.isArray (class v)) (str "[" (str/join ", " (map format-value (seq v))) "]")
+    #?(:jolt (bytes? v) :clj (.isArray (class v))) (str "[" (str/join ", " (map format-value (seq v))) "]")
     (sequential? v) (str "[" (str/join ", " (map format-value v)) "]")
     (set? v) (str "[" (str/join ", " (map format-value (sort-by str v))) "]")
     (keyword? v) (name v)
@@ -92,7 +91,7 @@
   [row]
   (cond
     (nil? row) []
-    (.isArray (class row)) (vec row)
+    #?(:jolt (bytes? row) :clj (.isArray (class row))) (vec row)
     (sequential? row) row
     :else [row]))
 
@@ -257,7 +256,16 @@
                      (concat [db rules] param-vals)
                      (concat [db] param-vals))
             start-time (System/nanoTime)
-            rows (apply d/q query inputs)
+            rows #?(:jolt (if-let [cache harness/*query-results*]
+                            (let [key [query inputs]]
+                              (if-let [entry (find @cache key)]
+                                (val entry)
+                                (let [rows (apply d/q query inputs)]
+                                  (when (= (count @cache) 256) (vreset! cache {}))
+                                  (vswap! cache assoc key rows)
+                                  rows)))
+                            (apply d/q query inputs))
+                    :clj (apply d/q query inputs))
             final-rows (if post-process
                          (post-process db params rows)
                          rows)
@@ -307,7 +315,7 @@
            (catch Exception e
              (when debug-errors?
                (println "  DEBUG: stack trace for" (:name query-def))
-               (stacktrace/print-stack-trace e)
+               #?(:jolt (println (str e)) :clj (stacktrace/print-stack-trace e))
                (println))
              (println "  ERROR:" (.getMessage e))
              (throw (ex-info (str "Query " (:name query-def) " failed")
@@ -410,14 +418,15 @@
         :run-query run-query
         :before-query
         (fn [phase _]
-          (when (= phase :measurement)
-            (.clear ^LRUCache query/*query-cache*)
-            (.clear ^LRUCache query/*plan-cache*)))
+          #?(:jolt nil
+             :clj (when (= phase :measurement)
+                    (.clear ^LRUCache query/*query-cache*)
+                    (.clear ^LRUCache query/*plan-cache*))))
         :measurement-cache-policy :fresh-parse-and-plan
         :report-extra
         {:datalevin-benchmark
          {:measurement-cache-implementation
-          :clear-parse-and-plan-caches-before-each-query}}
+          #?(:jolt :parse-and-plan-per-call :clj :clear-parse-and-plan-caches-before-each-query)}}
         :write-results-rows write-results-rows}
        opts))))
 

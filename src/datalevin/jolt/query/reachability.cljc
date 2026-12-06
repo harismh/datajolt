@@ -66,20 +66,36 @@
 (defn- known? [bound [kind x]]
   (or (= kind :constant) (and (= kind :var) (contains? bound x))))
 
+(defn- term-value [row [kind value]]
+  (if (= kind :var) (get row value) value))
+
 (defn- attach [clause bound {:keys [attr forward? terminal]}]
   (let [[left right] (:terms clause)
         left? (known? bound left)
         anchor (if left? left right)
-        vars (into #{} (keep #(when (= :var (first %)) (second %))) (:terms clause))]
+        opposite (if left? right left)
+        vars (into #{} (keep #(when (= :var (first %)) (second %))) (:terms clause))
+        cache (volatile! {})]
     (when (and (= 2 (count (:terms clause))) (known? bound anchor))
       (assoc clause :kind :expression :vars (if (= :var (first anchor)) #{(second anchor)} #{})
              :bindings vars
              :reach (fn [probe row]
-                      (let [v (if (= :var (first anchor)) (get row (second anchor)) (second anchor))]
-                        (when (or left? (nil? terminal) (marked? probe terminal v))
-                          (let [found (endpoints probe attr (if left? forward? (not forward?)) v)
-                                valid (if (and left? terminal) (filter #(marked? probe terminal %) found) found)]
-                            (map (fn [other] (if left? [v other] [other v])) valid)))))))))
+                      (let [v (term-value row anchor)
+                            found (or (get @cache v)
+                                      (let [all (if (or left? (nil? terminal) (marked? probe terminal v))
+                                                  (endpoints probe attr (if left? forward? (not forward?)) v)
+                                                  #{})
+                                            valid (if (and left? terminal)
+                                                    (into #{} (filter #(marked? probe terminal %)) all) all)]
+                                        (when (<= (count valid) 2048)
+                                          (when (= (count @cache) 64) (vreset! cache {}))
+                                          (vswap! cache assoc v valid))
+                                        valid))
+                            tuple (fn [other] (if left? [v other] [other v]))]
+                        (if (known? row opposite)
+                          (let [wanted (term-value row opposite)]
+                            (when (contains? found wanted) [(tuple wanted)]))
+                          (map tuple found))))))))
 
 (defn specialize [clauses inputs rules]
   (if (and (seq rules) (some #(= :rule (:kind %)) clauses))

@@ -5,3 +5,5 @@
 (def default-env-flags #{:nordahead :notls})
 (ffi/defcfn mdb-version "mdb_version" [:pointer :pointer :pointer] :string)
 (defn native-version [] (mdb-version ffi/null ffi/null ffi/null))
+
+(ffi/defcfn process-id "getpid" [] :int32)

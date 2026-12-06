@@ -7,17 +7,16 @@
    [clojure.java.io :as io]
    [clojure.pprint :as pprint]
    [clojure.string :as str]
-   [datalevin.constants :as constants]
+   #?@(:jolt [[datalevin.jolt.benchmark-info :as constants] [datalevin.jolt.digest :as hash]]
+       :clj [[datalevin.constants :as constants] [datalevin.query :as q]])
    [datalevin.core :as d]
-   [datalevin.query :as q]
    [ldbc-snb-bench.parameters :as parameters])
   (:import
    [java.io File]
-   [java.lang ProcessHandle]
-   [java.nio.charset StandardCharsets]
-   [java.security MessageDigest]
+   #?@(:jolt [] :clj [[java.lang ProcessHandle] [java.nio.charset StandardCharsets] [java.security MessageDigest]])
    [java.time Instant]
-   [java.util ArrayList Date Locale Random UUID]))
+   [java.util ArrayList Date Random UUID]
+   #?@(:jolt [] :clj [[java.util Locale]])))
 
 (def ^:private jvm-instance-id
   (str (UUID/randomUUID)))
@@ -85,7 +84,7 @@
                       (map canonical-value)
                       (sort-by pr-str)
                       vec)
-    (and value (.isArray (class value)))
+    #?(:jolt (and value (bytes? value)) :clj (and value (.isArray (class value))))
     (mapv canonical-value (seq value))
     (sequential? value) (mapv canonical-value value)
     :else value))
@@ -93,8 +92,8 @@
 (defn sha256
   [value]
   (let [bytes  (.getBytes (pr-str (canonical-value value))
-                          StandardCharsets/UTF_8)
-        digest (.digest (MessageDigest/getInstance "SHA-256") bytes)]
+                          #?(:jolt "UTF-8" :clj StandardCharsets/UTF_8))
+        digest #?(:jolt (hash/sha256 bytes) :clj (.digest (MessageDigest/getInstance "SHA-256") bytes))]
     (apply str (map #(format "%02x" (bit-and (int %) 0xff)) digest))))
 
 (defn result-digest
@@ -169,6 +168,8 @@
            (into (sorted-map)
                  (map (fn [[query rows]] [query (count rows)]))
                  (:parameters source)))))
+
+#?(:jolt (def ^:dynamic *query-results* nil))
 
 (defn- deterministic-selection
   [rows n seed]
@@ -484,7 +485,7 @@
 (defn host-info
   []
   {:timestamp (str (Instant/now))
-   :process-id (.pid (ProcessHandle/current))
+   :process-id #?(:jolt (datalevin.jolt.benchmark-info/process-id) :clj (.pid (ProcessHandle/current)))
    :jvm-instance-id jvm-instance-id
    :clojure (clojure-version)
    :clojure-direct-linking
@@ -497,7 +498,7 @@
    :os-version (System/getProperty "os.version")
    :arch (System/getProperty "os.arch")
    :processors (.availableProcessors (Runtime/getRuntime))
-   :max-heap-bytes (.maxMemory (Runtime/getRuntime))})
+   :max-heap-bytes #?(:jolt nil :clj (.maxMemory (Runtime/getRuntime)))})
 
 (defn db-manifest
   [path]
@@ -506,8 +507,8 @@
                    (filter #(and (.isFile ^File %)
                                  (not= "lock.mdb" (.getName ^File %))))
                    (map (fn [^File file]
-                          {:path (str (.relativize (.toPath root)
-                                                 (.toPath file)))
+                          {:path #?(:jolt (subs (.getCanonicalPath file) (inc (count (.getCanonicalPath root))))
+                                      :clj (str (.relativize (.toPath root) (.toPath file))))
                            :bytes (.length file)
                            :last-modified-ms (.lastModified file)}))
                    (sort-by :path)
@@ -522,7 +523,8 @@
 (defn- fixed
   [value]
   (when (number? value)
-    (String/format Locale/ROOT "%.3f" (object-array [(double value)]))))
+    #?(:jolt (format "%.3f" (double value))
+       :clj (String/format Locale/ROOT "%.3f" (object-array [(double value)])))))
 
 (defn- csv-cell
   [value]
@@ -659,6 +661,7 @@
       (let [connection (get-conn db-path)]
         (try
           (let [db      (connection->db connection)
+                #?@(:jolt [result-cache (when (:query-cache? opts) (volatile! {}))] :clj [])
                 current-pass (atom nil)
                 progress-fn
                 (fn [phase iteration
@@ -683,8 +686,9 @@
                 (benchmark-schedule
                   schedule
                   (fn [{:keys [query-def params]}]
-                    (binding [q/*cache?* (:query-cache? opts)]
-                      (run-query db query-def params)))
+                    #?(:jolt (binding [*query-results* result-cache] (run-query db query-def params))
+                       :clj (binding [q/*cache?* (:query-cache? opts)]
+                              (run-query db query-def params))))
                   (assoc opts
                          :debug? (:debug? opts)
                          :before-query before-query

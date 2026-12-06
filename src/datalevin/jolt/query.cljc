@@ -284,9 +284,18 @@
                     [entity index ids]))))
             (map-indexed vector remaining)))))
 
+(defn- defer-reach? [row clause patterns]
+  (and (:reach clause)
+       (some (fn [[kind x]] (and (= kind :var) (not (contains? row x)))) (:terms clause))
+       (some (fn [pattern]
+               (when (= :pattern (:kind pattern))
+                 (let [[e a v] (lookup-for row (:terms pattern))]
+                   (or (some? e) (and (some? a) (some? v)))))) patterns)))
+
 (defn- join-results [probe estimate accumulate result row patterns expressions]
   (if-let [[i clause] (first (keep-indexed (fn [i clause]
-                                            (when (every? #(contains? row %) (:vars clause))
+                                            (when (and (every? #(contains? row %) (:vars clause))
+                                                       (not (defer-reach? row clause patterns)))
                                               [i clause]))
                                           expressions))]
     (let [remaining (into (subvec expressions 0 i) (subvec expressions (inc i)))]
