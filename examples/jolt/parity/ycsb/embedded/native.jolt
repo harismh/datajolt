@@ -29,15 +29,16 @@
                         (assert (= :passed (get-in result [:validation :status])))
                         (assoc result :final-sha256 (final-digest db n))))))))))
 
-(defn run-matrix [dir sha seed records ops warmup client-counts]
+(defn run-matrix [dir sha seed records ops warmup client-counts & [connection-mode]]
   (let [output (io/file dir)
-        opts (runner/options {:system :datalevin :api :all :mode :embedded
+        mode (keyword (or connection-mode "embedded"))
+        opts (runner/options {:system :datalevin :api :all :mode mode
                               :workload :all :client-counts (mapv parse-long (str/split client-counts #","))
                               :seed (parse-long seed) :durability :strict :records (parse-long records)
                               :ops (parse-long ops) :warmup (parse-long warmup)})]
     (.mkdirs output)
     (doseq [{:keys [api workload threads] :as config} (runner/cases opts)]
-      (let [out (io/file output (str sha "-embedded-" (name api) "-" (name workload)
+      (let [out (io/file output (str sha "-" (name mode) "-" (name api) "-" (name workload)
                                     "-" threads "-" seed ".edn"))]
         (when-not (.exists out)
           (let [result (runner/run-case! config {:with-stores with-stores})]
