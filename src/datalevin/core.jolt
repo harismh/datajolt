@@ -315,9 +315,10 @@
   (locking conn
     (let [env (open-env! conn)]
       (retire-reader! conn false)
-      (let [result
-            (lmdb/transact
-              env true
+      (let [forms (tx-forms tx-data)
+            result
+            (lmdb/transact-growing
+              env #(empty? @(.-scopes conn))
               (fn [txn]
                 ;; Allocate IDs and commit entity, index and header changes together.
                 (let [h (header txn)
@@ -326,7 +327,6 @@
                                prior
                                (snapshot conn h (entity-view (:schema h) (read-entities txn))))
                       before-data (snapshot-data before)
-                      forms (tx-forms tx-data)
                       schema (tx/schema-for-tx (:schema h) (get-in h [:opts :closed-schema?]) forms)
                       {:keys [entities high-id tempids changed tx-data identity-index]}
                       (tx/apply-tx schema (:entities before-data) (:high-id h)

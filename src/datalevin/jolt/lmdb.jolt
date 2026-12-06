@@ -8,6 +8,7 @@
 (ffi/defcfn error-text "mdb_strerror" [:int] :string)
 (ffi/defcfn create-env "mdb_env_create" [:pointer] :int)
 (ffi/defcfn max-key-size "mdb_env_get_maxkeysize" [:pointer] :int)
+(ffi/defcfn env-info "mdb_env_info" [:pointer :pointer] :int)
 (ffi/defcfn set-mapsize "mdb_env_set_mapsize" [:pointer :size_t] :int)
 (ffi/defcfn open-darwin "mdb_env_open" [:pointer :string :uint :uint16] :int)
 (ffi/defcfn open-linux "mdb_env_open" [:pointer :string :uint :uint] :int)
@@ -76,6 +77,32 @@
     ;; mdb_txn_commit consumes the handle, including on failure.
     (if write? (check :txn-commit (commit-txn txn)) (abort-txn txn))
     result))
+
+(def ^:private env-info-layout
+  (ffi/layout [:struct [[:address :pointer] [:map-size :size_t] [:last-page :size_t]
+                        [:last-txn :size_t] [:max-readers :uint] [:readers :uint]]]))
+
+(defn map-size [[env]]
+  (with-open [arena (ffi/confined-arena)]
+    (let [info (ffi/alloc arena env-info-layout)]
+      (check :env-info (env-info env info))
+      (:map-size (ffi/read info env-info-layout)))))
+
+(defn transact-growing [handle allow-resize? f]
+  ;; The caller holds the connection lock and has retired its ordinary reader.
+  ;; LMDB requires every local read transaction to be closed before remapping.
+  (loop []
+    (let [[retry value] (try [false (transact handle true f)]
+                             (catch Exception failure
+                               (if (and (= -30792 (:code (ex-data failure))) (allow-resize?))
+                                 [true failure]
+                                 (throw failure))))]
+      (if retry
+        (let [size (map-size handle)]
+          (when (> size (quot Long/MAX_VALUE 2)) (throw value))
+          (check :env-mapsize (set-mapsize (first handle) (* 2 size)))
+          (recur))
+        value))))
 
 (defn retain-read [[env dbi key-size]]
   [(start-txn env false) dbi key-size])
