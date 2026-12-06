@@ -1,0 +1,176 @@
+{
+  "jolt": "336d40d18ac4eee09e81651c29fad28fb0bfd2c2",
+  "jvm": "fc56446e29e0384e4ce5e373c29b6c524c263255",
+  "native_adapter": "f015a75b1e80a7d416c635a97c86d0f351900a6d",
+  "api": "Datalog",
+  "placement": "separate loopback server for each implementation",
+  "threads": 1,
+  "seed": 17,
+  "initial_records_per_phase": 10000,
+  "warmup_operations": 20000,
+  "measured_operations": 100000,
+  "rss": "Separate native client and server RSS sampled every two seconds. JVM per-process RSS unavailable in this capture.",
+  "cases": [
+    {
+      "workload": "A",
+      "jvm_measured_seconds": 13.225595708,
+      "jvm_receipt_sha256": "a19297f2cb8421d90d686c4d291c6d9755e8602486f329664b771e98b99e4a08",
+      "jolt_resources": {
+        "wall_seconds": 590.197305749869,
+        "max_observed_client_rss_bytes": 171376640,
+        "max_observed_server_rss_bytes": 367902720,
+        "rss_sampling_interval_seconds": 2
+      },
+      "status": "matched",
+      "jolt_measured_seconds": 323.651701,
+      "jolt_receipt_sha256": "4cde70465e93914175c9178a000fcbff6297a3844b04ced7418e0cb57ea27b94",
+      "warmup": {
+        "records": 10000,
+        "operations": {
+          "read": 10080,
+          "update": 9920
+        },
+        "sha256": "a1c46bfa4a5bc4e7db0cbf1382dbf91e1f03d06d9af78fb018db348334f88eaf"
+      },
+      "measured": {
+        "records": 10000,
+        "operations": {
+          "read": 50092,
+          "update": 49908
+        },
+        "sha256": "b1ccfa7ad7d17570709cccc18db88f5695026e560f62c7aaccfd3ad18e026e59"
+      }
+    },
+    {
+      "workload": "B",
+      "jvm_measured_seconds": 5.427416709,
+      "jvm_receipt_sha256": "511373a0a9c49fac89886c3929f4481e63c670c85b209087b29d2842d0839c17",
+      "jolt_resources": {
+        "wall_seconds": 584.5062419581227,
+        "max_observed_client_rss_bytes": 192053248,
+        "max_observed_server_rss_bytes": 209092608,
+        "rss_sampling_interval_seconds": 2
+      },
+      "status": "matched",
+      "jolt_measured_seconds": 331.663819,
+      "jolt_receipt_sha256": "a2fd37a936db4f630874aa9dcc5093c13437d6fd5cd8c89a5b920a3244cfe101",
+      "warmup": {
+        "records": 10000,
+        "operations": {
+          "read": 19013,
+          "update": 987
+        },
+        "sha256": "b022caba0d2e29fee823fe11444fd108a97fa3375a3fc6eb6b7a249d25eb4b08"
+      },
+      "measured": {
+        "records": 10000,
+        "operations": {
+          "read": 94969,
+          "update": 5031
+        },
+        "sha256": "55bef704342820c2d5fa458a87993197fd23be4f9afd0c760b04a1aa257f835e"
+      }
+    },
+    {
+      "workload": "C",
+      "jvm_measured_seconds": 3.69784275,
+      "jvm_receipt_sha256": "2c13d4b986ca0faf85d1bdcf2b3f9c1d4a43adbc71e8aebe6e9df6d8ea4f8c80",
+      "jolt_resources": {
+        "wall_seconds": 521.0039676669985,
+        "max_observed_client_rss_bytes": 204931072,
+        "max_observed_server_rss_bytes": 284426240,
+        "rss_sampling_interval_seconds": 2
+      },
+      "status": "matched",
+      "jolt_measured_seconds": 288.604621,
+      "jolt_receipt_sha256": "5b6d336020279276317709aa1493f307da1e6c19a634c47d3dc7a037078e089d",
+      "warmup": {
+        "records": 10000,
+        "operations": {
+          "read": 20000
+        },
+        "sha256": "1f62f988ec16aedd4499f7c69b9ae252d112ad569cfcdeeba9c3a56c333ef8fb"
+      },
+      "measured": {
+        "records": 10000,
+        "operations": {
+          "read": 100000
+        },
+        "sha256": "1f62f988ec16aedd4499f7c69b9ae252d112ad569cfcdeeba9c3a56c333ef8fb"
+      }
+    },
+    {
+      "workload": "D",
+      "jvm_measured_seconds": 4.229109834,
+      "jvm_receipt_sha256": "3061b98317b650983f7eb4996efbb0c42c9fb3d41614ab6e540a532b7ab90673",
+      "jolt_resources": {
+        "wall_seconds": 350.9194004170131,
+        "max_observed_client_rss_bytes": 223264768,
+        "max_observed_server_rss_bytes": 325615616,
+        "rss_sampling_interval_seconds": 2
+      },
+      "status": "matched",
+      "jolt_measured_seconds": 157.677427,
+      "jolt_receipt_sha256": "7b3b80b879462e11317ca771b10c9dfdcbd7581f0651d3adfeb78d84ab6bba32",
+      "warmup": {
+        "records": 10929,
+        "operations": {
+          "read": 19071,
+          "insert": 929
+        },
+        "sha256": "711d8cffe5d3e4c79edef5b244468cd0b0069646af3f4e20e89142fe689fc6f4"
+      },
+      "measured": {
+        "records": 14988,
+        "operations": {
+          "read": 95012,
+          "insert": 4988
+        },
+        "sha256": "1690d07c3b7d11152df7ced7dc291daa5aae1837ec8de84b732344e398e1307d"
+      }
+    },
+    {
+      "workload": "E",
+      "jvm_measured_seconds": 22.618635166,
+      "jvm_receipt_sha256": "7c9997213be3360034089ea35fcfd662ea491d93c639b863f4605209cbb14796",
+      "jolt_resources": {
+        "wall_seconds": 812.325152833946,
+        "max_observed_client_rss_bytes": 259866624,
+        "max_observed_server_rss_bytes": 321683456,
+        "rss_sampling_interval_seconds": 2
+      },
+      "status": "measured phase timeout",
+      "timeout_ms": 600000
+    },
+    {
+      "workload": "F",
+      "jvm_measured_seconds": 12.398833042,
+      "jvm_receipt_sha256": "6a845dab91309f54710ffe1c1c24907cfaa8f55693107b07fe47589823183b7f",
+      "jolt_resources": {
+        "wall_seconds": 478.0769161670469,
+        "max_observed_client_rss_bytes": 277184512,
+        "max_observed_server_rss_bytes": 365412352,
+        "rss_sampling_interval_seconds": 2
+      },
+      "status": "matched",
+      "jolt_measured_seconds": 280.567335,
+      "jolt_receipt_sha256": "ed943022d6627de33f7190a4b3d138106d083f65491100b8b8d2700e90cf14e6",
+      "warmup": {
+        "records": 10000,
+        "operations": {
+          "read": 10080,
+          "rmw": 9920
+        },
+        "sha256": "a1c46bfa4a5bc4e7db0cbf1382dbf91e1f03d06d9af78fb018db348334f88eaf"
+      },
+      "measured": {
+        "records": 10000,
+        "operations": {
+          "read": 50092,
+          "rmw": 49908
+        },
+        "sha256": "b1ccfa7ad7d17570709cccc18db88f5695026e560f62c7aaccfd3ad18e026e59"
+      }
+    }
+  ]
+}
