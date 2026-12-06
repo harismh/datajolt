@@ -20,6 +20,15 @@
   '[:find ?e ?weight :in $ % ?left ?right
     :where (edge-value ?left ?right ?e ?weight)])
 
+(def gated-edges
+  '[:find ?e ?weight :in $ % ?left ?right
+    :where
+    (or-join [?left ?right ?e ?weight]
+      (edge-value ?left ?right ?e ?weight)
+      (edge-value ?right ?left ?e ?weight))
+    [?gate :gate/left ?left]
+    [?gate :gate/right ?right]])
+
 (def score-query
   '[:find ?person (sum ?amount) :with ?entry
     :in $ ?start [?person ...]
@@ -50,6 +59,8 @@
     (d/transact! conn [{:db/id 1 :account/likes [25 30]}
                        {:db/id 10 :account/eligible true}
                        {:db/id 12 :account/eligible true}
+                       {:db/id 1000 :gate/left 10 :gate/right 11}
+                       {:db/id 1001 :gate/left 11 :gate/right 13}
                        {:db/id 100 :event/by 10 :event/link [200 201]}
                        {:db/id 101 :event/by 11 :event/link [210]}
                        {:db/id 200 :event/by 11 :event/class-a true :event/class-b true
@@ -76,6 +87,15 @@
                       #{[10 -3] [11 -6] [12 0] [13 0]}]
                      baseline optimized))
           (assert (and (pos? (:edge @calls)) (pos? (:score @calls))))
+          (let [triggered (atom 0)]
+            (with-redefs [interaction/execute (fn [& args]
+                                               (swap! triggered inc)
+                                               (apply original-edges args))]
+              (assert (empty? (d/q gated-edges db rules 10 13)))
+              (assert (zero? @triggered))
+              (assert (= #{[100 0.75] [100 0.125] [101 0.75]}
+                         (d/q gated-edges db rules 10 11)))
+              (assert (= 2 @triggered))))
           (let [checked (atom [])
                 filtered (conj score-query '[?person :account/eligible true])
                 bound-output (conj score-query '[?entry :event/class-b _])]
