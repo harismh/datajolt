@@ -1,0 +1,21 @@
+query, forum-id, forum-title, (count-distinct ?post)
+"IC5", 1374389605568, "Group for Benjamin_Britten in Amritsar", 83
+"IC5", 137438965160, "Group for Henry_II_of_England in Orlando", 78
+"IC5", 824633747225, "Group for James_Buchanan in Tabriz", 76
+"IC5", 274877910501, "Group for First_Philippine_Republic in Lashkar_Gah", 74
+"IC5", 137438964472, "Group for Carl_Linnaeus in Toamasina", 73
+"IC5", 687194813430, "Group for Beck in Da_Nang", 73
+"IC5", 687194817945, "Group for Louis_XIV_of_France in Elpitiya", 72
+"IC5", 1099511637413, "Group for Johann_Sebastian_Bach in Balasore", 70
+"IC5", 412316885649, "Group for Pericles in Sampaloc", 69
+"IC5", 962072711014, "Group for Felix_Mendelssohn in Swat", 69
+"IC5", 962072699959, "Group for John,_King_of_England in Xiangtan", 68
+"IC5", 549755850815, "Group for John_Locke in Beipiao", 67
+"IC5", 1236950648363, "Group for Sean_Connery in Richmond", 63
+"IC5", 274877921422, "Group for Rock_Me_Amadeus in Kathmandu", 62
+"IC5", 824633769831, "Group for Dante_Alighieri in Dhamar", 61
+"IC5", 1099512677395, "Group for Joseph_Haydn in Tegucigalpa", 61
+"IC5", 1236950649936, "Group for William_Ewart_Gladstone in Bhopal", 59
+"IC5", 412316870575, "Group for Francis_Drake in Lorena", 57
+"IC5", 687194816358, "Group for Jean-Jacques_Rousseau in Dhamar", 56
+"IC5", 1236950594655, "Group for Pope_Leo_XIII in Othmarschen", 56

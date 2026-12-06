@@ -6,7 +6,8 @@
              :bridge/forum reference :bridge/section reference
              :bridge/memo {:db/valueType :db.type/string}
              :bridge/label {:db/valueType :db.type/keyword}
-             :bridge/when {:db/valueType :db.type/instant}})
+             :bridge/when {:db/valueType :db.type/instant}
+             :outside/text {:db/valueType :db.type/string}})
 
 (def q '[:find ?left ?right ?group :in $ ?actor :where
          [?left :bridge/member ?actor] [?left :bridge/forum ?group]
@@ -26,6 +27,7 @@
       expected #{[1 4 10] [2 4 10] [2 4 20] [2 5 20]}
       facts [[1 :bridge/member 100] [1 :bridge/forum 10]
              [1 :bridge/label :bridge/forum]
+             [1 :outside/text "Mixes printed namespaces"]
              [2 :bridge/member 100] [2 :bridge/forum 10] [2 :bridge/forum 20]
              [2 :bridge/memo "Text with \"quotes\", \\ escapes and :bridge/forum #{999}"]
              [2 :bridge/when #inst "2013-02-12T03:17:44Z"]
@@ -54,5 +56,12 @@
       (d/with-db peer
         (fn [db]
           (verify-properties db {1 #{10} 2 #{10} 3 #{} 9 #{}})
-          (assert (= #{[1 4 10] [2 4 10]} (d/q q db 100)))))))
+          (assert (= #{[1 4 10] [2 4 10]} (d/q q db 100))))))
+    (d/transact! peer [[:db/add 3 :outside/opaque {:bridge/forum #{10}
+                                                :nested [:bridge/forum "Quoted #{20}"]}]])
+    (d/with-db peer
+      (fn [db]
+        (assert (= :db.type/edn (get-in db [:schema :outside/opaque :db/valueType])))
+        (assert (nil? (sparse/current-ref-reader (:schema db))))
+        (assert (= #{[1 4 10] [2 4 10]} (d/q q db 100))))))
   (println "SPARSE-REF-PROJECTION-VERIFIED"))

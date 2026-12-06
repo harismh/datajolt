@@ -131,10 +131,12 @@
   #{:db.type/boolean :db.type/double :db.type/instant :db.type/keyword
     :db.type/long :db.type/ref :db.type/string})
 
-(defn- plain-row-map? [^String raw]
-  (let [separator (.indexOf raw " ")]
-    (and (pos? separator) (< (inc separator) (.length raw))
-         (= \[ (.charAt raw 0)) (= \{ (.charAt raw (inc separator))))))
+(defn- row-map-layout [^String raw ^String namespace-map]
+  (let [start (inc (.indexOf raw " "))]
+    (when (and (pos? start) (< start (.length raw)) (= \[ (.charAt raw 0)))
+      (cond
+        (= \{ (.charAt raw start)) :plain
+        (and namespace-map (= start (.indexOf raw namespace-map start))) :compact))))
 
 (defn- unquoted? [^String raw end]
   ;; The simple path accepts unescaped prefixes only. An escape might belong
@@ -154,16 +156,22 @@
                (unquoted? raw start))
       (+ start (.length token)))))
 
-(defn- project-refs [^String raw ^String field ^String token]
-  (if (plain-row-map? raw)
-    (if-let [start (value-start raw token)]
-      (let [end (.indexOf raw "}" start)]
-        (if (pos? end)
-          (if-some [value (parse-long (.substring raw start end))]
-            [value]
-            (edn/read-string (.substring raw (- start 2) (inc end))))
-          ::fallback))
-      (when-not (neg? (.indexOf raw field)) ::fallback))
+(defn- refs-in-map [^String raw ^String field ^String token ^String explicit-field]
+  (if-let [start (value-start raw token)]
+    (let [end (.indexOf raw "}" start)]
+      (if (pos? end)
+        (if-some [value (parse-long (.substring raw start end))]
+          [value]
+          (edn/read-string (.substring raw (- start 2) (inc end))))
+        ::fallback))
+    (when (or (not (neg? (.indexOf raw field)))
+              (and explicit-field (not (neg? (.indexOf raw explicit-field)))))
+      ::fallback)))
+
+(defn- project-refs [^String raw {:keys [field token local-field local-token namespace-map]}]
+  (case (row-map-layout raw namespace-map)
+    :plain (refs-in-map raw field token nil)
+    :compact (refs-in-map raw local-field local-token field)
     ::fallback))
 
 (defn current-ref-reader [schema]
@@ -173,10 +181,13 @@
     (fn [attr]
       (when (= :db.type/ref (get-in schema [attr :db/valueType]))
         (let [field (str attr)
-              token (str field " #{")]
+              local-name (str ":" (name attr))
+              fields {:field field :token (str field " #{")
+                      :local-field local-name :local-token (str local-name " #{")
+                      :namespace-map (when-let [ns (namespace attr)] (str "#:" ns "{"))}]
           (fn [native eid]
             (when-let [raw (lmdb/lookup native (str "e/" eid))]
-              (let [value (project-refs raw field token)]
+              (let [value (project-refs raw fields)]
                 (if (= ::fallback value)
                   (get (attrs (edn/read-string raw)) attr)
                   value)))))))))
