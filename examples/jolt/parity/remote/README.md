@@ -117,3 +117,12 @@ and dependencies. Keep its input open while running
 `examples/jolt`. Then use pinned JVM `jvm-peer.clj decode REPLY.nippy`
 to check the authentication reply, and `jvm-peer.clj probe NATIVE_PORT`
 to check the opposite peer direction.
+
+The separate one-warehouse original TPC-C driver attempt requested 20
+transactions from the closed 5,702,172-fact seed. Its first write-scope
+reply timed out after 300 seconds, 358.61 seconds into the process.
+The 481,636,198-byte WAL had no new records. The native server was
+spending time in garbage collection during the wait. The plain
+transactional backend can materialize a retained pre-write snapshot
+before beginning an explicit transaction. JOLT-62 retains the
+full-seed driver and scale gate.
