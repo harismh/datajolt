@@ -1214,7 +1214,7 @@
       "write-published": "84 distinct Datalevin cases, 76 pure/concurrent/cache profiles and 8 mixed, one million per published schedule. Astra owns the accepted Datalog strict-WAL batch-1000 single-caller pure and the strict mixed COW replay. /root owns all other 82 full cases, Jolt bd49ca67be48f02ead76cfd67bdf131074da5148 vs JVM fc56446e29e0384e4ce5e373c29b6c524c263255. The 62-case smoke uses smaller inputs.",
       "embedded-ycsb": "Jolt 568871c6596677f3bd7dacb526b19bdfdd7c0d63 vs JVM fc56446e29e0384e4ce5e373c29b6c524c263255 48/48 original embedded YCSB cases at seeds 17 and 42, half under each seed. In each matrix 14 checked exact all-field values and 10 full concurrent invariant gates. Remote separate-process matrix in progress at Jolt 336d40d18ac4eee09e81651c29fad28fb0bfd2c2.",
       "owner": "coordinator",
-      "active-work": "84 full Write variants across KV/Datalog; three one-million strict Datalog writes verified, mixed+remaining configurations active. 48/48 complete embedded YCSB seeds and genuine published remote matrix running.",
+      "active-work": "Write remains open: 84 distinct million-record configurations, coordinator pure matrix, Astra JOLT-82/88 and Sol JOLT-87 mixed. YCSB is complete.",
       "children": [
         "JOLT-52",
         "JOLT-62",
@@ -1228,7 +1228,8 @@
         "JOLT-88"
       ],
       "remote-kv-e": "Native remote KV/E at Jolt 336d40d18ac4eee09e81651c29fad28fb0bfd2c2 reached the one-terminal seed-17 deadline (600,000ms). Four preceding KV A–D one-terminal configurations passed JVM. JOLT-70 tracks diagnosis and full original retry.",
-      "strict-mixed": "Original 1M-person strict mixed workload (1M requests): Jolt bd49ca67be48f02ead76cfd67bdf131074da5148 measured 5115.24s; original JVM fc56446e29e0384e4ce5e373c29b6c524c263255 measured 300.82s. Full native and JVM original cardinality checks and 48 original public reopen samples agreed. See parity/write/mixed-million-bd49ca67.tar.gz."
+      "strict-mixed": "Original 1M-person strict mixed workload (1M requests): Jolt bd49ca67be48f02ead76cfd67bdf131074da5148 measured 5115.24s; original JVM fc56446e29e0384e4ce5e373c29b6c524c263255 measured 300.82s. Full native and JVM original cardinality checks and 48 original public reopen samples agreed. See parity/write/mixed-million-bd49ca67.tar.gz.",
+      "ycsb-final": "YCSB complete: 48/48 embedded cases across seeds 17 and 42, plus all 24/24 separately served published cases at seed 17 against original JVM fc56446e29e0384e4ce5e373c29b6c524c263255. Original full operation counts and deadline, exact final fields where deterministic and original invariants for concurrent writes. See examples/jolt/parity/ycsb/README.md and final JOLT-79/74/73 receipts. Product SHAs by case are in the archives."
     },
     {
       "id": "JOLT-47",
@@ -1623,7 +1624,8 @@
       ],
       "full-w2-evidence": "Full embedded W2/T4 10,000 transactions passed original accounting. The real remote 8b8cfeba W2/T4 timed out inside :q after 681s. Coordinator reproduced four stale-view full EAV scans and owns indexed historical AVE recovery and the full remote retries.",
       "remote-w1-t1": "Original remote W1/T1, 1000 warmups and 10000 measured at native d5c3a1ff versus JVM fc56446e29e0384e4ce5e373c29b6c524c263255. Matched original invariants, all five classes, each district payment, 4384 NewOrder commits and 49 rollbacks. Measured 1856.61s vs 76.41s on shared host. Raw outputs and client/server resource captures at b5959193. Remaining W2/T4/10k and W1/T4/100k under coordinator.",
-      "idoc": "All 12 published full remote configurations passed at Jolt 336d40d18ac4eee09e81651c29fad28fb0bfd2c2 vs JVM fc56446e29e0384e4ce5e373c29b6c524c263255; examples/jolt/parity/idoc/remote-full-captures.tar.gz."
+      "idoc": "All 12 published full remote configurations passed at Jolt 336d40d18ac4eee09e81651c29fad28fb0bfd2c2 vs JVM fc56446e29e0384e4ce5e373c29b6c524c263255; examples/jolt/parity/idoc/remote-full-captures.tar.gz.",
+      "ycsb-final": "YCSB complete: 48/48 embedded cases across seeds 17 and 42, plus all 24/24 separately served published cases at seed 17 against original JVM fc56446e29e0384e4ce5e373c29b6c524c263255. Original full operation counts and deadline, exact final fields where deterministic and original invariants for concurrent writes. See examples/jolt/parity/ycsb/README.md and final JOLT-79/74/73 receipts. Product SHAs by case are in the archives."
     },
     {
       "id": "JOLT-63",
@@ -2124,7 +2126,7 @@
     {
       "id": "JOLT-79",
       "role": "coordinator",
-      "state": "active",
+      "state": "done",
       "owner": "/root",
       "title": "Repair and rerun the separate-server original Datalog/E one-worker phase",
       "requires": [
@@ -2137,7 +2139,15 @@
       "accept": "Preserve original failure at 336d40d18ac4eee09e81651c29fad28fb0bfd2c2, 600000-ms measured-phase timeout after successful warmup, 812.33s whole. Observe actual prepared ordered Datalog row transport, compare validated native repairs to original JVM fc56446e29e0384e4ce5e373c29b6c524c263255 on same separate servers using original 10k/20k/100k seed17 and same deadline. Verify final fields after reopen and record source SHAs, wall and memory.",
       "sources": [
         "benchmarks/ycsb-bench"
-      ]
+      ],
+      "verification": "Fresh independent full original warmup and measured reopens on both engines. Jolt 9f2275ab091a8187015f1e87a241cd1e573401cb warmup 123.443180 s and measured 467.826051 s against original JVM fc56446e29e0384e4ce5e373c29b6c524c263255 18.596087 s and 67.433565 s. Same entire 20,000/100,000 schedules, 11,072 and 15,011 reopened rows and every field hash. Earlier timeouts preserved.",
+      "evidence": {
+        "paths": [
+          "examples/jolt/parity/ycsb/remote-datalog-e-1t-9f2275ab-fc56446e.tar.gz",
+          "examples/jolt/parity/ycsb/range-Datalog-E.md"
+        ],
+        "check": "Compared both phase digests/operation counts, independent server placement, original 600-second deadlines and process measurements."
+      }
     },
     {
       "id": "JOLT-80",
