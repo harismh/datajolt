@@ -2,10 +2,8 @@
   (:require
    [math-bench.core :as core]
    [datalevin.core :as d]
-   [datalevin.query :as q]
-   [jsonista.core :as json])
-  (:import
-   [java.util UUID]))
+   #?@(:jolt [[clojure.data.json :as json]]
+       :clj [[datalevin.query :as q] [jsonista.core :as json]])))
 
 (def schema
   {:dissertation/cid     {:db/valueType :db.type/ref}
@@ -19,8 +17,8 @@
                           :db/cardinality :db.cardinality/many}})
 
 (def datoms
-  (let [nodes    (:nodes (json/read-value (slurp "data.json")
-                                          json/keyword-keys-object-mapper))
+  (let [nodes    (:nodes #?(:jolt (json/read-str (slurp "data.json") :key-fn keyword)
+                          :clj (json/read-value (slurp "data.json") json/keyword-keys-object-mapper)))
         dcounter (volatile! 1000000)
         cids     (into #{} (map :id) nodes)
         clean    #(remove (complement cids) %)]
@@ -45,10 +43,10 @@
   [dir]
   (d/conn-from-datoms datoms dir schema {:kv-opts {:mapsize 300}}))
 
-(def q1-conn (load-data (str "/tmp/math-q1-" (UUID/randomUUID))))
-(def q2-conn (load-data (str "/tmp/math-q2-" (UUID/randomUUID))))
-(def q3-conn (load-data (str "/tmp/math-q3-" (UUID/randomUUID))))
-(def q4-conn (load-data (str "/tmp/math-q4-" (UUID/randomUUID))))
+(def q1-conn (load-data (str "/tmp/math-q1-" (random-uuid))))
+(def q2-conn (load-data (str "/tmp/math-q2-" (random-uuid))))
+(def q3-conn (load-data (str "/tmp/math-q3-" (random-uuid))))
+(def q4-conn (load-data (str "/tmp/math-q4-" (random-uuid))))
 
 (defn run-q1 [db]
   (d/q '[:find [?n ...]
@@ -101,7 +99,7 @@
 (defn ^:export -main [& names]
   (doseq [n names]
     (if-some [benchmark (ns-resolve 'datalevin-bench.core (symbol n))]
-      (let [perf (binding [q/*cache?* false] (benchmark))]
+      (let [perf #?(:jolt (benchmark) :clj (binding [q/*cache?* false] (benchmark)))]
         (print (core/round perf) "\t")
         (flush))
       (do

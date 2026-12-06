@@ -1151,7 +1151,8 @@
       "sources": [
         "benchmarks/write-bench",
         "benchmarks/ycsb-bench"
-      ]
+      ],
+      "checkpoint": "Original JVM fc56446e29e0384e4ce5e373c29b6c524c263255 and Jolt bd49ca67be48f02ead76cfd67bdf131074da5148 exercised 62 embedded write configurations on small stores; public native async/metadata and strict-WAL reopen controls are in parity/write. Original YCSB E, 1 worker, seed 17, Jolt 568871c6596677f3bd7dacb526b19bdfdd7c0d63: 94,989 measured scans, 5,011 inserts, 15,011 final rows, all ten fields match JVM after warmup and measurement (0edeb818). Coordinator owns ongoing embedded YCSB matrices. Full million-record and remote write configurations remain open."
     },
     {
       "id": "JOLT-47",
@@ -1179,7 +1180,8 @@
         "benchmarks/openrulebench"
       ],
       "claim": "Astra assumed full gates after Sol delivered canonical primitives",
-      "verification-pending": "Full canonical STATS transactional ingestion at Jolt 12c7e8aa21d20959a61c46bdf5a38e3658bc5e4d and upstream source/JVM fc56446e29e0384e4ce5e373c29b6c524c263255: 1,029,842 rows and 4,945,922 facts after close/reopen. See parity/loader/stats-full-observed.edn. Remaining large loaders, bounded ingestion, full JOB and transactional count execution are separate gates."
+      "verification-pending": "Full canonical STATS transactional ingestion at Jolt 12c7e8aa21d20959a61c46bdf5a38e3658bc5e4d and upstream source/JVM fc56446e29e0384e4ce5e373c29b6c524c263255: 1,029,842 rows and 4,945,922 facts after close/reopen. See parity/loader/stats-full-observed.edn. Remaining large loaders, bounded ingestion, full JOB and transactional count execution are separate gates.",
+      "transactional-owner": "coordinator /root, full 146 transactional counts at the correct exposed revision, independent stale/updated read checks."
     },
     {
       "id": "JOLT-48",
@@ -1499,7 +1501,8 @@
         "benchmarks/ycsb-bench/src/ycsb_bench/server*",
         "examples/jolt/parity/remote/**"
       ],
-      "accept": "Start a separately owned process at a real loopback dtlv:// URI with credentials, path isolation, explicit handle close, transaction commit/abort and disconnect ownership. Cover named KV get/put/atomic update, prepared reads, Datalog queries and explicit transactions with read-your-writes for IDoc, TPC-C, YCSB and any documented write mode. Probe the original wire/version negotiation and record exact interoperability scope. Compare embedded/remote & original JVM rows, remote strict/relaxed acknowledgement, multi-client isolation and reconnect. Keep remote modes open until each workload passes its full original checks."
+      "accept": "Start a separately owned process at a real loopback dtlv:// URI with credentials, path isolation, explicit handle close, transaction commit/abort and disconnect ownership. Cover named KV get/put/atomic update, prepared reads, Datalog queries and explicit transactions with read-your-writes for IDoc, TPC-C, YCSB and any documented write mode. Probe the original wire/version negotiation and record exact interoperability scope. Compare embedded/remote & original JVM rows, remote strict/relaxed acknowledgement, multi-client isolation and reconnect. Keep remote modes open until each workload passes its full original checks.",
+      "checkpoint": "0edeb818 checks embedded YCSB E at Jolt 568871c6596677f3bd7dacb526b19bdfdd7c0d63 against JVM fc56446e29e0384e4ce5e373c29b6c524c263255. Native remote client/server is independently required for JOLT-41, 44, 46 and this card."
     }
   ]
 }

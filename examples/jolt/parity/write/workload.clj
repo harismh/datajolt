@@ -34,9 +34,9 @@
           observed (atom nil)]
       (when (pos? mixed)
         (let [show h/print-result!]
-          (with-redefs [h/print-result! (fn [phase result]
+          (with-redefs [h/print-result! (fn [phase result & header]
                                           (reset! observed result)
-                                          (show phase result))]
+                                          (show phase result (if (seq header) (first header) true)))]
             (w/mixed (assoc mixed-options :dir target)))))
       (let [evidence {:engine (System/getenv "WRITE_ENGINE")
                       :revision (System/getenv "WRITE_REVISION")
