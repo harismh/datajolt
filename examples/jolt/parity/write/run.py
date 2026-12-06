@@ -11,7 +11,7 @@ import sys
 here = Path(__file__).resolve().parent
 repo = here.parents[3]
 sys.path.insert(0, str(repo / "examples/jolt/full"))
-from oracle import classpath_for, java_command
+from oracle import JAVA_OPENS, classpath_for
 
 p = argparse.ArgumentParser(description=__doc__)
 p.add_argument("--engine", choices=["jolt", "jvm", "compare"], required=True)
@@ -30,7 +30,10 @@ p.add_argument("--mixed", type=int, default=0)
 p.add_argument("--jvm-image", type=Path, help="Clone an original pure-write target and replay mixed against the copy")
 p.add_argument("--jolt-image", type=Path, help="Clone a native pure-write target and replay mixed against the copy")
 p.add_argument("--profile", choices=["strict","relaxed","extra"])
+p.add_argument("--kv-policy", choices=["nometasync", "nosync", "writemap-mapasync"])
 a = p.parse_args()
+if a.kv_policy and (a.task != "kv-sync" or a.mixed):
+    p.error("--kv-policy requires a pure kv-sync measurement")
 up = a.jvm_root.resolve()
 jvm_sha = subprocess.check_output(["git","rev-parse","HEAD"],cwd=up,text=True).strip()
 if jvm_sha != "fc56446e29e0384e4ce5e373c29b6c524c263255":
@@ -43,12 +46,12 @@ bench = Path("benchmarks/write-bench/src")
 native = a.jolt_source.resolve()
 (project / "deps.edn").write_text("{:paths ["+" ".join(json.dumps(str(x)) for x in [native/"src",native/bench])+"]}")
 cp = str(up/bench)+os.pathsep+classpath_for(up, up, a.jvm_cp)
-jvm = [*java_command(cp, heap="5g"),"clojure.main"]
+jvm = ["java", "--enable-native-access=ALL-UNNAMED", *JAVA_OPENS, "-cp", cp, "clojure.main"]
 pairs = {engine:out / f"{engine}-{sha}" for engine,sha in [("jvm",jvm_sha),("jolt",a.jolt_revision)]}
 if a.engine == "compare":
     expression = ('(require (quote clojure.edn)) (let [[a b] (map #(clojure.edn/read-string (slurp %)) ['+
                   ' '.join(json.dumps(str(d/"verified.edn")) for d in pairs.values())+
-                  ']) keys [:pure :after-write :mixed :after-mixed]] (assert (= (select-keys a keys) (select-keys b keys))) (println "WRITE-REOPENED-SAMPLES-MATCH" (count (:after-write a))))')
+                  ']) keys [:pure :configuration :durability :after-write :mixed :after-mixed]] (assert (= (select-keys a keys) (select-keys b keys))) (println "WRITE-REOPENED-SAMPLES-MATCH" (count (:after-write a))))')
     subprocess.run([*jvm,"-e",expression],check=True)
 else:
     d = pairs[a.engine]
@@ -65,11 +68,15 @@ else:
         subprocess.run([*copy,str(image.resolve()),str(clone)],check=True)
         shutil.copyfile(image.parent / "results.edn", d / "results.edn")
     phase = json.dumps(a.task)+" "+str(a.batch)+" "+str(a.threads)+" "+str(a.records)+" "+(":"+a.profile if a.profile else "nil")+" "+str(a.mixed)
-    if clone is not None:
-        phase += " " + json.dumps(str(clone))
+    if clone is not None or a.kv_policy:
+        phase += " " + (json.dumps(str(clone)) if clone is not None else "nil")
+    if a.kv_policy:
+        phase += " :" + a.kv_policy
     form = '(load-file '+json.dumps(str(here/"workload.clj"))+')\n(write-parity/run! '+json.dumps(str(d))+' '+phase+')\n(shutdown-agents)\n'
     env = dict(os.environ, WRITE_REVISION=rev, WRITE_ENGINE=a.engine, DATALEVIN_JOLT_REVISION=a.jolt_revision)
     with (d/"process.log").open("w") as log:
-        proc = subprocess.run(cmd,cwd=project,env=env,input=form,text=True,stdout=log,stderr=subprocess.STDOUT)
+        timer = ["/usr/bin/time", "-l" if sys.platform == "darwin" else "-v"]
+        proc = subprocess.run([*timer, *cmd], cwd=project, env=env, input=form, text=True,
+                              stdout=log, stderr=subprocess.STDOUT)
     if proc.returncode or not (d/"verified.edn").is_file():
         sys.exit(f"Missing original result; inspect {d/'process.log'}")
