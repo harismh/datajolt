@@ -1,6 +1,7 @@
 #pragma once
 #include <algorithm>
 #include <cstdint>
+#include <cstddef>
 #include <cstring>
 #include <fcntl.h>
 #include <filesystem>
@@ -37,8 +38,11 @@ struct BlobSource {
 struct FileIdentity {
   uint64_t device = 0, inode = 0, size = 0;
   int64_t mtime_sec = 0, mtime_nsec = 0, ctime_sec = 0, ctime_nsec = 0;
-  bool valid = false;
+  uint8_t valid = 0;
+  uint8_t reserved[7]{};
 };
+static_assert(sizeof(FileIdentity) == 64, "FileIdentity serialized size changed");
+static_assert(offsetof(FileIdentity, valid) == 56, "FileIdentity layout changed");
 
 struct Mapping {
   int fd = -1;
