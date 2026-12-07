@@ -32,6 +32,13 @@ struct Receipt {
   std::vector<uint64_t> matches;
   size_t built = 0, mapped = 0;
 };
+struct ZoneHeaderCompat {
+  char magic[8];
+  uint32_t version, header_bytes, identity_size, reserved;
+  uint64_t name_hash, snapshot_hash, lo, hi, width, zone_size, zone_count;
+  uint64_t payload_offset, payload_bytes, payload_checksum;
+  FileIdentity values, presence;
+};
 Receipt query_file(const fs::path &dir, const std::string &name = ":fact/ref") {
   Column column(BlobSource(dir), 0, name, 'r', 4, base, base + width - 1,
                 width);
@@ -62,6 +69,23 @@ std::vector<bool> ordinary_presence() {
   present[1024] = false;
   return present;
 }
+std::vector<char> file_bytes(const fs::path &path) {
+  std::ifstream input(path, std::ios::binary);
+  return {std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
+}
+void set_reserved(const fs::path &path, size_t offset) {
+  std::fstream file(path, std::ios::binary | std::ios::in | std::ios::out);
+  const std::array<unsigned char, 7> bytes{0xa5, 0x5a, 0x3c, 0xc3, 0x69, 0x96, 0xff};
+  file.seekp(static_cast<std::streamoff>(offset));
+  file.write(reinterpret_cast<const char *>(bytes.data()), bytes.size());
+  assert(file.good());
+}
+fs::path only_extension(const fs::path &dir, const char *extension) {
+  for (const auto &entry : fs::directory_iterator(dir))
+    if (entry.path().extension() == extension)
+      return entry.path();
+  return {};
+}
 } // namespace
 
 int main() {
@@ -76,6 +100,45 @@ int main() {
   auto present = ordinary_presence();
   write_column(source, values, present);
   const size_t expected_bytes = 2 * sizeof(Zone);
+
+  // Separate materializations of the same named snapshot serialize stable
+  // FileIdentity bytes, including the seven bytes after `valid`.
+  auto stable_a = root / "stable-a", stable_b = root / "stable-b";
+  auto rdi_a = root / "rdi-a", rdi_b = root / "rdi-b";
+  fs::create_directories(stable_a);
+  fs::create_directories(stable_b);
+  fs::create_directories(rdi_a);
+  fs::create_directories(rdi_b);
+  ::setenv("DATALEVIN_JOLT_REF_INDEX_DIR", stable_a.c_str(), 1);
+  assert(query_file(source, ":fact/stable").built == expected_bytes);
+  ::setenv("DATALEVIN_JOLT_REF_INDEX_DIR", stable_b.c_str(), 1);
+  assert(query_file(source, ":fact/stable").built == expected_bytes);
+  assert(file_bytes(only_extension(stable_a, ".zone")) ==
+         file_bytes(only_extension(stable_b, ".zone")));
+  Column stable_column_a(BlobSource(source), 0, ":fact/stable-rdi", 'r', 4,
+                         base, base + width - 1, width);
+  Column stable_column_b(BlobSource(source), 0, ":fact/stable-rdi", 'r', 4,
+                         base, base + width - 1, width);
+  RefDirectory stable_directory_a(stable_column_a, rdi_a);
+  RefDirectory stable_directory_b(stable_column_b, rdi_b);
+  assert(file_bytes(only_extension(rdi_a, ".rdi")) ==
+         file_bytes(only_extension(rdi_b, ".rdi")));
+
+  // Older headers may contain arbitrary values in ABI padding. They still
+  // validate by their named fields and remain usable on reopen.
+  const auto zone_legacy = only_extension(stable_a, ".zone");
+  set_reserved(zone_legacy,
+               offsetof(ZoneHeaderCompat, values) + offsetof(FileIdentity, reserved));
+  set_reserved(only_extension(rdi_a, ".rdi"),
+               offsetof(RefDirectory::Header, values) + offsetof(FileIdentity, reserved));
+  ::setenv("DATALEVIN_JOLT_REF_INDEX_DIR", stable_a.c_str(), 1);
+  auto legacy_zone = query_file(source, ":fact/stable");
+  assert(legacy_zone.matches == expected && legacy_zone.mapped == expected_bytes);
+  Column legacy_column(BlobSource(source), 0, ":fact/stable-rdi", 'r', 4,
+                       base, base + width - 1, width);
+  RefDirectory legacy_directory(legacy_column, rdi_a);
+  assert(legacy_directory.mapped_file());
+  ::setenv("DATALEVIN_JOLT_REF_INDEX_DIR", workspace.c_str(), 1);
 
   // First use builds and publishes. A fresh RefAccess maps the same file.
   auto first = query_file(source);
