@@ -1442,8 +1442,8 @@ struct Plan {
       } else if (dense_reference) {
         // The anchor proves its column presence and domain membership before
         // entering the generic residual checks for this row.
-        const auto &[keys, field] = *dense_reference;
-        const auto &column = *field.col;
+        const auto *keys = dense_reference->first;
+        const auto &column = *dense_reference->second.col;
         const auto offset = g.lo - column.lo;
         const char *values = column.values.data + offset * sizeof(uint32_t);
         const auto *present = reinterpret_cast<const unsigned char *>(column.present.data);
