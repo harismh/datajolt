@@ -1035,8 +1035,9 @@ struct Plan {
     return f.shift || f.computed ? field(db, f, e).i : f.col->raw(e);
   }
   using Domains = std::map<std::string, Bits>;
+  using Constraint = std::pair<const Bits *, Field>;
   bool filter(Group &g, Domains &domains, bool first) {
-    std::vector<std::pair<const Bits *, Field>> constraints;
+    std::vector<Constraint> constraints;
     for (auto &[var, f] : g.joins)
       if (auto it = domains.find(var); it != domains.end())
         constraints.emplace_back(&it->second, f);
@@ -1047,13 +1048,14 @@ struct Plan {
       for (auto &[col, x] : g.literals)
         constants.push_back({col, constant(x)});
     }
-    auto keep = [&](uint64_t id) {
+    auto keep = [&](uint64_t id, const Constraint *proven = nullptr) {
       if (first)
         for (auto c : g.required)
-          if (!c->has(id))
+          if ((!proven || c != proven->second.col) && !c->has(id))
             return false;
-      for (auto &[bits, f] : constraints)
-        if (!bits->has(joinval(f, id)))
+      for (const auto &constraint : constraints)
+        if (&constraint != proven &&
+            !constraint.first->has(joinval(constraint.second, id)))
           return false;
       if (first) {
         for (auto &[c, x] : constants)
@@ -1077,8 +1079,10 @@ struct Plan {
       const Bits *entity = nullptr;
       const Bits *domain = nullptr;
       const Column *ref = nullptr;
+      const Constraint *dense_reference = nullptr;
       const auto width = g.hi >= g.lo ? g.hi - g.lo + 1 : 0;
-      for (const auto &[bits, field] : constraints) {
+      for (const auto &constraint : constraints) {
+        const auto &[bits, field] = constraint;
         if (field.entity() &&
             (bits->count <= Bits::sparse_limit || bits->count <= width / 8))
           entity = bits;
@@ -1087,6 +1091,13 @@ struct Plan {
                  bits->count <= Bits::sparse_limit) {
           domain = bits;
           ref = field.col;
+        } else if (!dense_reference && field.col && field.col->type == 'r' &&
+                   field.col->value_bytes == 4 && field.col->sparse_values.empty() &&
+                   !field.optional && !field.shift && !field.computed &&
+                   !field.relation_type && bits->narrow() &&
+                   bits->count > Bits::sparse_limit && width >= zone_size &&
+                   g.lo >= field.col->lo && g.hi <= field.col->hi) {
+          dense_reference = &constraint;
         }
       }
       if (entity) {
@@ -1094,6 +1105,23 @@ struct Plan {
       } else if (ref && g.hi <= UINT32_MAX && ref->value_bytes == 4 &&
                  g.hi >= g.lo && g.hi - g.lo >= 32 * zone_size) {
         db.references.visit(*ref, g.lo, g.hi, domain->keys, visit);
+      } else if (dense_reference) {
+        // The anchor proves its column presence and domain membership before
+        // entering the generic residual checks for this row.
+        const auto &[keys, field] = *dense_reference;
+        const auto &column = *field.col;
+        const auto offset = g.lo - column.lo;
+        const char *values = column.values.data + offset * sizeof(uint32_t);
+        const auto *present = reinterpret_cast<const unsigned char *>(column.present.data);
+        for (uint64_t i = 0; i < width; ++i) {
+          const auto row = offset + i;
+          if ((present[row >> 3] & (1u << (row & 7))) == 0)
+            continue;
+          uint32_t value;
+          std::memcpy(&value, values + i * sizeof(value), sizeof(value));
+          if (keys->has_narrow_bitmap(value) && keep(g.lo + i, dense_reference))
+            g.candidates.add(g.lo + i);
+        }
       } else {
         for (auto id = g.lo; id <= g.hi; ++id)
           visit(id);

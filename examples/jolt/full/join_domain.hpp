@@ -65,6 +65,14 @@ public:
     const auto *page = find_page(x);
     return page && ((*page)[(x & 65535) >> 6] & (uint64_t(1) << (x & 63)));
   }
+  // For scan loops that have already selected the bitmap representation.
+  bool has_narrow_bitmap(uint32_t value) const {
+    const auto page = value >> page_shift;
+    if (page >= pages.size() || !pages[page])
+      return false;
+    return ((*pages[page])[(value & 65535) >> 6] &
+            (uint64_t(1) << (value & 63))) != 0;
+  }
   void add(uint64_t x) {
     if (x > UINT32_MAX && !wide) {
       wide = true;
