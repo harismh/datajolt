@@ -1193,10 +1193,10 @@ struct Plan {
     std::exception_ptr error;
     // The worker consumes immutable column bytes only. Packed match bits
     // are bounded even when every row in the second half qualifies.
-    std::jthread worker;
+    std::thread worker;
     try {
       later.resize(blocks);
-      worker = std::jthread([&] {
+      worker = std::thread([&] {
         try {
           uint64_t row = middle;
           for (size_t i = 0; i < blocks; ++i) {
@@ -1245,12 +1245,14 @@ struct Plan {
       for (size_t i = 0; i < blocks; ++i) {
         auto word = later[i];
         while (word) {
-          emit(middle + i * 64 + std::countr_zero(word));
+          emit(middle + i * 64 + __builtin_ctzll(word));
           word &= word - 1;
         }
       }
     } catch (...) {
       cancelled.store(true, std::memory_order_relaxed);
+      if (worker.joinable())
+        worker.join();
       throw;
     }
     g.candidates.set_budget(db.candidate_bytes);
