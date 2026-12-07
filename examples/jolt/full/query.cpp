@@ -8,6 +8,7 @@
 #include <bit>
 #include <cmath>
 #include <cstring>
+#include <deque>
 #include <iomanip>
 #include <functional>
 #include <limits>
@@ -1035,7 +1036,7 @@ struct Plan {
     return f.shift || f.computed ? field(db, f, e).i : f.col->raw(e);
   }
   using Domains = std::map<std::string, Bits>;
-  bool filter(Group &g, Domains &domains, bool first) {
+  std::vector<std::string> filter(Group &g, Domains &domains, bool first) {
     std::vector<std::pair<const Bits *, Field>> constraints;
     for (auto &[var, f] : g.joins)
       if (auto it = domains.find(var); it != domains.end())
@@ -1101,16 +1102,19 @@ struct Plan {
     } else
       g.candidates.retain(keep);
     if (!first && old == g.candidates.size())
-      return false;
+      return {};
+    std::vector<std::string> narrowed;
     for (auto &[var, f] : g.joins) {
       Bits next;
       const auto field = f;
       g.candidates.each([&](auto id) { next.add(joinval(field, id)); });
       auto found = domains.find(var);
-      if (found == domains.end() || next.count < found->second.count)
+      if (found == domains.end() || next.count < found->second.count) {
         domains[var] = std::move(next);
+        narrowed.push_back(var);
+      }
     }
-    return true;
+    return narrowed;
   }
   // Intersect domains until no local row can lose support in an adjacent group.
   bool reduce() {
@@ -1135,26 +1139,43 @@ struct Plan {
         return UINT64_MAX / 2 + width / 2;
       return best;
     };
+    std::deque<size_t> queue;
+    std::vector<bool> initialized(groups.size()), queued(groups.size());
+    auto schedule_consumers = [&](size_t publisher,
+                                  const std::vector<std::string> &narrowed) {
+      for (const auto &var : narrowed) {
+        for (auto i : occurrences.at(var))
+          if (i != publisher && initialized[i] && !queued[i]) {
+            queue.push_back(i);
+            queued[i] = true;
+          }
+      }
+    };
     for (size_t pos = 0; pos < seq.size(); pos++) {
       auto chosen =
           std::min_element(seq.begin() + pos, seq.end(), [&](auto a, auto b) {
             return cost(groups[a]) < cost(groups[b]);
           });
       std::iter_swap(seq.begin() + pos, chosen);
-      auto &g = groups[seq[pos]];
-      filter(g, domains, true);
+      const auto i = seq[pos];
+      auto &g = groups[i];
+      const auto narrowed = filter(g, domains, true);
       if (g.candidates.empty())
         return false;
+      initialized[i] = true;
+      schedule_consumers(i, narrowed);
     }
-    bool changed;
-    do {
-      changed = false;
-      for (auto i : seq) {
-        changed |= filter(groups[i], domains, false);
-        if (groups[i].candidates.empty())
-          return false;
-      }
-    } while (changed);
+    // Later groups saw the current domains on their first visit. Only earlier
+    // consumers, and consumers of subsequent reductions, need another pass.
+    while (!queue.empty()) {
+      const auto i = queue.front();
+      queue.pop_front();
+      queued[i] = false;
+      const auto narrowed = filter(groups[i], domains, false);
+      if (groups[i].candidates.empty())
+        return false;
+      schedule_consumers(i, narrowed);
+    }
     return true;
   }
   // The incidence graph joins an entity group to each shared variable it binds.
