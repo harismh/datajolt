@@ -2810,7 +2810,7 @@
       "id": "JOLT-107",
       "parent": "JOLT-104",
       "role": "sol",
-      "state": "active",
+      "state": "done",
       "requires": [
         "JOLT-104"
       ],
@@ -2822,13 +2822,21 @@
         "examples/jolt/full/test_job_ref.cpp"
       ],
       "accept": "At 84fa1e5d the retained first scans took 5.63 s and the movie-info scans on 19a/19c each took about 104 ms for 451,039 rows. Trace the actual route. Implement and measure data-driven acceleration for large packed columns with few frequently requested keys, including first use, admission, bounds and memory. Preserve holes, clipped ranges, collisions, shifts and fallback semantics, snapshot/reopen ownership and global cache budgets. Use the Jolt REPL and public d/q on a private copy of revision 21. Compare original-order cold and repeated queries with saved JVM answers. Only run Jolt. Own reference access and its narrow call site.",
-      "claim": "6b324b5b366a468d80face73c9360189"
+      "evidence": {
+        "paths": [
+          "examples/jolt/full/query.cpp",
+          "examples/jolt/full/test_job_frequent_ref.cpp"
+        ],
+        "check": "Jolt v0.8.33 public d/q on copied IMDb transactional revision 21, two full original-registry passes per normal build, all 452 saved JVM answers matched. Selected comparison of bitmap-cache and direct paths, selected candidate/predicate traces, focused C++17 hole/collision/clip test and existing sparse/dense reference tests passed.",
+        "result": "Commit 602c73e4bfe01c3dbc3a7a58d92f2517c33a7891, codex/job-frequent-ref. 19a/c use five zone ranges, 3,042,304 physical visits, 3,036,719 generic checks with packed singleton prefilter, 451,039 retained; no new cache or admission budget. Exploratory retained original-order 19a 196.669→185.673 ms, 19b 139.605→133.372, 19c 196.044→189.452. First passes not cache-matched. Predicate samples were 39–45% of 84fa1e5d movie-info scan on these queries. See benchmarks/JOB-bench/results/2026-12-07-job-operators/captures.tar.gz (replay/evidence/reference)."
+      },
+      "verification": "Verified 452 checked Jolt queries in two normal-budget public runs per build, inspected the 19a/c counters, read the bounds and occupancy proof in RefAccess, and ran the C++17 test with a matching-but-absent packed value. The full comparison measures commit 602c73e4."
     },
     {
       "id": "JOLT-108",
       "parent": "JOLT-104",
       "role": "luna",
-      "state": "active",
+      "state": "done",
       "requires": [
         "JOLT-104"
       ],
@@ -2840,13 +2848,21 @@
         "examples/jolt/full/test_job_publication.cpp"
       ],
       "accept": "At 84fa1e5d retained publication used 0.628 s, and each join field traverses the candidates separately. Profile the real public Jolt path; try a generally applicable improvement to domain projection/publication for common entity or packed-reference fields, or simultaneous publication if demonstrated beneficial. Preserve values, cardinality, wide/sparse keys, optional/default/computed paths, missing cells, repeat/fixpoint scheduling, cycles and spilled candidates. Compare full results with saved JVM answers using a live Jolt REPL, report per-query/counter evidence and regressions. Only run Jolt. Own publication and domain representation; keep changes away from first-scan route selection.",
-      "claim": "4f6c7cba966446759c50612061b4db0f"
+      "evidence": {
+        "paths": [
+          "examples/jolt/full/query.cpp",
+          "examples/jolt/full/test_job_publication.cpp"
+        ],
+        "check": "C++17 test_domain compile/run; git diff --check; live Jolt REPL warm/pass1/pass2 against saved JVM oracle: 113/113 each phase",
+        "result": "Committed 53e8f2538c5319fbf3cb36c4968fad28f636a3a8. Bound-domain publication stops once all existing keys are reconstructed; entity and direct packed-reference projection are hoisted. 84fa1e5d → 53e8f253 retained totals, pass1 6.789→6.610s, pass2 6.831→6.596s. Large-query reductions include 19d 167.23→146.25/167.80→145.41ms and 8c 161.51→147.17/163.55→147.45ms (pass1/pass2); most other sampled heavy queries improved 1.8–4.5%. 6a pass1 regressed 12.6% at ~5ms, pass2 improved 6.7%. Simultaneous publication experiment regressed ~2% and was discarded. The spill and projection test was added at 55fe9a56. See benchmarks/JOB-bench/results/2026-12-07-job-operators/captures.tar.gz (replay/evidence/domain)."
+      },
+      "verification": "Independently decoded 1,356 exploratory Jolt answers and verified the production path and domain-subset proof. The focused spill regression at 55fe9a56 checks three projection calls after 100 qualification calls, true narrowing and an empty bound domain. Verified strict C++17 compilation and the standard Jolt REPL fixture suite after the portable capture at b685f6d7. The final and measured combined binaries have identical machine instructions."
     },
     {
       "id": "JOLT-109",
       "parent": "JOLT-104",
       "role": "coordinator",
-      "state": "active",
+      "state": "done",
       "requires": [
         "JOLT-107",
         "JOLT-108"
@@ -2858,7 +2874,22 @@
         "README.md",
         "examples/jolt/full/test_bulk.py"
       ],
-      "accept": "Only measure Jolt through public d/q on reopened revision 21. Use matched runs of the preceding Jolt code, each independently viable change and their combination. Track fresh latency, retained latency, peak physical footprint, RSS and per-query results, check every result against the archived JVM answers, and use existing dated comparison captures for other engines. Publish updated charts and the evidence for keeping or dropping each change."
+      "accept": "Only measure Jolt through public d/q on reopened revision 21. Use matched runs of the preceding Jolt code, each independently viable change and their combination. Track fresh latency, retained latency, peak physical footprint, RSS and per-query results, check every result against the archived JVM answers, and use existing dated comparison captures for other engines. Publish updated charts and the evidence for keeping or dropping each change.",
+      "evidence": {
+        "paths": [
+          "benchmarks/JOB-bench/results/2026-12-07-job-operators/README.md",
+          "benchmarks/JOB-bench/results/2026-12-07-job-operators/summary.json",
+          "benchmarks/JOB-bench/results/2026-12-07-job-operators/per-query.csv",
+          "benchmarks/JOB-bench/results/2026-12-07-job-operators/retained-per-query.csv",
+          "benchmarks/JOB-bench/results/2026-12-07-job-operators/captures.tar.gz",
+          "benchmarks/JOB-bench/results/2026-12-07-job-operators/job-family-latency.svg",
+          "benchmarks/JOB-bench/results/2026-12-07-job-operators/job-query-latency.svg",
+          "benchmarks/JOB-bench/results/2026-12-07-job-operators/job-jolt-changes.svg"
+        ],
+        "check": "Eight balanced rounds with four Jolt commits and four additional fresh processes at b685f6d7, plus retained REPL passes. Verified 5,763 Jolt relations across 51 passes, 41 process memory series, the frozen source trees, eight native code/constant sections and the saved JVM/SQL control digests. The full Jolt fixture suite passed. An independent archive extraction reproduced all ten report, data and chart files byte for byte.",
+        "result": "84fa1e5d took 7.923 s, 602c73e4 took 7.200 s, 53e8f253 took 7.743 s and deeedae5 took 7.014 s. Both operators reduced elapsed time together in eight of eight paired rounds (11.5% median-suite improvement). Final portable b685f6d7 took 7.003 s fresh and 5.912 s retained, with 0.428 GiB median peak physical footprint. Archived original JVM fc56446e took 49.081 s and 2.389 GiB. Integrated engine code and tests on codex/jolt-port. No other engine was benchmarked."
+      },
+      "verification": "Confirmed all 113 public queries against the saved JVM answers in every production pass. Verified balanced positions and predecessors, dated archived controls, checksums, both per-query tables, 100 ms process samples, chart labels and the final C++17 build. The report and all six chart files regenerated exactly from the 341-member archive."
     }
   ]
 }

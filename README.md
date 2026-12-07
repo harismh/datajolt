@@ -358,10 +358,10 @@ cache for every query and a separately measured warm PostgreSQL pass.
 The benchmark README includes per-query timings and the earlier SQLite results.
 [JOB benchmark and data](benchmarks/JOB-bench/README.md#results)
 
-The December 7 JOB comparison measures Jolt and original JVM Datalevin alongside
-the archived PostgreSQL 18.6 and SQLite results from the same machine. It also
-measures the effects of join order, string predicates and reference scans on Jolt.
-[Four-engine JOB charts and per-query results](benchmarks/JOB-bench/results/2026-12-07-job-followup/README.md)
+The December 7 Jolt-only JOB comparison measures packed reference scans and join-domain
+publication across all 113 original queries. The charts include the dated measurements
+of original JVM Datalevin, PostgreSQL 18.6 and SQLite on the same machine.
+[Four-engine JOB charts and per-query results](benchmarks/JOB-bench/results/2026-12-07-job-operators/README.md)
 
 The technical report measures Jolt’s native-region compiler on a matched IMDb filter, times the C++ query call, and traces the port from its first working join to the full benchmark.
 [Jolt compiler measurements and port timeline](benchmarks/JOB-bench/results/2026-12-06-four-engines/jolt-jvm-design.md)
