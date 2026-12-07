@@ -109,7 +109,7 @@ def main():
         dynamic = ["-dynamiclib"] if sys.platform == "darwin" else ["-shared", "-fPIC"]
         library = root / ("libdtlv_columns.dylib" if sys.platform == "darwin" else "libdtlv_columns.so")
         subprocess.run([*compiler, "-std=c++17", "-O2", "-Wall", "-Wextra", "-Werror",
-                        *dynamic, "-o", library, FULL / "query.cpp"], check=True, timeout=120)
+                        "-pthread", *dynamic, "-o", library, FULL / "query.cpp"], check=True, timeout=120)
         env = os.environ.copy()
         env.update({"DATALEVIN_DLMDB_LIBRARY": args.dlmdb,
                     "DATALEVIN_JOLT_COLUMNS_LIBRARY": str(library),

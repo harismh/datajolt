@@ -5,6 +5,8 @@
 #include "join_domain.hpp"
 #include "ref_access.hpp"
 #include <algorithm>
+#include <thread>
+#include <atomic>
 #include <bit>
 #include <cmath>
 #include <cstring>
@@ -28,7 +30,7 @@
 #endif
 using namespace bulk;
 namespace {
-std::string snapshot_column_identity(bool stable, std::string_view snapshot,
+[[maybe_unused]] std::string snapshot_column_identity(bool stable, std::string_view snapshot,
                                     std::string_view prefix) {
   return stable ? std::string(snapshot) + "|" + std::string(prefix) : std::string{};
 }
@@ -114,7 +116,7 @@ Val real(double value) { return {Double, 0, {}, value}; }
 Val num(int64_t i) { return {Int, i, {}}; }
 Val boolean(bool x) { return {Bool, x, {}}; }
 bool truth(Val v) { return v.k != Nil && (v.k != Bool || v.i); }
-Val cell(const Store &store, const Column *c, uint64_t e) {
+Val cell(const Store &, const Column *c, uint64_t e) {
   if (!c || !c->has(e))
     return {};
   uint64_t raw = c->raw(e);
@@ -1168,6 +1170,94 @@ struct Plan {
     return false;
   }
 
+  template <class Matches, class Emit>
+  void scan_packed(Group &g, uint64_t begin, uint64_t end,
+                   Matches matches, Emit emit) {
+    constexpr size_t minimum_rows = 1u << 20;
+    const auto middle = begin + (end - begin) / 2;
+    const auto blocks = (end - middle + 63) / 64;
+    const auto bytes = blocks * sizeof(uint64_t);
+    auto serial = [&] {
+      for (auto id = begin; id < end; ++id)
+        if (matches(id))
+          emit(id);
+    };
+    if (end - begin < minimum_rows || !g.candidates.empty() ||
+        bytes > db.candidate_bytes / 2) {
+      serial();
+      return;
+    }
+
+    std::vector<uint64_t> later;
+    std::atomic<bool> cancelled{false};
+    std::exception_ptr error;
+    // The worker consumes immutable column bytes only. Packed match bits
+    // are bounded even when every row in the second half qualifies.
+    std::thread worker;
+    try {
+      later.resize(blocks);
+      worker = std::thread([&] {
+        try {
+          uint64_t row = middle;
+          for (size_t i = 0; i < blocks; ++i) {
+            if ((i & 63) == 0 && cancelled.load(std::memory_order_relaxed))
+              break;
+            auto limit = std::min(end, row + 64);
+            uint64_t word = 0;
+            for (unsigned bit = 0; row < limit; ++bit, ++row)
+              if (matches(row))
+                word |= uint64_t(1) << bit;
+            later[i] = word;
+          }
+        } catch (...) {
+          error = std::current_exception();
+        }
+      });
+    } catch (const std::bad_alloc &) {
+      serial();
+      return;
+    } catch (const std::system_error &) {
+      std::vector<uint64_t>().swap(later);
+      serial();
+      return;
+    }
+
+    g.candidates.set_budget(db.candidate_bytes - bytes);
+    try {
+      constexpr size_t cancellation_stride = 4096;
+      for (auto block = begin; block < middle; block += cancellation_stride) {
+        if (cancelled.load(std::memory_order_relaxed))
+          break;
+        const auto limit = std::min(middle, block + cancellation_stride);
+        for (auto id = block; id < limit; ++id)
+          if (matches(id))
+            emit(id);
+      }
+      worker.join();
+      if (error) {
+        // Check the second range serially to preserve left-to-right errors.
+        for (auto id = middle; id < end; ++id)
+          if (matches(id))
+            emit(id);
+        g.candidates.set_budget(db.candidate_bytes);
+        return;
+      }
+      for (size_t i = 0; i < blocks; ++i) {
+        auto word = later[i];
+        while (word) {
+          emit(middle + i * 64 + __builtin_ctzll(word));
+          word &= word - 1;
+        }
+      }
+    } catch (...) {
+      cancelled.store(true, std::memory_order_relaxed);
+      if (worker.joinable())
+        worker.join();
+      throw;
+    }
+    g.candidates.set_budget(db.candidate_bytes);
+  }
+
   std::vector<std::string> filter(Group &g, Domains &domains, bool first) {
     std::vector<Constraint> constraints;
     for (auto &[var, f] : g.joins)
@@ -1202,6 +1292,28 @@ struct Plan {
       }
       return true;
     };
+    // Parallel filtering must avoid string key interning and any closure
+    // that reads plan-local row bindings. The remaining local predicates
+    // were compiled against this group's immutable values.
+    const bool safe_parallel_residual =
+        std::none_of(g.vars.begin(), g.vars.end(), [](const auto &entry) {
+          return bool(entry.second.computed);
+        }) &&
+        std::none_of(constraints.begin(), constraints.end(), [](const auto &item) {
+          return item.second.type() == 's';
+        });
+    auto scan_with_residual = [&](uint64_t begin, uint64_t end, auto anchor,
+                                  const Constraint *proven) {
+      if (safe_parallel_residual)
+        scan_packed(g, begin, end,
+                    [&](uint64_t id) { return anchor(id) && keep(id, proven); },
+                    [&](uint64_t id) { g.candidates.add(id); });
+      else
+        for (auto id = begin; id < end; ++id)
+          if (anchor(id) && keep(id, proven))
+            g.candidates.add(id);
+    };
+
     size_t old = g.candidates.size();
     if (first) {
       auto visit = [&](uint64_t id) {
@@ -1262,36 +1374,39 @@ struct Plan {
           // the packed anchor before running the generic checks for the row.
           if (keys->count == 1) {
             const auto key = keys->keys.front();
-            db.references.visit(column, g.lo, g.hi, keys->keys, [&](uint64_t id) {
+            auto matches = [&](uint64_t id) {
               const auto row = id - column.lo;
               uint32_t value;
               std::memcpy(&value, column.values.data + row * sizeof(value), sizeof(value));
-              if (value == key && (present[row >> 3] & (1u << (row & 7))))
-                matched(id);
-            }, matched);
+              return value == key && (present[row >> 3] & (1u << (row & 7)));
+            };
+            db.references.visit(column, g.lo, g.hi, keys->keys,
+                [&](uint64_t id) { if (matches(id)) matched(id); }, matched,
+                [&](uint64_t begin, uint64_t end) {
+                  scan_with_residual(begin, end, matches, sparse_reference);
+                });
           } else {
             // Prefer presence first for hole-heavy columns. On mostly
             // populated columns a narrow domain usually rejects more rows.
             auto scan = [&](auto presence_first) {
-              db.references.visit(
-                  column, g.lo, g.hi, keys->keys,
-                  [&](uint64_t id) {
-                    const auto row = id - column.lo;
-                    auto occupied = [&] {
-                      return (present[row >> 3] & (1u << (row & 7))) != 0;
-                    };
-                    if constexpr (decltype(presence_first)::value) {
-                      if (!occupied())
-                        return;
-                    }
-                    uint32_t value;
-                    std::memcpy(&value, column.values.data + row * sizeof(value),
-                                sizeof(value));
-                    if (keys->has_narrow_bitmap(value) &&
-                        (decltype(presence_first)::value || occupied()))
-                      matched(id);
-                  },
-                  matched);
+              auto matches = [&](uint64_t id) {
+                const auto row = id - column.lo;
+                auto occupied = [&] {
+                  return (present[row >> 3] & (1u << (row & 7))) != 0;
+                };
+                if constexpr (decltype(presence_first)::value)
+                  if (!occupied())
+                    return false;
+                uint32_t value;
+                std::memcpy(&value, column.values.data + row * sizeof(value), sizeof(value));
+                return keys->has_narrow_bitmap(value) &&
+                       (decltype(presence_first)::value || occupied());
+              };
+              db.references.visit(column, g.lo, g.hi, keys->keys,
+                  [&](uint64_t id) { if (matches(id)) matched(id); }, matched,
+                  [&](uint64_t begin, uint64_t end) {
+                    scan_with_residual(begin, end, matches, sparse_reference);
+                  });
             };
             if (column.count < (column.hi - column.lo + 1) / 2)
               scan(std::true_type{});
@@ -1302,20 +1417,21 @@ struct Plan {
       } else if (dense_reference) {
         // The anchor proves its column presence and domain membership before
         // entering the generic residual checks for this row.
-        const auto &[keys, field] = *dense_reference;
-        const auto &column = *field.col;
+        const auto *keys = dense_reference->first;
+        const auto &column = *dense_reference->second.col;
         const auto offset = g.lo - column.lo;
         const char *values = column.values.data + offset * sizeof(uint32_t);
         const auto *present = reinterpret_cast<const unsigned char *>(column.present.data);
-        for (uint64_t i = 0; i < width; ++i) {
+        auto matches = [&](uint64_t id) {
+          const auto i = id - g.lo;
           const auto row = offset + i;
           if ((present[row >> 3] & (1u << (row & 7))) == 0)
-            continue;
+            return false;
           uint32_t value;
           std::memcpy(&value, values + i * sizeof(value), sizeof(value));
-          if (keys->has_narrow_bitmap(value) && keep(g.lo + i, dense_reference))
-            g.candidates.add(g.lo + i);
-        }
+          return keys->has_narrow_bitmap(value);
+        };
+        scan_with_residual(g.lo, g.hi + 1, matches, dense_reference);
       } else {
         for (auto id = g.lo; id <= g.hi; ++id)
           visit(id);
