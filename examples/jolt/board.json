@@ -3250,6 +3250,63 @@
       ],
       "accept": "Profile the real Jolt client/server with four independent workers using the original document workload. Preserve isolation, snapshot consistency, concurrent request association, WAL, rollback, close/reopen and public protocol behavior. Measure matched one- and four-worker operations across reads and mutations and validate the original embedded and remote matrices against the saved JVM.",
       "claim": "937bd5adf5464a7aa3f4fe6570719c67"
+    },
+    {
+      "id": "JOLT-122",
+      "parent": "JOLT-115",
+      "role": "sol",
+      "state": "active",
+      "requires": [
+        "JOLT-115"
+      ],
+      "title": "Fuse a downstream join-key projection with candidate filtering",
+      "paths": [
+        "examples/jolt/full/**",
+        "src/datalevin/jolt/**",
+        "examples/jolt/test/**",
+        "examples/jolt/parity/transactional-job/**",
+        "benchmarks/JOB-bench/results/**"
+      ],
+      "accept": "Use the original Jolt REPL and native operator clocks to measure candidate rereads. Prototype fusing the single required downstream key only when the surviving row is already available. Preserve all bindings, duplicates, empty and spilled candidates. Compare with the existing reread and earlier all-field fusion on all 113 saved JVM answers and an independent schema. Record elapsed query time and charged memory at 32 MiB and 1 MiB, and retain code only on a repeatable general benefit.",
+      "claim": "52e6b8a0fc5541e98f9a064b7c8eca14"
+    },
+    {
+      "id": "JOLT-123",
+      "parent": "JOLT-115",
+      "role": "sol",
+      "state": "active",
+      "requires": [
+        "JOLT-115"
+      ],
+      "title": "Choose posting lookup or packed scan from local bound-key density",
+      "paths": [
+        "examples/jolt/full/**",
+        "src/datalevin/jolt/**",
+        "examples/jolt/test/**",
+        "examples/jolt/parity/transactional-job/**",
+        "benchmarks/JOB-bench/results/**"
+      ],
+      "accept": "Measure the current 512-value sampling and persisted block summaries. Experiment with choosing posting lookup versus packed scan per block from observed or estimated bound-key density and source cost. Cover sparse, dense, skewed, missing and wide keys, independently seeded layouts and reopen. Use real Jolt REPLs, all 113 saved JVM answers, and matched before/after time and charged memory with pinned SHAs. Keep only an independently verified general improvement.",
+      "claim": "dfb121de68bc4b18b2a571c78567fbcb"
+    },
+    {
+      "id": "JOLT-124",
+      "parent": "JOLT-115",
+      "role": "sol",
+      "state": "active",
+      "requires": [
+        "JOLT-115"
+      ],
+      "title": "Parallelize large surviving scan ranges within one buffer budget",
+      "paths": [
+        "examples/jolt/full/**",
+        "src/datalevin/jolt/**",
+        "examples/jolt/test/**",
+        "examples/jolt/parity/transactional-job/**",
+        "benchmarks/JOB-bench/results/**"
+      ],
+      "accept": "Prototype two-worker scans for large ranges after pruning. Divide the existing total scratch/candidate allowance across workers, preserve snapshot, deterministic results, cancellation, error cleanup, and bounded spill behavior. Compare one versus two workers on the same ranges using Jolt REPLs, held-out data at multiple sizes and all 113 original JOB answers. Measure elapsed time and aggregate peak charged memory at 32 MiB and 1 MiB with unchanged controls. Record negative results and keep only a repeatable general improvement.",
+      "claim": "77880df3d5db456db30d323f2a018145"
     }
   ]
 }
