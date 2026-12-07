@@ -1174,48 +1174,55 @@ struct Plan {
   void scan_packed(Group &g, uint64_t begin, uint64_t end,
                    Matches matches, Emit emit) {
     constexpr size_t minimum_rows = 1u << 20;
-    if (end - begin < minimum_rows || !g.candidates.empty() ||
-        db.candidate_bytes < (1u << 20)) {
+    const auto middle = begin + (end - begin) / 2;
+    const auto blocks = (end - middle + 63) / 64;
+    const auto bytes = blocks * sizeof(uint64_t);
+    auto serial = [&] {
       for (auto id = begin; id < end; ++id)
         if (matches(id))
           emit(id);
+    };
+    if (end - begin < minimum_rows || !g.candidates.empty() ||
+        bytes > db.candidate_bytes / 2) {
+      serial();
       return;
     }
 
-    const auto middle = begin + (end - begin) / 2;
-    const auto worker_budget = db.candidate_bytes / 2;
-    CandidateRows later;
-    later.set_extent(middle, end - 1, worker_budget);
+    std::vector<uint64_t> later;
     std::atomic<bool> cancelled{false};
     std::exception_ptr error;
-    // The worker uses only the immutable packed anchor and domain. The
-    // caller keeps the LMDB snapshot, and all residual checks, on its thread.
+    // The worker consumes immutable column bytes only. Packed match bits
+    // are bounded even when every row in the second half qualifies.
     std::jthread worker;
     try {
+      later.resize(blocks);
       worker = std::jthread([&] {
         try {
-          constexpr size_t cancellation_stride = 4096;
-          for (auto block = middle; block < end; block += cancellation_stride) {
-            if (cancelled.load(std::memory_order_relaxed))
+          uint64_t row = middle;
+          for (size_t i = 0; i < blocks; ++i) {
+            if ((i & 63) == 0 && cancelled.load(std::memory_order_relaxed))
               break;
-            const auto limit = std::min(end, block + cancellation_stride);
-            for (auto id = block; id < limit; ++id)
-              if (matches(id))
-                later.add(id);
+            auto limit = std::min(end, row + 64);
+            uint64_t word = 0;
+            for (unsigned bit = 0; row < limit; ++bit, ++row)
+              if (matches(row))
+                word |= uint64_t(1) << bit;
+            later[i] = word;
           }
         } catch (...) {
           error = std::current_exception();
-          cancelled.store(true, std::memory_order_relaxed);
         }
       });
+    } catch (const std::bad_alloc &) {
+      serial();
+      return;
     } catch (const std::system_error &) {
-      for (auto id = begin; id < end; ++id)
-        if (matches(id))
-          emit(id);
+      std::vector<uint64_t>().swap(later);
+      serial();
       return;
     }
 
-    g.candidates.set_budget(db.candidate_bytes - worker_budget);
+    g.candidates.set_budget(db.candidate_bytes - bytes);
     try {
       constexpr size_t cancellation_stride = 4096;
       for (auto block = begin; block < middle; block += cancellation_stride) {
@@ -1227,9 +1234,21 @@ struct Plan {
             emit(id);
       }
       worker.join();
-      if (error)
-        std::rethrow_exception(error);
-      later.each(emit);
+      if (error) {
+        // Check the second range serially to preserve left-to-right errors.
+        for (auto id = middle; id < end; ++id)
+          if (matches(id))
+            emit(id);
+        g.candidates.set_budget(db.candidate_bytes);
+        return;
+      }
+      for (size_t i = 0; i < blocks; ++i) {
+        auto word = later[i];
+        while (word) {
+          emit(middle + i * 64 + std::countr_zero(word));
+          word &= word - 1;
+        }
+      }
     } catch (...) {
       cancelled.store(true, std::memory_order_relaxed);
       throw;
@@ -1271,6 +1290,28 @@ struct Plan {
       }
       return true;
     };
+    // Parallel filtering must avoid string key interning and any closure
+    // that reads plan-local row bindings. The remaining local predicates
+    // were compiled against this group's immutable values.
+    const bool safe_parallel_residual =
+        std::none_of(g.vars.begin(), g.vars.end(), [](const auto &entry) {
+          return bool(entry.second.computed);
+        }) &&
+        std::none_of(constraints.begin(), constraints.end(), [](const auto &item) {
+          return item.second.type() == 's';
+        });
+    auto scan_with_residual = [&](uint64_t begin, uint64_t end, auto anchor,
+                                  const Constraint *proven) {
+      if (safe_parallel_residual)
+        scan_packed(g, begin, end,
+                    [&](uint64_t id) { return anchor(id) && keep(id, proven); },
+                    [&](uint64_t id) { g.candidates.add(id); });
+      else
+        for (auto id = begin; id < end; ++id)
+          if (anchor(id) && keep(id, proven))
+            g.candidates.add(id);
+    };
+
     size_t old = g.candidates.size();
     if (first) {
       auto visit = [&](uint64_t id) {
@@ -1340,7 +1381,7 @@ struct Plan {
             db.references.visit(column, g.lo, g.hi, keys->keys,
                 [&](uint64_t id) { if (matches(id)) matched(id); }, matched,
                 [&](uint64_t begin, uint64_t end) {
-                  scan_packed(g, begin, end, matches, matched);
+                  scan_with_residual(begin, end, matches, sparse_reference);
                 });
           } else {
             // Prefer presence first for hole-heavy columns. On mostly
@@ -1362,7 +1403,7 @@ struct Plan {
               db.references.visit(column, g.lo, g.hi, keys->keys,
                   [&](uint64_t id) { if (matches(id)) matched(id); }, matched,
                   [&](uint64_t begin, uint64_t end) {
-                    scan_packed(g, begin, end, matches, matched);
+                    scan_with_residual(begin, end, matches, sparse_reference);
                   });
             };
             if (column.count < (column.hi - column.lo + 1) / 2)
@@ -1388,10 +1429,7 @@ struct Plan {
           std::memcpy(&value, values + i * sizeof(value), sizeof(value));
           return keys->has_narrow_bitmap(value);
         };
-        scan_packed(g, g.lo, g.hi + 1, matches, [&](uint64_t id) {
-          if (keep(id, dense_reference))
-            g.candidates.add(id);
-        });
+        scan_with_residual(g.lo, g.hi + 1, matches, dense_reference);
       } else {
         for (auto id = g.lo; id <= g.hi; ++id)
           visit(id);
