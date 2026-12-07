@@ -1,0 +1,63 @@
+{
+  "jolt_revision": "bfe2754fb41d19b672b2268b5c7106fc2e10d6ff",
+  "jvm_revision": "fc56446e29e0384e4ce5e373c29b6c524c263255",
+  "native_loader": "original math-bench JSON transformation and d/conn-from-datoms into four disk stores",
+  "source_datoms": 1837904,
+  "checks": [
+    {
+      "query": "q1-direct",
+      "rows": 2,
+      "canonical_sha256": "bb4485e719c81e570c5ababa0e689f943b2405a95bb439b2950d006d826207c0",
+      "edn": "fc56446e-q1-direct.edn",
+      "edn_sha256": "63e95a024e07c477db60d7cd24936003c97c24882075c5f85dfbbeb3609055c2"
+    },
+    {
+      "query": "q2-direct",
+      "rows": 34073,
+      "canonical_sha256": "75e516d240cc3cc47579d523799e043601d0eb21921fb3d06b0f1cfbb56df47e",
+      "edn": "fc56446e-q2-direct.edn",
+      "edn_sha256": "aadf6d15355205b1eee2814978e686dc52ccd5fd8ca530a0b6534c7d1c93806b"
+    },
+    {
+      "query": "q3-direct",
+      "rows": 29317,
+      "canonical_sha256": "404f481b7371b8e70ca2f0683e086986c0ae0565174c40be7be8baa946e26e92",
+      "edn": "fc56446e-q3-direct.edn",
+      "edn_sha256": "2441ceff8c3fedad5ca2fae2f60d3b399cc823065688633ca54ffe4b17b04580"
+    },
+    {
+      "query": "q1-rules",
+      "rows": 2,
+      "canonical_sha256": "bb4485e719c81e570c5ababa0e689f943b2405a95bb439b2950d006d826207c0",
+      "edn": "fc56446e-q1-rules.edn",
+      "edn_sha256": "63e95a024e07c477db60d7cd24936003c97c24882075c5f85dfbbeb3609055c2"
+    },
+    {
+      "query": "q2-rules",
+      "rows": 34073,
+      "canonical_sha256": "75e516d240cc3cc47579d523799e043601d0eb21921fb3d06b0f1cfbb56df47e",
+      "edn": "fc56446e-q2-rules.edn",
+      "edn_sha256": "aadf6d15355205b1eee2814978e686dc52ccd5fd8ca530a0b6534c7d1c93806b"
+    },
+    {
+      "query": "q3-rules",
+      "rows": 29317,
+      "canonical_sha256": "404f481b7371b8e70ca2f0683e086986c0ae0565174c40be7be8baa946e26e92",
+      "edn": "fc56446e-q3-rules.edn",
+      "edn_sha256": "2441ceff8c3fedad5ca2fae2f60d3b399cc823065688633ca54ffe4b17b04580"
+    },
+    {
+      "query": "q4-rules",
+      "rows": 135,
+      "canonical_sha256": "a262d456bc9d3ba3a7d271c05f42da3d4c5cbff5a1eee15bfa090d73a5717975",
+      "edn": "fc56446e-q4-rules.edn",
+      "edn_sha256": "e2340247d8f86f6bb3def6042771bf37a0da598ad1c0e84c540d543f16cf5eef"
+    }
+  ],
+  "rule_driver_wall_seconds": 494.96,
+  "rule_driver_max_rss_bytes": 4208508928,
+  "direct_reopened_wall_seconds": 103.88,
+  "direct_reopened_max_rss_bytes": 2601713664,
+  "host_activity": "concurrent correctness runs",
+  "timing_scope": "whole native processes, including JSON and four full admissions for the rule driver"
+}

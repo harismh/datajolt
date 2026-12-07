@@ -1,0 +1,56 @@
+{
+  "dataset": {
+    "warehouses": 2,
+    "seed": 42,
+    "input_rows": 1098600
+  },
+  "workload": "datalevin-tpcc.txns/stock-level!",
+  "input": {
+    "w": 1,
+    "d": 1,
+    "threshold": 15
+  },
+  "results": {
+    "before": {
+      "type": "stock-level",
+      "status": "ok",
+      "low-stock": 14
+    },
+    "after": {
+      "type": "stock-level",
+      "status": "ok",
+      "low-stock": 15
+    },
+    "item": 60524,
+    "quantity-before": 39,
+    "quantity-after": 1
+  },
+  "normalized_result_sha256": "db7b9be6b7a29f064eee0c2333c5262c6712215dd672dc98f845585fb5f2a10c",
+  "peers": {
+    "jolt": {
+      "commit": "bec3aca6c86ddb5c53fab4d20a455b1886408c8f",
+      "transport": "JLT1",
+      "old_snapshot_after_remote_commit": 14,
+      "client": {
+        "wall_seconds": 6.57,
+        "maximum_resident_bytes": 310116352
+      },
+      "server": {
+        "wall_seconds": 9.344601333141327,
+        "maximum_resident_bytes": 1149501440
+      }
+    },
+    "jvm": {
+      "commit": "fc56446e29e0384e4ce5e373c29b6c524c263255",
+      "transport": "upstream",
+      "client": {
+        "wall_seconds": 36.95,
+        "maximum_resident_bytes": 511721472
+      },
+      "server": {
+        "wall_seconds": 78.8,
+        "maximum_resident_bytes": 1366310912
+      }
+    }
+  }
+}

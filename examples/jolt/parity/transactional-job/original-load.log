@@ -1,0 +1,46 @@
+;; jolt v0.8.33 repl — :repl/quit or ^D to exit
+user=> nil
+user=> Loading data to db, please wait...
+comp-cast-type took 87
+company-type took 56
+kind-type took 58
+link-type took 62
+role-type took 67
+info-type took 68
+movie-link took 355
+aka-name took 16825
+aka-title took 7624
+company-name took 3979
+complete-cast took 983
+keyword took 1072
+char-name took 39899
+movie-companies took 26195
+movie-info took 213725
+movie-info-idx took 11326
+movie-keyword took 23894
+name took 72048
+person-info took 65160
+title took 44435
+cast-info took 405562
+Total load time: 1286559 ms (1286.6 s)
+Running analyze...
+Analyze time: 70 ms (0.1 s)
+Done loading data to db
+     1288.11 real      1194.79 user        26.56 sys
+          3406004224  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              689575  page reclaims
+              453947  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                3242  voluntary context switches
+             1494417  involuntary context switches
+      30626035940331  instructions retired
+       3942066004024  cycles elapsed
+          1563363344  peak memory footprint

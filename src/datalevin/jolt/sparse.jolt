@@ -1,0 +1,212 @@
+(ns datalevin.jolt.sparse
+  "Sparse disk-backed EAV records, versioned only when an entity changes."
+  (:require [clojure.edn :as edn]
+            [datalevin.jolt.ave :as ave]
+            [datalevin.jolt.lmdb :as lmdb]
+            [datalevin.jolt.transaction :as tx]))
+
+(defn encode [value]
+  (binding [*print-level* nil *print-length* nil *print-meta* false *print-dup* false]
+    (pr-str value)))
+
+(defn attrs [record]
+  (if (vector? record) (second record) record))
+
+(defn- prefix [eid] (str "sparse-history/" (ave/entity-key eid) "/"))
+
+(defn read-entity [native eid revision]
+  (when-let [raw (lmdb/lookup native (str "e/" eid))]
+    (let [[current current-attrs] (edn/read-string raw)]
+      (if (<= current revision)
+        current-attrs
+        (let [lo (prefix eid)
+              hi (ave/upper-bound (str lo (ave/entity-key revision)))]
+          (lmdb/reduce-bytes
+            native false (.getBytes ^String hi "UTF-8") false (.getBytes ^String lo "UTF-8") true
+            (fn [_ _ raw] (reduced (edn/read-string (String. raw "UTF-8")))) nil))))))
+
+(defn put-entity! [native eid revision value]
+  (let [key (str "e/" eid)]
+    (when-let [raw (lmdb/lookup native key)]
+      (let [[prior attrs] (edn/read-string raw)]
+        (when (< prior revision)
+          (lmdb/store! native (str (prefix eid) (ave/entity-key prior)) (encode attrs)))))
+    (lmdb/store! native key (encode [revision (or value {})]))))
+
+(defn- indexed-key [native schema attr value]
+  (when-let [encoded (ave/value-key (get-in schema [attr :db/valueType]) value)]
+    (let [lower (str (ave/attribute-prefix attr) encoded)]
+      (when (<= (+ (count lower) 20) (nth native 2)) lower))))
+
+(defn- unique-owner [native schema [attr value :as lookup]]
+  (let [lower (indexed-key native schema attr value)]
+    (when-not lower
+      (throw (ex-info "Sparse unique value does not fit its native key" {:lookup lookup})))
+    (lmdb/reduce-entries native lower (ave/upper-bound lower)
+                         (fn [_ _ raw] (reduced (first (edn/read-string raw)))) nil)))
+
+(defn- logical-entity [form]
+  (if (map? form) (:db/id form) (second form)))
+
+(defn- values-to-check [form]
+  (if (map? form)
+    (dissoc form :db/id)
+    [[(nth form 2) (nth form 3)]]))
+
+(defn apply-batch [native h forms]
+  (let [schema (:schema h)
+        entities (into {} (keep (fn [e] (when-let [a (read-entity native e (:revision h))] [e a])))
+                       (distinct (map logical-entity forms)))
+        lookups (eduction (mapcat values-to-check)
+                          (filter (fn [[a _]] (some? (get-in schema [a :db/unique]))))
+                          (map vec)
+                          (distinct)
+                          forms)
+        identity (into (tx/identity-index schema entities)
+                       (keep (fn [key]
+                               (when-let [e (unique-owner native schema key)]
+                                 [key e])))
+                       lookups)]
+    (tx/apply-tx schema entities (:high-id h) forms identity)))
+
+(defn av-bound [native schema attr value]
+  (indexed-key native schema attr value))
+
+(defn- paged [native lower upper]
+  (letfn [(page [start skip-first?]
+            (lazy-seq
+              (let [[rows last-key]
+                    (lmdb/reduce-entries
+                      native start upper
+                      (fn [[rows _ :as previous] key raw]
+                        (if (and skip-first? (= start key))
+                          previous
+                          (let [out [(conj rows [key raw]) key]]
+                            (if (= 1024 (count (first out))) (reduced out) out))))
+                      [[] nil])]
+                (if (= 1024 (count rows))
+                  (concat rows (page last-key true))
+                  rows))))]
+    (page lower false)))
+
+(defn visit-eav [native revision attr value]
+  (let [triples (fn [key raw]
+                  (let [entity (parse-long (subs key 2))
+                        [current current-attrs] (edn/read-string raw)
+                        attrs (if (<= current revision)
+                                current-attrs
+                                (read-entity native entity revision))]
+                    (for [[a values] attrs :when (or (nil? attr) (= a attr))
+                          v values :when (or (nil? value) (= value v))]
+                      [entity a v])))]
+    (reify
+      clojure.lang.Seqable
+      (seq [_] (seq (mapcat (fn [[key raw]] (triples key raw)) (paged native "e/" "e/~"))))
+      clojure.lang.IReduceInit
+      (reduce [_ step init]
+        (lmdb/reduce-entries native "e/" "e/~"
+          (fn [out key raw]
+            (reduce (fn [out triple]
+                      (let [next (step out triple)]
+                        (if (reduced? next) (reduced next) next)))
+                    out (triples key raw)))
+          init)))))
+
+(defn visit-ave [native lower]
+  (let [upper (ave/upper-bound lower)]
+    (reify
+      clojure.lang.Seqable
+      (seq [_] (seq (map (fn [[_ raw]] (edn/read-string raw)) (paged native lower upper))))
+      clojure.lang.IReduceInit
+      (reduce [_ step init]
+        (lmdb/reduce-entries native lower upper
+          (fn [out _ raw] (step out (edn/read-string raw))) init)))))
+
+(defn reduce-ave-entities
+  "Reduce the entity column of exact AVE postings without decoding their values."
+  [native lower step init]
+  (lmdb/reduce-entries
+    native lower (ave/upper-bound lower)
+    (fn [out _ ^String raw]
+      (let [end (.indexOf raw " ")
+            eid (when (and (> end 1) (= \[ (.charAt raw 0)))
+                  (parse-long (.substring raw 1 end)))]
+        (step out (or eid (first (edn/read-string raw))))))
+    init))
+
+(defn exact-index-value? [schema attr value]
+  (and (not (get-in schema [attr :db/noindex]))
+       (or (not= :db.type/double (get-in schema [attr :db/valueType]))
+           (double? value))))
+
+(def ^:private scalar-storage-types
+  #{:db.type/boolean :db.type/double :db.type/instant :db.type/keyword
+    :db.type/long :db.type/ref :db.type/string})
+
+(defn- row-map-layout [^String raw ^String namespace-map]
+  (let [start (inc (.indexOf raw " "))]
+    (when (and (pos? start) (< start (.length raw)) (= \[ (.charAt raw 0)))
+      (cond
+        (= \{ (.charAt raw start)) :plain
+        (and namespace-map (= start (.indexOf raw namespace-map start))) :compact))))
+
+(defn- unquoted? [^String raw end]
+  ;; The simple path accepts unescaped prefixes only. An escape might belong
+  ;; to a string, so leave the full EDN reader in charge of those records.
+  (let [escaped (.indexOf raw "\\")]
+    (when (or (neg? escaped) (>= escaped end))
+      (loop [from 0 quoted? false]
+        (let [next (.indexOf raw "\"" from)]
+          (if (or (neg? next) (>= next end))
+            (not quoted?)
+            (recur (inc next) (not quoted?))))))))
+
+(defn- value-start [^String raw ^String token]
+  (let [start (.indexOf raw token)]
+    (when (and (pos? start)
+               (#{\{ \space \,} (.charAt raw (dec start)))
+               (unquoted? raw start))
+      (+ start (.length token)))))
+
+(defn- refs-in-map [^String raw ^String field ^String token ^String explicit-field]
+  (if-let [start (value-start raw token)]
+    (let [end (.indexOf raw "}" start)]
+      (if (pos? end)
+        (if-some [value (parse-long (.substring raw start end))]
+          [value]
+          (edn/read-string (.substring raw (- start 2) (inc end))))
+        ::fallback))
+    (when (or (not (neg? (.indexOf raw field)))
+              (and explicit-field (not (neg? (.indexOf raw explicit-field)))))
+      ::fallback)))
+
+(defn- project-refs [^String raw {:keys [field token local-field local-token namespace-map]}]
+  (case (row-map-layout raw namespace-map)
+    :plain (refs-in-map raw field token nil)
+    :compact (refs-in-map raw local-field local-token field)
+    ::fallback))
+
+(defn- entity-refs [raw fields attr]
+  (when raw
+    (let [value (project-refs raw fields)]
+      (if (= ::fallback value) (get (attrs (edn/read-string raw)) attr) value))))
+
+(defn current-ref-reader [schema]
+  ;; With scalar values, a keyword followed by an opening set cannot be a
+  ;; nested map entry. The keyed entity record remains the source of truth.
+  (when (every? #(contains? scalar-storage-types (:db/valueType %)) (vals schema))
+    (fn [attr]
+      (when (= :db.type/ref (get-in schema [attr :db/valueType]))
+        (let [field (str attr)
+              local-name (str ":" (name attr))
+              fields {:field field :token (str field " #{")
+                      :local-field local-name :local-token (str local-name " #{")
+                      :namespace-map (when-let [ns (namespace attr)] (str "#:" ns "{"))}]
+          (fn
+            ([raw] (entity-refs raw fields attr))
+            ([native eid] (entity-refs (lmdb/lookup native (str "e/" eid)) fields attr))))))))
+
+(defn with-current-refs [native project run]
+  (lmdb/with-text-lookup native
+    (fn [lookup]
+      (run (fn [eid] (project (lookup (str "e/" eid))))))))

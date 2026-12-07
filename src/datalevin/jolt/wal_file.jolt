@@ -1,0 +1,52 @@
+(ns datalevin.jolt.wal-file
+  "Owned POSIX descriptor for the embedded redo journal."
+  (:require [jolt.ffi :as ffi]))
+
+(ffi/load-library {:darwin "/usr/lib/libSystem.B.dylib" :linux "libc.so.6"})
+(ffi/defcfn ^:private create-file "open" [:string :int :& :int] :int {:capture-native-error true})
+(ffi/defcfn ^:private open-dir "open" [:string :int :&] :int {:capture-native-error true})
+(ffi/defcfn ^:private flock "flock" [:int :int] :int {:capture-native-error true})
+(ffi/defcfn ^:private close-fd "close" [:int] :int {:capture-native-error true})
+(ffi/defcfn ^:private flush-fd "fsync" [:int] :int {:capture-native-error true})
+(ffi/defcfn ^:private fullsync-fd "fcntl" [:int :int :&] :int {:capture-native-error true})
+(ffi/defcfn ^:private write-fd "write" [:int :pointer :size_t] :int64 {:capture-native-error true})
+(ffi/defcfn ^:private truncate-fd "ftruncate" [:int :int64] :int {:capture-native-error true})
+
+(def ^:private mac? (= "Mac OS X" (System/getProperty "os.name")))
+
+(defn- checked [op [rc errno]]
+  (when (neg? rc) (throw (ex-info (str "Journal " (name op) " failed") {:op op :errno errno})))
+  rc)
+
+(defn close! [fd] (checked :close (close-fd fd)))
+
+(defn flush! [fd extra?]
+  (loop []
+    (let [[rc errno :as res] (if (and mac? extra?) (fullsync-fd fd 51) (flush-fd fd))]
+      (if (and (neg? rc) (= 4 errno)) (recur) (checked :sync res)))))
+
+(defn acquire! [dir path]
+  ;; O_RDWR | O_APPEND | O_CREAT | O_CLOEXEC. The WAL contains user data.
+  (let [fd (checked :open (create-file path (if mac? 0x100020a 0x80442) 0600))]
+    (try
+      (checked :lock (flock fd 6)) ; LOCK_EX | LOCK_NB
+      (let [directory (checked :directory-open (open-dir dir 0))]
+        (try (flush! directory false) (finally (close! directory))))
+      fd
+      (catch Throwable e (close! fd) (throw e)))))
+
+(defn truncate! [fd length]
+  (checked :truncate (truncate-fd fd length))
+  (flush! fd false))
+
+(defn append! [fd bytes]
+  (let [size (alength bytes)]
+    (loop [off 0]
+      (when (< off size)
+        (let [[rc errno :as res] (ffi/with-byte-array-pointer bytes off (- size off)
+                                   (fn [p n] (write-fd fd p n)))]
+          (cond
+            (pos? rc) (recur (+ off rc))
+            (and (neg? rc) (= 4 errno)) (recur off)
+            (zero? rc) (throw (ex-info "Journal write made no progress" {:offset off}))
+            :else (checked :write res)))))))

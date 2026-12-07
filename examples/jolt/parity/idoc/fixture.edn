@@ -1,0 +1,4 @@
+{:profile {:lang "ja" :age 34}
+   :stats {:score 0.5 :last_seen 1700000000001}
+   :facts {"city" "TOK" "team" "red"}
+   :events [{:entity {:name "acme"} :tags ["urgent" "todo"]}]}

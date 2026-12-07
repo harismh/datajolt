@@ -1,0 +1,44 @@
+{
+  "date_jst": "2026-12-07",
+  "jolt": "jolt v0.8.33",
+  "outcomes": {
+    "parser-fc56446e": [
+      "user=> PROBE-PARSER-ERROR Syntax error macroexpanding at (datalevin/util.clj:785:1)."
+    ],
+    "parser-50e4b87f": [
+      "user=> PROBE-PARSER-READY 1"
+    ],
+    "sales-50e4b87f-reopen": "{:facts 54, :rows [[6 \"Customer-3\" 12] [10 \"Customer-1\" 16] [14 \"Customer-2\" 20] [18 \"Customer-3\" 24]]}",
+    "q2a-303930b6": [
+      "user=> PROBE-2A-JOIN (\"Alpha\" \"Zulu\")",
+      "PROBE-2A-ERROR Unsupported Jolt query projection"
+    ],
+    "q2a-0f134068": [
+      "user=> PROBE-2A-JOIN (\"Alpha\" \"Zulu\")",
+      "PROBE-2A-ROWS [[\"Alpha\"]]"
+    ],
+    "q2a-fc56446e": [
+      "PROBE-2A-JOIN (\"Alpha\" \"Zulu\")",
+      "PROBE-2A-ROWS [[\"Alpha\"]]"
+    ]
+  },
+  "parser_native_build": {
+    "source_commit": "50e4b87ff25880a019d7a4bc15a00a3643e1cf99",
+    "replay_date": "2026-12-07",
+    "command": "jolt build -m checkpoint.main -o parser-check",
+    "entrypoint": "(ns checkpoint.main (:require [datalevin.parser :as p]))\n(defn -main [& _] (println \"PARSER-BINARY-OK\" (count (:qwhere (p/parse-query '[:find ?e :where [?e :film/title ?title]])))))\n",
+    "isolated_unmodified_sources": [
+      "datalevin/parser.cljc",
+      "datalevin/jolt/parser_util.jolt"
+    ],
+    "isolated": {
+      "exit_code": 0,
+      "stdout": "PARSER-BINARY-OK 1",
+      "executable_sha256": "5ae99542a3ced60168e0830616d7a8c282b2b148e3f3ea1cf74211d85713b0a3"
+    },
+    "full_tree_on_classpath": {
+      "exit_code": 1,
+      "diagnostic": "Unhandled exception (IllegalArgumentException): Unknown class datalevin.utl.LRUCache\n  at ./../src/datalevin/util.clj:785:1\n  trace:\n    ldr-load-body\n    for-each\n    build-binary*"
+    }
+  }
+}

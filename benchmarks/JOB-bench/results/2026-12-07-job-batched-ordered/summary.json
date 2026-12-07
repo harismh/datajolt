@@ -1,0 +1,1384 @@
+{
+  "integrated": {
+    "commit": "4fce7e4c81d0512b6a0a5a8d886bae1a37b0c10d"
+  },
+  "saved_jvm": "fc56446e29e0384e4ce5e373c29b6c524c263255",
+  "jvm_seconds": 51.068316184500006,
+  "jvm_peak_physical_footprint_MiB": 2507.966938018799,
+  "target_seconds": 5.10683161845,
+  "target_peak_MiB": 250.79669380187988,
+  "runs": {
+    "jolt125-original": {
+      "4f64432bd3cb189b834addeb17390f2a91442dbf": {
+        "32": {
+          "median_s": 5.7944755,
+          "median_charged_MiB": 281.54994201660156,
+          "individual_s": [
+            5.935976,
+            5.652975,
+            5.649064,
+            5.982254
+          ],
+          "individual_charged_MiB": [
+            284.03433990478516,
+            281.40931701660156,
+            281.69056701660156,
+            277.37806701660156
+          ],
+          "jvm_time_over_jolt": 8.813276746877264,
+          "jvm_memory_over_jolt": 8.907716052276497,
+          "processes_meeting_both_targets": 0
+        },
+        "1": {
+          "median_s": 6.4126735,
+          "median_charged_MiB": 234.89369201660156,
+          "individual_s": [
+            6.441854,
+            6.383493,
+            6.371171,
+            6.468765
+          ],
+          "individual_charged_MiB": [
+            234.54991912841797,
+            235.23746490478516,
+            234.51866912841797,
+            239.37804412841797
+          ],
+          "jvm_time_over_jolt": 7.963654501433763,
+          "jvm_memory_over_jolt": 10.677029751150336,
+          "processes_meeting_both_targets": 0
+        }
+      },
+      "dd928e762391ff20e4a13493efd313f84fc3291e": {
+        "32": {
+          "median_s": 5.6441040000000005,
+          "median_charged_MiB": 278.81557846069336,
+          "individual_s": [
+            5.837823,
+            5.554196,
+            5.617983,
+            5.670225
+          ],
+          "individual_charged_MiB": [
+            277.83119201660156,
+            279.79996490478516,
+            283.79994201660156,
+            277.50306701660156
+          ],
+          "jvm_time_over_jolt": 9.048082066613231,
+          "jvm_memory_over_jolt": 8.995074636306109,
+          "processes_meeting_both_targets": 0
+        },
+        "1": {
+          "median_s": 6.386768,
+          "median_charged_MiB": 234.8456153869629,
+          "individual_s": [
+            6.330699,
+            6.384083,
+            6.389453,
+            6.44778
+          ],
+          "individual_charged_MiB": [
+            235.09679412841797,
+            234.5944366455078,
+            232.39366912841797,
+            235.54991912841797
+          ],
+          "jvm_time_over_jolt": 7.9959560429469185,
+          "jvm_memory_over_jolt": 10.679215508819864,
+          "processes_meeting_both_targets": 0
+        }
+      }
+    },
+    "jolt125-reversed": {
+      "dd928e762391ff20e4a13493efd313f84fc3291e": {
+        "32": {
+          "median_s": 5.664251,
+          "median_charged_MiB": 282.15932846069336,
+          "individual_s": [
+            6.052089,
+            5.659277,
+            5.657712,
+            5.669225
+          ],
+          "individual_charged_MiB": [
+            277.84681701660156,
+            281.86244201660156,
+            282.76871490478516,
+            282.45621490478516
+          ],
+          "jvm_time_over_jolt": 9.015899222068374,
+          "jvm_memory_over_jolt": 8.888477838747674,
+          "processes_meeting_both_targets": 0
+        },
+        "1": {
+          "median_s": 6.438703,
+          "median_charged_MiB": 238.72180557250977,
+          "individual_s": [
+            6.460479,
+            6.437144,
+            6.440262,
+            6.421634
+          ],
+          "individual_charged_MiB": [
+            239.56554412841797,
+            238.95616912841797,
+            238.48744201660156,
+            238.26869201660156
+          ],
+          "jvm_time_over_jolt": 7.931460137934613,
+          "jvm_memory_over_jolt": 10.505814213343928,
+          "processes_meeting_both_targets": 0
+        }
+      },
+      "4f64432bd3cb189b834addeb17390f2a91442dbf": {
+        "32": {
+          "median_s": 5.744274,
+          "median_charged_MiB": 282.63590240478516,
+          "individual_s": [
+            5.760918,
+            5.747846,
+            5.734776,
+            5.740702
+          ],
+          "individual_charged_MiB": [
+            278.40933990478516,
+            282.75308990478516,
+            282.51871490478516,
+            283.92494201660156
+          ],
+          "jvm_time_over_jolt": 8.890299485104647,
+          "jvm_memory_over_jolt": 8.873490298578352,
+          "processes_meeting_both_targets": 0
+        },
+        "1": {
+          "median_s": 6.5101685,
+          "median_charged_MiB": 238.09680557250977,
+          "individual_s": [
+            6.47234,
+            6.536382,
+            6.657396,
+            6.483955
+          ],
+          "individual_charged_MiB": [
+            237.76869201660156,
+            238.44056701660156,
+            232.95616912841797,
+            238.42491912841797
+          ],
+          "jvm_time_over_jolt": 7.844392381625761,
+          "jvm_memory_over_jolt": 10.533391794099586,
+          "processes_meeting_both_targets": 0
+        }
+      }
+    },
+    "jolt127-original": {
+      "4f64432bd3cb189b834addeb17390f2a91442dbf": {
+        "32": {
+          "median_s": 5.773313999999999,
+          "median_charged_MiB": 277.73744201660156,
+          "individual_s": [
+            5.689312,
+            5.695739,
+            5.850889,
+            5.858041
+          ],
+          "individual_charged_MiB": [
+            278.08119201660156,
+            281.03431701660156,
+            277.39369201660156,
+            274.09683990478516
+          ],
+          "jvm_time_over_jolt": 8.845580923625498,
+          "jvm_memory_over_jolt": 9.029992210660913,
+          "processes_meeting_both_targets": 0
+        },
+        "1": {
+          "median_s": 6.446365500000001,
+          "median_charged_MiB": 239.50306701660156,
+          "individual_s": [
+            6.360719,
+            6.691473,
+            6.47339,
+            6.419341
+          ],
+          "individual_charged_MiB": [
+            239.81556701660156,
+            235.72179412841797,
+            239.20619201660156,
+            239.79994201660156
+          ],
+          "jvm_time_over_jolt": 7.922032373823669,
+          "jvm_memory_over_jolt": 10.471544140371925,
+          "processes_meeting_both_targets": 0
+        }
+      },
+      "d0542e7073b15255ff358ce424eee77f2d6593bc": {
+        "32": {
+          "median_s": 4.7464235,
+          "median_charged_MiB": 278.18275451660156,
+          "individual_s": [
+            4.678248,
+            4.715813,
+            4.777034,
+            4.812769
+          ],
+          "individual_charged_MiB": [
+            277.86244201660156,
+            279.58119201660156,
+            276.29994201660156,
+            278.50306701660156
+          ],
+          "jvm_time_over_jolt": 10.75932566584082,
+          "jvm_memory_over_jolt": 9.015537078770016,
+          "processes_meeting_both_targets": 0
+        },
+        "1": {
+          "median_s": 5.1414550000000006,
+          "median_charged_MiB": 237.30773162841797,
+          "individual_s": [
+            5.072461,
+            5.098655,
+            5.184255,
+            5.208179
+          ],
+          "individual_charged_MiB": [
+            239.44056701660156,
+            235.45616912841797,
+            234.45616912841797,
+            239.15929412841797
+          ],
+          "jvm_time_over_jolt": 9.93265839815772,
+          "jvm_memory_over_jolt": 10.568416464179231,
+          "processes_meeting_both_targets": 2
+        }
+      }
+    },
+    "jolt-packed-integration": {
+      "4f64432bd3cb189b834addeb17390f2a91442dbf": {
+        "32": {
+          "median_s": 5.8513655,
+          "median_charged_MiB": 281.2290458679199,
+          "individual_s": [
+            9.068519,
+            5.844859,
+            5.834867,
+            5.857872
+          ],
+          "individual_charged_MiB": [
+            282.34681701660156,
+            284.15933990478516,
+            280.1112747192383,
+            276.47181701660156
+          ],
+          "jvm_time_over_jolt": 8.727589514703876,
+          "jvm_memory_over_jolt": 8.917880193629335,
+          "processes_meeting_both_targets": 0
+        },
+        "1": {
+          "median_s": 6.525381,
+          "median_charged_MiB": 239.51868057250977,
+          "individual_s": [
+            6.525928,
+            6.310358,
+            6.524834,
+            6.533128
+          ],
+          "individual_charged_MiB": [
+            239.64366912841797,
+            239.39369201660156,
+            238.84681701660156,
+            239.76866912841797
+          ],
+          "jvm_time_over_jolt": 7.826104894794649,
+          "jvm_memory_over_jolt": 10.470861529564743,
+          "processes_meeting_both_targets": 0
+        }
+      },
+      "f5a350edc96f4b14462a13af462dddadaca43a70": {
+        "32": {
+          "median_s": 4.769612,
+          "median_charged_MiB": 282.03432846069336,
+          "individual_s": [
+            4.76996,
+            4.769264,
+            4.687393,
+            4.781007
+          ],
+          "individual_charged_MiB": [
+            279.40931701660156,
+            284.14371490478516,
+            283.83119201660156,
+            280.23746490478516
+          ],
+          "jvm_time_over_jolt": 10.707016877787963,
+          "jvm_memory_over_jolt": 8.892417287310222,
+          "processes_meeting_both_targets": 0
+        },
+        "1": {
+          "median_s": 5.1154125,
+          "median_charged_MiB": 237.47961807250977,
+          "individual_s": [
+            5.141798,
+            5.079207,
+            5.089027,
+            5.168297
+          ],
+          "individual_charged_MiB": [
+            235.94054412841797,
+            239.01869201660156,
+            239.65929412841797,
+            235.08116912841797
+          ],
+          "jvm_time_over_jolt": 9.98322543577864,
+          "jvm_memory_over_jolt": 10.56076710234998,
+          "processes_meeting_both_targets": 2
+        }
+      },
+      "93ef1a83bab7a5cad69add061215c3982ce8ebac": {
+        "32": {
+          "median_s": 4.5347115,
+          "median_charged_MiB": 283.67496490478516,
+          "individual_s": [
+            4.913681,
+            4.533677,
+            4.531483,
+            4.535746
+          ],
+          "individual_charged_MiB": [
+            280.15931701660156,
+            285.34683990478516,
+            283.23746490478516,
+            284.11246490478516
+          ],
+          "jvm_time_over_jolt": 11.261646123353163,
+          "jvm_memory_over_jolt": 8.840987920314337,
+          "processes_meeting_both_targets": 0
+        },
+        "1": {
+          "median_s": 5.0207635,
+          "median_charged_MiB": 237.26866912841797,
+          "individual_s": [
+            5.012949,
+            5.003631,
+            5.028578,
+            5.428425
+          ],
+          "individual_charged_MiB": [
+            239.54991912841797,
+            239.42494201660156,
+            233.64369201660156,
+            235.11239624023438
+          ],
+          "jvm_time_over_jolt": 10.171424362947986,
+          "jvm_memory_over_jolt": 10.57015638529755,
+          "processes_meeting_both_targets": 3
+        }
+      }
+    },
+    "jolt126-original": {
+      "4f64432bd3cb189b834addeb17390f2a91442dbf": {
+        "32": {
+          "median_s": 5.7280415,
+          "median_charged_MiB": 279.41712951660156,
+          "individual_s": [
+            5.894989,
+            5.721521,
+            5.734562,
+            5.623609
+          ],
+          "individual_charged_MiB": [
+            279.86244201660156,
+            278.08121490478516,
+            278.97181701660156,
+            284.03433990478516
+          ],
+          "jvm_time_over_jolt": 8.915493399358228,
+          "jvm_memory_over_jolt": 8.9757093359224,
+          "processes_meeting_both_targets": 0
+        },
+        "1": {
+          "median_s": 6.328981,
+          "median_charged_MiB": 239.65930557250977,
+          "individual_s": [
+            6.312982,
+            6.31298,
+            6.409218,
+            6.34498
+          ],
+          "individual_charged_MiB": [
+            240.7663116455078,
+            234.58116912841797,
+            240.54994201660156,
+            238.76866912841797
+          ],
+          "jvm_time_over_jolt": 8.06896342152078,
+          "jvm_memory_over_jolt": 10.464717537371001,
+          "processes_meeting_both_targets": 0
+        }
+      },
+      "3a984d47872f625fd77b06ebedb612c0fb2d93e2": {
+        "32": {
+          "median_s": 5.612246000000001,
+          "median_charged_MiB": 277.33160400390625,
+          "individual_s": [
+            5.725958,
+            5.869859,
+            5.498534,
+            5.425137
+          ],
+          "individual_charged_MiB": [
+            275.65975189208984,
+            278.25347900390625,
+            276.40972900390625,
+            278.36285400390625
+          ],
+          "jvm_time_over_jolt": 9.09944364243834,
+          "jvm_memory_over_jolt": 9.043206406376513,
+          "processes_meeting_both_targets": 0
+        },
+        "1": {
+          "median_s": 6.158897,
+          "median_charged_MiB": 239.98785400390625,
+          "individual_s": [
+            6.086012,
+            6.231782,
+            6.562217,
+            6.082681
+          ],
+          "individual_charged_MiB": [
+            239.03472900390625,
+            239.94097900390625,
+            240.8131866455078,
+            240.03472900390625
+          ],
+          "jvm_time_over_jolt": 8.291795784943313,
+          "jvm_memory_over_jolt": 10.45039111845209,
+          "processes_meeting_both_targets": 0
+        }
+      },
+      "3a984d47872f625fd77b06ebedb612c0fb2d93e2@prefix": {
+        "32": {
+          "median_s": 5.9141065,
+          "median_charged_MiB": 284.59683990478516,
+          "individual_s": [
+            5.864834,
+            5.885864,
+            5.974219,
+            5.942349
+          ],
+          "individual_charged_MiB": [
+            284.40933990478516,
+            284.78433990478516,
+            285.67498779296875,
+            284.37808990478516
+          ],
+          "jvm_time_over_jolt": 8.635001108705094,
+          "jvm_memory_over_jolt": 8.812349915262114,
+          "processes_meeting_both_targets": 0
+        },
+        "1": {
+          "median_s": 6.5599995,
+          "median_charged_MiB": 237.28429412841797,
+          "individual_s": [
+            6.566065,
+            6.363952,
+            6.770924,
+            6.553934
+          ],
+          "individual_charged_MiB": [
+            239.98741912841797,
+            238.72179412841797,
+            235.84679412841797,
+            234.67491912841797
+          ],
+          "jvm_time_over_jolt": 7.784804889771715,
+          "jvm_memory_over_jolt": 10.56946034810669,
+          "processes_meeting_both_targets": 0
+        }
+      }
+    },
+    "jolt-three-release": {
+      "4f64432bd3cb189b834addeb17390f2a91442dbf": {
+        "32": {
+          "median_s": 5.727999499999999,
+          "median_charged_MiB": 282.79994201660156,
+          "individual_s": [
+            7.555776,
+            5.716778,
+            5.704992,
+            5.739221
+          ],
+          "individual_charged_MiB": [
+            285.17494201660156,
+            280.42494201660156,
+            285.39369201660156,
+            280.15933990478516
+          ],
+          "jvm_time_over_jolt": 8.91555877134766,
+          "jvm_memory_over_jolt": 8.86834318329376,
+          "processes_meeting_both_targets": 0
+        },
+        "1": {
+          "median_s": 6.460905,
+          "median_charged_MiB": 236.87024307250977,
+          "individual_s": [
+            6.305197,
+            6.527444,
+            6.468212,
+            6.453598
+          ],
+          "individual_charged_MiB": [
+            239.83119201660156,
+            234.37804412841797,
+            239.36244201660156,
+            232.92491912841797
+          ],
+          "jvm_time_over_jolt": 7.904204780057903,
+          "jvm_memory_over_jolt": 10.587935848282429,
+          "processes_meeting_both_targets": 0
+        }
+      },
+      "0bc4b332f4a54f47d77408b2ab9b6588caf06407": {
+        "32": {
+          "median_s": 4.655234500000001,
+          "median_charged_MiB": 277.66717529296875,
+          "individual_s": [
+            4.88483,
+            4.614166,
+            4.577383,
+            4.696303
+          ],
+          "individual_charged_MiB": [
+            279.51869201660156,
+            277.70623779296875,
+            277.62811279296875,
+            277.00306701660156
+          ],
+          "jvm_time_over_jolt": 10.970084575653493,
+          "jvm_memory_over_jolt": 9.032277349213581,
+          "processes_meeting_both_targets": 0
+        },
+        "1": {
+          "median_s": 5.007535,
+          "median_charged_MiB": 239.54994201660156,
+          "individual_s": [
+            4.982664,
+            4.969623,
+            5.057898,
+            5.032406
+          ],
+          "individual_charged_MiB": [
+            240.09681701660156,
+            240.00306701660156,
+            238.90931701660156,
+            239.09681701660156
+          ],
+          "jvm_time_over_jolt": 10.198294407228309,
+          "jvm_memory_over_jolt": 10.469495074413288,
+          "processes_meeting_both_targets": 4
+        }
+      },
+      "0bc4b332f4a54f47d77408b2ab9b6588caf06407@full": {
+        "32": {
+          "median_s": 4.5506530000000005,
+          "median_charged_MiB": 277.86285400390625,
+          "individual_s": [
+            4.712362,
+            4.879688,
+            4.388944,
+            4.383698
+          ],
+          "individual_charged_MiB": [
+            278.65972900390625,
+            278.00347900390625,
+            272.26910400390625,
+            277.72222900390625
+          ],
+          "jvm_time_over_jolt": 11.2221951848449,
+          "jvm_memory_over_jolt": 9.025916569558957,
+          "processes_meeting_both_targets": 0
+        },
+        "1": {
+          "median_s": 4.7243200000000005,
+          "median_charged_MiB": 237.99565505981445,
+          "individual_s": [
+            4.914965,
+            4.687219,
+            4.711156,
+            4.737484
+          ],
+          "individual_charged_MiB": [
+            240.62845611572266,
+            240.53470611572266,
+            235.34720611572266,
+            235.45660400390625
+          ],
+          "jvm_time_over_jolt": 10.80966492204169,
+          "jvm_memory_over_jolt": 10.537868590031536,
+          "processes_meeting_both_targets": 4
+        }
+      }
+    },
+    "release-caps": {
+      "4fce7e4c81d0512b6a0a5a8d886bae1a37b0c10d": {
+        "32": {
+          "median_s": 4.568148,
+          "median_charged_MiB": 273.1901206970215,
+          "individual_s": [
+            11.94653,
+            4.568179,
+            4.554079,
+            4.568117
+          ],
+          "individual_charged_MiB": [
+            282.64371490478516,
+            265.39369201660156,
+            274.3932342529297,
+            271.9870071411133
+          ],
+          "jvm_time_over_jolt": 11.17921665070834,
+          "jvm_memory_over_jolt": 9.180298802972573,
+          "processes_meeting_both_targets": 0
+        },
+        "1": {
+          "median_s": 4.9569165,
+          "median_charged_MiB": 235.49523162841797,
+          "individual_s": [
+            4.963319,
+            4.982567,
+            4.950514,
+            4.947965
+          ],
+          "individual_charged_MiB": [
+            235.26866912841797,
+            235.53429412841797,
+            235.45616912841797,
+            239.84681701660156
+          ],
+          "jvm_time_over_jolt": 10.302436239242683,
+          "jvm_memory_over_jolt": 10.649756772893207,
+          "processes_meeting_both_targets": 4
+        },
+        "2": {
+          "median_s": 4.887849,
+          "median_charged_MiB": 244.09637069702148,
+          "individual_s": [
+            4.894885,
+            4.868647,
+            4.880813,
+            4.932292
+          ],
+          "individual_charged_MiB": [
+            248.36241912841797,
+            244.06529235839844,
+            244.12744903564453,
+            243.81556701660156
+          ],
+          "jvm_time_over_jolt": 10.448014286959356,
+          "jvm_memory_over_jolt": 10.274494990881081,
+          "processes_meeting_both_targets": 4
+        },
+        "4": {
+          "median_s": 4.8339894999999995,
+          "median_charged_MiB": 257.78430557250977,
+          "individual_s": [
+            4.829304,
+            4.837433,
+            4.830546,
+            5.043136
+          ],
+          "individual_charged_MiB": [
+            260.94056701660156,
+            258.89366912841797,
+            256.67494201660156,
+            256.26866912841797
+          ],
+          "jvm_time_over_jolt": 10.564424309258431,
+          "jvm_memory_over_jolt": 9.728935717978983,
+          "processes_meeting_both_targets": 0
+        }
+      },
+      "4fce7e4c81d0512b6a0a5a8d886bae1a37b0c10d@full": {
+        "32": {
+          "median_s": 4.3823215,
+          "median_charged_MiB": 274.3002166748047,
+          "individual_s": [
+            4.803727,
+            4.400987,
+            4.361019,
+            4.363656
+          ],
+          "individual_charged_MiB": [
+            277.59722900390625,
+            271.59722900390625,
+            277.0032043457031,
+            271.26912689208984
+          ],
+          "jvm_time_over_jolt": 11.653256426873293,
+          "jvm_memory_over_jolt": 9.143146033282603,
+          "processes_meeting_both_targets": 0
+        },
+        "1": {
+          "median_s": 4.724297,
+          "median_charged_MiB": 237.96440505981445,
+          "individual_s": [
+            4.731921,
+            4.711499,
+            4.726307,
+            4.722287
+          ],
+          "individual_charged_MiB": [
+            236.14410400390625,
+            239.78470611572266,
+            239.83160400390625,
+            234.76908111572266
+          ],
+          "jvm_time_over_jolt": 10.809717548346347,
+          "jvm_memory_over_jolt": 10.539252445710943,
+          "processes_meeting_both_targets": 4
+        },
+        "2": {
+          "median_s": 4.658585,
+          "median_charged_MiB": 245.54251861572266,
+          "individual_s": [
+            4.643069,
+            4.65259,
+            4.673528,
+            4.66458
+          ],
+          "individual_charged_MiB": [
+            248.75345611572266,
+            240.37847900390625,
+            242.33158111572266,
+            250.31597900390625
+          ],
+          "jvm_time_over_jolt": 10.9621947832872,
+          "jvm_memory_over_jolt": 10.21398229584751,
+          "processes_meeting_both_targets": 4
+        },
+        "4": {
+          "median_s": 4.5898905,
+          "median_charged_MiB": 249.32376861572266,
+          "individual_s": [
+            4.595276,
+            4.70197,
+            4.584505,
+            4.573235
+          ],
+          "individual_charged_MiB": [
+            249.98783111572266,
+            248.11285400390625,
+            249.86283111572266,
+            248.78470611572266
+          ],
+          "jvm_time_over_jolt": 11.1262602418293,
+          "jvm_memory_over_jolt": 10.059076805806967,
+          "processes_meeting_both_targets": 4
+        }
+      }
+    },
+    "target-repeat": {
+      "4fce7e4c81d0512b6a0a5a8d886bae1a37b0c10d": {
+        "1": {
+          "median_s": 4.9742750000000004,
+          "median_charged_MiB": 235.27648162841797,
+          "individual_s": [
+            4.999785,
+            4.953268,
+            4.968159,
+            4.980391
+          ],
+          "individual_charged_MiB": [
+            235.17491912841797,
+            235.37804412841797,
+            234.47179412841797,
+            235.50304412841797
+          ],
+          "jvm_time_over_jolt": 10.266484298616382,
+          "jvm_memory_over_jolt": 10.659658460805005,
+          "processes_meeting_both_targets": 4
+        },
+        "2": {
+          "median_s": 4.909936,
+          "median_charged_MiB": 245.87804412841797,
+          "individual_s": [
+            4.906866,
+            4.892081,
+            4.913006,
+            4.913978
+          ],
+          "individual_charged_MiB": [
+            244.78429412841797,
+            245.97179412841797,
+            247.00304412841797,
+            245.78429412841797
+          ],
+          "jvm_time_over_jolt": 10.401014633286463,
+          "jvm_memory_over_jolt": 10.200044281745344,
+          "processes_meeting_both_targets": 4
+        }
+      },
+      "4fce7e4c81d0512b6a0a5a8d886bae1a37b0c10d@full": {
+        "1": {
+          "median_s": 4.742567,
+          "median_charged_MiB": 239.48004150390625,
+          "individual_s": [
+            4.723187,
+            4.761947,
+            4.769457,
+            4.721992
+          ],
+          "individual_charged_MiB": [
+            240.12845611572266,
+            235.87847900390625,
+            239.19095611572266,
+            239.76912689208984
+          ],
+          "jvm_time_over_jolt": 10.768074796729282,
+          "jvm_memory_over_jolt": 10.47255095777111,
+          "processes_meeting_both_targets": 4
+        },
+        "2": {
+          "median_s": 4.678229,
+          "median_charged_MiB": 246.90971755981445,
+          "individual_s": [
+            4.670336,
+            4.674908,
+            5.050694,
+            4.68155
+          ],
+          "individual_charged_MiB": [
+            248.92533111572266,
+            240.87845611572266,
+            251.90970611572266,
+            244.89410400390625
+          ],
+          "jvm_time_over_jolt": 10.91616425457155,
+          "jvm_memory_over_jolt": 10.1574250005419,
+          "processes_meeting_both_targets": 3
+        }
+      }
+    }
+  },
+  "general_effect": {
+    "0bc4b332f4a54f47d77408b2ab9b6588caf06407": {
+      "queries_faster": 95,
+      "families_faster": 29,
+      "largest_time_decreases_ms": [
+        [
+          "25b",
+          -106.72550000000001
+        ],
+        [
+          "7a",
+          -74.918
+        ],
+        [
+          "31c",
+          -44.113
+        ],
+        [
+          "31a",
+          -40.86800000000001
+        ],
+        [
+          "30c",
+          -37.94149999999999
+        ]
+      ],
+      "largest_time_increases_ms": [
+        [
+          "6b",
+          23.959500000000006
+        ],
+        [
+          "6a",
+          19.898500000000002
+        ],
+        [
+          "26b",
+          5.917000000000002
+        ],
+        [
+          "3a",
+          3.6685000000000016
+        ],
+        [
+          "20c",
+          2.0774999999999864
+        ]
+      ]
+    },
+    "0bc4b332f4a54f47d77408b2ab9b6588caf06407@full": {
+      "queries_faster": 85,
+      "families_faster": 22,
+      "largest_time_decreases_ms": [
+        [
+          "8c",
+          -122.4475
+        ],
+        [
+          "25b",
+          -106.509
+        ],
+        [
+          "17f",
+          -100.4685
+        ],
+        [
+          "7a",
+          -75.50900000000001
+        ],
+        [
+          "31c",
+          -43.3755
+        ]
+      ],
+      "largest_time_increases_ms": [
+        [
+          "10a",
+          36.073499999999996
+        ],
+        [
+          "6b",
+          24.466499999999996
+        ],
+        [
+          "6a",
+          21.409499999999998
+        ],
+        [
+          "12a",
+          8.9465
+        ],
+        [
+          "3a",
+          7.515000000000001
+        ]
+      ]
+    }
+  },
+  "all_fresh_paired_answers": 18984,
+  "source_equivalence": [
+    {
+      "sha": "0bc4b332f4a54f47d77408b2ab9b6588caf06407",
+      "machine_code_sha256": "72382953c1bda776ba8e1dabe4c3ddb42e89a7d8bbc9ac1b42513e9b2f380f1b",
+      "library_sha256": "fd7b801a71ce8b00333e094746a38c94e178a921fd3bb863847ca817b9e54293"
+    },
+    {
+      "sha": "4fce7e4c81d0512b6a0a5a8d886bae1a37b0c10d",
+      "machine_code_sha256": "72382953c1bda776ba8e1dabe4c3ddb42e89a7d8bbc9ac1b42513e9b2f380f1b",
+      "library_sha256": "29ea376436c8538bc916cd73b40542ea0ad953c020c1e56a84e5ece5d2b83445"
+    }
+  ],
+  "store": {
+    "file": "data.mdb",
+    "bytes": 3530162176,
+    "sha256": "c94f406b3eba212ad1da900b839ccb7f8ad980f336034dd7e13a9364716645b4",
+    "revision": 21,
+    "datoms": 277878454
+  },
+  "preparation_bytes": {
+    "published_indices": 191468464,
+    "ordered_all": 729073691,
+    "ordered_prefix_only": 102667
+  },
+  "fresh_REPLs": 168,
+  "release_verification": {
+    "revision": "4fce7e4c81d0512b6a0a5a8d886bae1a37b0c10d",
+    "kernel": "29ea376436c8538bc916cd73b40542ea0ad953c020c1e56a84e5ece5d2b83445",
+    "checks": [
+      "standalone C++17 compiler with -Werror",
+      "native bulk and public REPL",
+      "column layout suite",
+      "full Jolt embedded suite",
+      "snapshot visibility across a writer and reopen",
+      "left- and right-range predicate failure and handle recovery"
+    ]
+  },
+  "repeated_low_budgets": {
+    "4fce7e4c81d0512b6a0a5a8d886bae1a37b0c10d": {
+      "1": {
+        "median_s": 4.965739,
+        "median_charged_MiB": 235.41710662841797,
+        "individual_s": [
+          4.963319,
+          4.982567,
+          4.950514,
+          4.947965,
+          4.999785,
+          4.953268,
+          4.968159,
+          4.980391
+        ],
+        "individual_charged_MiB": [
+          235.26866912841797,
+          235.53429412841797,
+          235.45616912841797,
+          239.84681701660156,
+          235.17491912841797,
+          235.37804412841797,
+          234.47179412841797,
+          235.50304412841797
+        ],
+        "both": 8,
+        "total": 8,
+        "jvm_time_over_jolt": 10.284132167337027,
+        "jvm_memory_over_jolt": 10.653290977606696
+      },
+      "2": {
+        "median_s": 4.9008755,
+        "median_charged_MiB": 245.28429412841797,
+        "individual_s": [
+          4.894885,
+          4.868647,
+          4.880813,
+          4.932292,
+          4.906866,
+          4.892081,
+          4.913006,
+          4.913978
+        ],
+        "individual_charged_MiB": [
+          248.36241912841797,
+          244.06529235839844,
+          244.12744903564453,
+          243.81556701660156,
+          244.78429412841797,
+          245.97179412841797,
+          247.00304412841797,
+          245.78429412841797
+        ],
+        "both": 8,
+        "total": 8,
+        "jvm_time_over_jolt": 10.420243522713443,
+        "jvm_memory_over_jolt": 10.224735125950458
+      }
+    },
+    "4fce7e4c81d0512b6a0a5a8d886bae1a37b0c10d@full": {
+      "1": {
+        "median_s": 4.724747000000001,
+        "median_charged_MiB": 239.48004150390625,
+        "individual_s": [
+          4.731921,
+          4.711499,
+          4.726307,
+          4.722287,
+          4.723187,
+          4.761947,
+          4.769457,
+          4.721992
+        ],
+        "individual_charged_MiB": [
+          236.14410400390625,
+          239.78470611572266,
+          239.83160400390625,
+          234.76908111572266,
+          240.12845611572266,
+          235.87847900390625,
+          239.19095611572266,
+          239.76912689208984
+        ],
+        "both": 8,
+        "total": 8,
+        "jvm_time_over_jolt": 10.808687996309644,
+        "jvm_memory_over_jolt": 10.47255095777111
+      },
+      "2": {
+        "median_s": 4.671932,
+        "median_charged_MiB": 246.82378005981445,
+        "individual_s": [
+          4.643069,
+          4.65259,
+          4.673528,
+          4.66458,
+          4.670336,
+          4.674908,
+          5.050694,
+          4.68155
+        ],
+        "individual_charged_MiB": [
+          248.75345611572266,
+          240.37847900390625,
+          242.33158111572266,
+          250.31597900390625,
+          248.92533111572266,
+          240.87845611572266,
+          251.90970611572266,
+          244.89410400390625
+        ],
+        "both": 7,
+        "total": 8,
+        "jvm_time_over_jolt": 10.930877458083723,
+        "jvm_memory_over_jolt": 10.160961546780568
+      }
+    }
+  },
+  "ordered_operator": {
+    "first": {
+      "prefix-exhausted": 82,
+      "seek-budget": 17,
+      "row-budget": 2,
+      "no-witness-access": 6,
+      "found": 2,
+      "shape": 4
+    },
+    "retained": {
+      "prefix-exhausted": 82,
+      "seek-budget": 17,
+      "row-budget": 2,
+      "no-witness-access": 6,
+      "found": 2,
+      "shape": 4
+    }
+  },
+  "all_JOB_answers": 19662,
+  "retail_and_generated_answers": 1640,
+  "jvm_commit": "fc56446e29e0384e4ce5e373c29b6c524c263255",
+  "previous_control_report_commit": "9c36535831dee337a86713133a61629db846dc79",
+  "control_measurements": {
+    "date": "2026-12-07",
+    "timezone": "Asia/Tokyo",
+    "host": {
+      "cpu": "Apple M4 Pro",
+      "cores": 14,
+      "ram_bytes": 25769803776,
+      "os": "27.0.1",
+      "arch": "arm64",
+      "java": "openjdk version \"25.0.4.1\" 2026-08-18 LTS\nOpenJDK Runtime Environment Temurin-25.0.4.1+1 (build 25.0.4.1+1-LTS)\nOpenJDK 64-Bit Server VM Temurin-25.0.4.1+1 (build 25.0.4.1+1-LTS, mixed mode, sharing)",
+      "native": "jolt v0.8.33",
+      "compiler": "Apple clang version 21.0.0 (clang-2100.4.1.1)",
+      "time_zone": "Asia/Tokyo"
+    },
+    "sql_rows": 74190187,
+    "sql_tables": 21,
+    "source_sql_sha256": "d4e5bc06ea7a5811fca7b2498435f038605248868d6e7bec796bd4e5554134cf",
+    "previous_jolt_measurement_report": "b6ff791796211a91df99297cb35ac4972f1c6148",
+    "jolt_output_window": [
+      "2026-12-07T17:06:26.630376+09:00",
+      "2026-12-07T17:10:56.390006+09:00"
+    ],
+    "jvm": {
+      "commit": "fc56446e29e0384e4ce5e373c29b6c524c263255",
+      "java": "openjdk version \"25.0.4.1\" 2026-08-18 LTS\nOpenJDK Runtime Environment Temurin-25.0.4.1+1 (build 25.0.4.1+1-LTS)\nOpenJDK 64-Bit Server VM Temurin-25.0.4.1+1 (build 25.0.4.1+1-LTS, mixed mode, sharing)",
+      "retained_processes": 4,
+      "warmup_processes": 1,
+      "query_seconds": 51.068316184500006,
+      "peak_footprint_MiB": 2507.966938018799,
+      "peak_RSS_MiB": 7274.703125,
+      "individual_query_s": [
+        53.026423995,
+        58.880088794,
+        49.110208374,
+        48.52562708
+      ],
+      "individual_footprint_MiB": [
+        2504.9669036865234,
+        2510.966972351074,
+        2190.06063079834,
+        2672.5138931274414
+      ],
+      "exact_answers_including_warmup": 565,
+      "process_finishes": {
+        "jvm-warm": "2026-12-07T17:19:56.979601+09:00",
+        "jvm-round1": "2026-12-07T17:20:56.458003+09:00",
+        "jvm-round2": "2026-12-07T17:22:02.468438+09:00",
+        "jvm-round3": "2026-12-07T17:22:58.127854+09:00",
+        "jvm-round4": "2026-12-07T17:23:53.078386+09:00"
+      }
+    },
+    "postgres": {
+      "version": "18.6",
+      "query_s": 155.390412,
+      "peak_footprint_MiB": 998.8338012695312,
+      "peak_RSS_MiB": 1000.28125,
+      "retained_answers": 113,
+      "retained_processes": 1,
+      "start": "2026-12-07T17:26:13.070582+09:00",
+      "end": "2026-12-07T17:28:48.573177+09:00",
+      "settings": {
+        "version": "PostgreSQL 18.6 (Homebrew) on aarch64-apple-darwin27.0.0, compiled by Apple clang version 21.0.0 (clang-2100.3.34.2), 64-bit",
+        "version_num": "180006",
+        "collation": "C",
+        "shared_buffers": "128MB",
+        "work_mem": "4MB",
+        "parallel_per_gather": "2",
+        "effective_cache_size": "4GB",
+        "jit": "on",
+        "jit_available": false,
+        "default_statistics_target": "100",
+        "io_method": "worker",
+        "autovacuum": "on"
+      },
+      "maintenance_before": {
+        "busy": 0,
+        "vacuums": 15,
+        "analyzes": 16
+      },
+      "maintenance_after": {
+        "busy": 0,
+        "vacuums": 15,
+        "analyzes": 16
+      }
+    },
+    "sqlite": {
+      "version": "3.51.1",
+      "driver": "sqlite-jdbc 3.51.1.0",
+      "start": "2026-12-07T17:42:48.364525+09:00",
+      "end": "2026-12-07T17:56:27.802381+09:00",
+      "query_s_or_lower_bound": 818.526831,
+      "peak_footprint_MiB": 117.00171661376953,
+      "peak_RSS_MiB": 1078.265625,
+      "retained_processes": 1,
+      "timeout_seconds": 60,
+      "retained_completed": 104,
+      "retained_matching": 95,
+      "timeouts": [
+        "8c",
+        "8d",
+        "10c",
+        "15c",
+        "15d",
+        "23a",
+        "23b",
+        "23c",
+        "28c"
+      ],
+      "different": [
+        "9a",
+        "9c",
+        "13b",
+        "17d",
+        "19a",
+        "19c",
+        "24a",
+        "24b",
+        "29c"
+      ],
+      "case_sensitive_confirmed": 9
+    },
+    "matching_across_all_four": {
+      "query_count": 95,
+      "queries": [
+        "1a",
+        "1b",
+        "1c",
+        "1d",
+        "2a",
+        "2b",
+        "2c",
+        "2d",
+        "3a",
+        "3b",
+        "3c",
+        "4a",
+        "4b",
+        "4c",
+        "5a",
+        "5b",
+        "5c",
+        "6a",
+        "6b",
+        "6c",
+        "6d",
+        "6e",
+        "6f",
+        "7a",
+        "7b",
+        "7c",
+        "8a",
+        "8b",
+        "9b",
+        "9d",
+        "10a",
+        "10b",
+        "11a",
+        "11b",
+        "11c",
+        "11d",
+        "12a",
+        "12b",
+        "12c",
+        "13a",
+        "13c",
+        "13d",
+        "14a",
+        "14b",
+        "14c",
+        "15a",
+        "15b",
+        "16a",
+        "16b",
+        "16c",
+        "16d",
+        "17a",
+        "17b",
+        "17c",
+        "17e",
+        "17f",
+        "18a",
+        "18b",
+        "18c",
+        "19b",
+        "19d",
+        "20a",
+        "20b",
+        "20c",
+        "21a",
+        "21b",
+        "21c",
+        "22a",
+        "22b",
+        "22c",
+        "22d",
+        "25a",
+        "25b",
+        "25c",
+        "26a",
+        "26b",
+        "26c",
+        "27a",
+        "27b",
+        "27c",
+        "28a",
+        "28b",
+        "29a",
+        "29b",
+        "30a",
+        "30b",
+        "30c",
+        "31a",
+        "31b",
+        "31c",
+        "32a",
+        "32b",
+        "33a",
+        "33b",
+        "33c"
+      ],
+      "sums_of_per_query_seconds": {
+        "jolt": 3.6786415000000003,
+        "jvm": 43.4912388985,
+        "postgres": 137.40041200000002,
+        "sqlite": 197.411376
+      }
+    },
+    "jolt_answers_cross_checked_with_fresh_jvm": 1356,
+    "report_before_refresh": {
+      "report_commit": "b6ff791796211a91df99297cb35ac4972f1c6148",
+      "jvm_seconds": 49.081488558000004,
+      "jvm_peak_physical_footprint_MiB": 2446.0138244628906,
+      "target_seconds": 4.9081488558,
+      "target_peak_MiB": 244.60138244628905,
+      "postgres": {
+        "query_s_or_lower_bound": 172.430359,
+        "peak_footprint_MiB": 999.8493576049805
+      },
+      "sqlite": {
+        "query_s_or_lower_bound": 846.09386,
+        "peak_footprint_MiB": 115.67354583740234
+      }
+    }
+  }
+}

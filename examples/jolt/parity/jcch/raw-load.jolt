@@ -1,0 +1,6 @@
+(require '[clojure.java.io :as io] '[datalevin-tpch.datalevin :as bench])
+
+(let [[tables dir mapsize] *command-line-args*]
+  (assert (and tables dir) "raw-load.jolt RAW_TABLE_DIRECTORY NEW_DATABASE_DIRECTORY [MAPSIZE_MIB]")
+  (assert (not (.exists (io/file dir))) "The raw-loader replay requires a new output directory")
+  (bench/db {:workload :jcch :data-dir tables :dir dir :mapsize (if mapsize (parse-long mapsize) 8192)}))

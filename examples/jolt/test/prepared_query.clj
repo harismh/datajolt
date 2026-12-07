@@ -1,0 +1,16 @@
+(require '[datalevin.core :as d])
+(defn fails? [f] (try (f) false (catch Throwable _ true)))
+(let [c (d/create-conn nil {:name {:db/valueType :db.type/string}})
+      _ (d/transact! c [{:db/id 1 :name "before"}])
+      p (d/prepare-q @c '[:find ?x . :in $ ?e :where [?e :name ?x]])]
+  (try
+    (assert (= "before" (d/execute-prepared p [1]) (p [1])))
+    (assert (nil? (d/execute-prepared p [2])))
+    (assert (fails? #(d/execute-prepared p @c [1])))
+    (assert (fails? #(d/execute-prepared p [])))
+    (assert (fails? #(d/execute-prepared p '(1))))
+    (d/transact! c [[:db/add 1 :name "after"]])
+    (assert (= "after" (d/execute-prepared p [1])))
+    (finally (d/close c)))
+  (assert (fails? #(d/execute-prepared p [1])))
+  (println "PREPARED-QUERY-PASSED"))

@@ -1,0 +1,24 @@
+{:jvm-source "fc56446e29e0384e4ce5e373c29b6c524c263255"
+ :reference-rows-sha256 "effe526eb16cd33e9d5d48aec23e8b86a7428aecf827ea008192acebce88cc05"
+ :query-form-sha256 "4ea20542c371b529017b865dcc6603829cae259c51e074d3a810b3a30b3f24b1"
+ :schema-sha256 "9082b7d86da71d77e98ca6732303634c9c8d314a7c5fdfeff86544874d85f809"
+ :canonical-source-sha256 "dafe600fad3b950bcdfc22a0d514df03d81fdbe7e592df76ed547e51cfa5b52c"
+ :facts 277878454
+ :direct-admission {:source "48ce514f72c629b4985e033f0a047ac09bd1e532"
+                    :read-matches 113 :admission-wall-seconds 9.30
+                    :admission-max-rss-bytes 2488434688
+                    :reopen-and-read-wall-seconds 17.50
+                    :reopen-and-read-max-rss-bytes 2852323328
+                    :reader-peak-footprint-bytes 499584216}
+ :public-single-fill {:source "8b0f9d0e521161305c6df539607e2860ac28b35a"
+                      :batches 1 :read-matches 113 :conversion-fill-analyze-close-wall-seconds 147.15
+                      :conversion-fill-analyze-close-max-rss-bytes 2164506624
+                      :reopen-and-read-wall-seconds 23.57
+                      :reopen-and-read-max-rss-bytes 2878013440
+                      :reader-peak-footprint-bytes 519507184
+                      :output-sha256 "80cad3a2f49451c80c117ea2d2f8dbc2e6d5f27704618389aad5f40336c526fa"}
+ :full-store-point-and-paged-reads {:source "b28b50858fcad227cb276cddd945d7a77f943539"
+                                   :copy-on-write-clone true :wall-seconds 1.49
+                                   :max-rss-bytes 225525760 :generic-full-materialization :forbidden-during-test
+                                   :old-pinned :passed :prepared-live :passed :old-after-close :passed
+                                   :new-after-reopen :passed :multi-page-count :passed}}

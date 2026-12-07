@@ -1,0 +1,25 @@
+(require '[datalevin.core :as d]
+         '[datalevin.jolt.remote-client :as remote])
+(let [uri (System/getenv "TRACE_URI")
+      operations (atom {})
+      exchange-var (ns-resolve 'datalevin.jolt.remote-client 'exchange!)
+      original-exchange @exchange-var
+      schema {:trace/id {:db/valueType :db.type/string :db/unique :db.unique/identity}
+              :trace/value {:db/valueType :db.type/long}}
+      result (with-redefs-fn
+               {exchange-var (fn [session request]
+                               (swap! operations update (:op request) (fnil inc 0))
+                               (original-exchange session request))}
+               (fn []
+                 (with-open [conn (d/get-conn uri schema)]
+                   (let [ack (d/transact! conn [{:trace/id "one" :trace/value 1}
+                                                {:trace/id "two" :trace/value 2}])
+                         rows (d/q '[:find ?name ?value :where [?e :trace/id ?name]
+                                     [?e :trace/value ?value]] @conn)]
+                     (assert (= 4 (count (:tx-data ack))))
+                     (assert (= #{["one" 1] ["two" 2]} rows))
+                     {:ack-tx-datoms (count (:tx-data ack)) :rows (count rows)}))))]
+  (println "REMOTE-WRITE-TRACE-VERIFIED" (pr-str @operations) (pr-str result))
+  (when-let [path (System/getenv "TRACE_RESULT")]
+    (spit path (pr-str {:operations @operations :result result}))))
+(shutdown-agents)

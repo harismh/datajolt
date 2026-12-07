@@ -1,0 +1,89 @@
+(ns datalevin.jolt.stats-count
+  "Lower the STATS positive triple joins for count-only bulk execution."
+  (:require [clojure.set :as set]
+            [clojure.string :as str]
+            [datalevin.parser :as p]))
+
+(defn- unsupported [form detail]
+  (throw (ex-info (str "Unsupported count query: " detail) {:form form})))
+
+(defn- token [x form]
+  (let [s (str x)]
+    (when (or (empty? s) (some #(<= (int %) 32) s))
+      (unsupported form "invalid token"))
+    s))
+
+(defn- expr [x form]
+  (cond
+    (= '_ x) "_"
+    (and (symbol? x) (.startsWith (str x) "?")) (str "v" (token x form))
+    (and (integer? x) (<= Long/MIN_VALUE x Long/MAX_VALUE)) (str "i" x)
+    (seq? x) (str "c" (token (first x) form) " " (count (rest x)) " "
+                   (str/join " " (map #(expr % form) (rest x))))
+    :else (unsupported form (str "unsupported scalar/expression " (pr-str x)))))
+
+(defn- lower-clause [clause query]
+  (let [form (p/source clause)]
+    (cond
+      (instance? datalevin.parser.Pattern clause)
+      (let [[e a v] form]
+        (when-not (and (= 3 (count form)) (symbol? e) (.startsWith (str e) "?")
+                       (keyword? a)
+                       (or (symbol? v) (= '_ v) (and (integer? v)
+                                                     (<= Long/MIN_VALUE v Long/MAX_VALUE))))
+          (unsupported query (str "unsupported pattern " (pr-str form))))
+        (str "P " (expr e query) " " (token a query) " " (expr v query)))
+
+      (instance? datalevin.parser.Predicate clause)
+      (let [predicate (first form)
+            op (first predicate)
+            args (rest predicate)]
+        (when-not (and (seq? predicate) (#{'= '< '<= '> '>=} op)
+                       (<= 2 (count args))
+                       (every? #(or (symbol? %) (and (integer? %)
+                                                      (<= Long/MIN_VALUE % Long/MAX_VALUE))) args))
+          (unsupported query (str "unsupported predicate " (pr-str predicate))))
+        (str "E " (expr predicate query)))
+
+      :else (unsupported query (str "unsupported clause " (pr-str form))))))
+
+(defn prepare
+  "Return the required attributes and count instructions for this relation.
+
+  The query must project exactly every entity variable appearing as a pattern
+  subject. This keeps the result relation's distinct key equal to the full
+  joined row assignment; no output tuples are constructed."
+  [form]
+  (let [qm (if (map? form) form (p/query->map form))
+        {:keys [qfind qwhere qin]} (p/parse-query qm)
+        clauses (vec qwhere)
+        patterns (filterv #(instance? datalevin.parser.Pattern %) clauses)
+        entity-vars (into #{} (map #(first (p/source %))) patterns)
+        find-vars (mapv #(-> % :symbol) (p/find-elements qfind))
+        factor-vars (map (fn [[_ group]]
+                           (into #{} (mapcat (fn [pattern]
+                                               (filter #(and (symbol? %) (.startsWith (str %) "?"))
+                                                       (p/source pattern)))
+                                             group)))
+                         (group-by #(first (p/source %)) patterns))
+        factor-vars (vec factor-vars)
+        predicate-vars (for [clause clauses
+                             :when (instance? datalevin.parser.Predicate clause)]
+                         (let [form (first (p/source clause))]
+                           (into #{} (filter #(and (symbol? %) (.startsWith (str %) "?")) form))))]
+    (when-not (and (every? #{:find :in :where} (keys qm))
+                   (= '[$] (mapv #(-> % :variable :symbol) qin))
+                   (instance? datalevin.parser.FindRel qfind)
+                   (seq patterns) (seq find-vars)
+                   (every? symbol? find-vars)
+                   (= (count find-vars) (count (distinct find-vars)))
+                   (= entity-vars (set find-vars)))
+      (unsupported form "expected a relation over all and only entity variables"))
+    (when-not (every? (fn [vars]
+                        (some #(set/subset? vars %) factor-vars))
+                      predicate-vars)
+      (unsupported form "predicate variables must be bound in one factor"))
+    {:wire (str/join "\n" (map #(lower-clause % form) clauses))
+     :attributes (distinct (map #(second (p/source %)) patterns))}))
+
+(defn plan [form] (:wire (prepare form)))

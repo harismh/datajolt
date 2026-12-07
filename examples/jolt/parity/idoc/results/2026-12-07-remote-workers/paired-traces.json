@@ -1,0 +1,2762 @@
+{
+  "strict-4-A": {
+    "measurement": {
+      "checks-passed": true,
+      "schedule": {
+        "dataset-sha256": "56198afdeedea08db945a2146816f8e89f95a2553588630ba25c53d9fed3a3fc",
+        "warmup-sha256": "b7f422ce6fa9bc77bc1342820a55df39d2ecbb2634994d0ad1be5f107589597b",
+        "measurement-sha256": "ef45cca925249f44e499be4f2fd76d2c0a12c514282abe0258421433b3f45952",
+        "operation-counts": {
+          "idoc": 2308,
+          "update": 3841,
+          "read": 3851
+        },
+        "idoc-shape-counts": {
+          "nested": 439,
+          "array": 472,
+          "range": 467,
+          "wildcard-one": 485,
+          "wildcard-depth": 445
+        },
+        "thread-partition": "contiguous-static"
+      },
+      "reports": {
+        "40972f3cbc3e5f0357d569b078acfbe1ff262a06": {
+          "epoch": "measurement",
+          "correctness": {
+            "status": "passed",
+            "point-read-checks": 3,
+            "mutation-checks": 2,
+            "query-checks": 20,
+            "queries": [
+              {
+                "spec": {
+                  "value": "tr",
+                  "type": "nested"
+                },
+                "result-count": 333
+              },
+              {
+                "spec": {
+                  "value": "ja",
+                  "type": "nested"
+                },
+                "result-count": 356
+              },
+              {
+                "spec": {
+                  "value": "ru",
+                  "type": "nested"
+                },
+                "result-count": 323
+              },
+              {
+                "spec": {
+                  "type": "nested",
+                  "value": "__idoc_bench_missing__"
+                },
+                "result-count": 0
+              },
+              {
+                "spec": {
+                  "type": "range",
+                  "lo": 0.047939304137387645,
+                  "hi": 0.047939306137387644
+                },
+                "result-count": 1
+              },
+              {
+                "spec": {
+                  "type": "range",
+                  "lo": 0.8177969298356393,
+                  "hi": 0.8177969318356393
+                },
+                "result-count": 1
+              },
+              {
+                "spec": {
+                  "type": "range",
+                  "lo": 0.42097170563102865,
+                  "hi": 0.4209717076310287
+                },
+                "result-count": 1
+              },
+              {
+                "spec": {
+                  "type": "range",
+                  "lo": 0.25,
+                  "hi": 0.75
+                },
+                "result-count": 4978
+              },
+              {
+                "spec": {
+                  "value": "BER",
+                  "type": "wildcard-one"
+                },
+                "result-count": 291
+              },
+              {
+                "spec": {
+                  "value": "green",
+                  "type": "wildcard-one"
+                },
+                "result-count": 549
+              },
+              {
+                "spec": {
+                  "value": "IND",
+                  "type": "wildcard-one"
+                },
+                "result-count": 310
+              },
+              {
+                "spec": {
+                  "type": "wildcard-one",
+                  "value": "__idoc_bench_missing__"
+                },
+                "result-count": 0
+              },
+              {
+                "spec": {
+                  "value": "globex",
+                  "type": "wildcard-depth"
+                },
+                "result-count": 1110
+              },
+              {
+                "spec": {
+                  "value": "stark",
+                  "type": "wildcard-depth"
+                },
+                "result-count": 1054
+              },
+              {
+                "spec": {
+                  "value": "endframe",
+                  "type": "wildcard-depth"
+                },
+                "result-count": 1070
+              },
+              {
+                "spec": {
+                  "type": "wildcard-depth",
+                  "value": "__idoc_bench_missing__"
+                },
+                "result-count": 0
+              },
+              {
+                "spec": {
+                  "value": "enhancement",
+                  "type": "array"
+                },
+                "result-count": 1536
+              },
+              {
+                "spec": {
+                  "value": "frontend",
+                  "type": "array"
+                },
+                "result-count": 1528
+              },
+              {
+                "spec": {
+                  "value": "meeting",
+                  "type": "array"
+                },
+                "result-count": 1486
+              },
+              {
+                "spec": {
+                  "type": "array",
+                  "value": "__idoc_bench_missing__"
+                },
+                "result-count": 0
+              }
+            ]
+          },
+          "n": 10000,
+          "trace": {
+            "count": 2308,
+            "cand-sum": 13753178,
+            "verify-sum": 12670000,
+            "doc-fetch-sum": 12670000,
+            "match-sum": 2430157,
+            "elapsed-ns-sum": 59117256000,
+            "exact-count": 1041
+          },
+          "ops-per-sec": 130.53069315687878,
+          "operations": {
+            "idoc": {
+              "count": 2308,
+              "min": 1.79,
+              "median": 30.106,
+              "p95": 199.797,
+              "p99": 343.317,
+              "max": 520.915,
+              "mean": 58.63506065857886
+            },
+            "read": {
+              "count": 3851,
+              "min": 0.433,
+              "median": 7.826,
+              "p95": 173.478,
+              "p99": 194.599,
+              "max": 359.4,
+              "mean": 25.767910672552585
+            },
+            "update": {
+              "count": 3841,
+              "min": 1.187,
+              "median": 4.476,
+              "p95": 169.539,
+              "p99": 180.992,
+              "max": 343.332,
+              "mean": 18.44319864618589
+            }
+          },
+          "engine": "40972f3cbc3e5f0357d569b078acfbe1ff262a06",
+          "elapsed-ms": 76610.334,
+          "shapes": {
+            "array": {
+              "count": 472,
+              "cand-sum": 3004459,
+              "verify-sum": 2690000,
+              "doc-fetch-sum": 2690000,
+              "match-sum": 731528,
+              "elapsed-ns-sum": 7052529000,
+              "exact-count": 203
+            },
+            "nested": {
+              "count": 439,
+              "cand-sum": 2442097,
+              "verify-sum": 2370000,
+              "doc-fetch-sum": 2370000,
+              "match-sum": 156796,
+              "elapsed-ns-sum": 3203422000,
+              "exact-count": 202
+            },
+            "range": {
+              "count": 467,
+              "cand-sum": 3031409,
+              "verify-sum": 2620000,
+              "doc-fetch-sum": 2620000,
+              "match-sum": 917150,
+              "elapsed-ns-sum": 4000347000,
+              "exact-count": 205
+            },
+            "wildcard-depth": {
+              "count": 445,
+              "cand-sum": 2661373,
+              "verify-sum": 2440000,
+              "doc-fetch-sum": 2440000,
+              "match-sum": 489885,
+              "elapsed-ns-sum": 41144500000,
+              "exact-count": 201
+            },
+            "wildcard-one": {
+              "count": 485,
+              "cand-sum": 2613840,
+              "verify-sum": 2550000,
+              "doc-fetch-sum": 2550000,
+              "match-sum": 134798,
+              "elapsed-ns-sum": 3716458000,
+              "exact-count": 230
+            }
+          }
+        },
+        "dea05c1e7d1b277225de143122ab915a14212a1f": {
+          "epoch": "measurement",
+          "correctness": {
+            "status": "passed",
+            "point-read-checks": 3,
+            "mutation-checks": 2,
+            "query-checks": 20,
+            "queries": [
+              {
+                "spec": {
+                  "value": "tr",
+                  "type": "nested"
+                },
+                "result-count": 333
+              },
+              {
+                "spec": {
+                  "value": "ja",
+                  "type": "nested"
+                },
+                "result-count": 356
+              },
+              {
+                "spec": {
+                  "value": "ru",
+                  "type": "nested"
+                },
+                "result-count": 323
+              },
+              {
+                "spec": {
+                  "type": "nested",
+                  "value": "__idoc_bench_missing__"
+                },
+                "result-count": 0
+              },
+              {
+                "spec": {
+                  "type": "range",
+                  "lo": 0.047939304137387645,
+                  "hi": 0.047939306137387644
+                },
+                "result-count": 1
+              },
+              {
+                "spec": {
+                  "type": "range",
+                  "lo": 0.8177969298356393,
+                  "hi": 0.8177969318356393
+                },
+                "result-count": 1
+              },
+              {
+                "spec": {
+                  "type": "range",
+                  "lo": 0.42097170563102865,
+                  "hi": 0.4209717076310287
+                },
+                "result-count": 1
+              },
+              {
+                "spec": {
+                  "type": "range",
+                  "lo": 0.25,
+                  "hi": 0.75
+                },
+                "result-count": 4978
+              },
+              {
+                "spec": {
+                  "value": "BER",
+                  "type": "wildcard-one"
+                },
+                "result-count": 291
+              },
+              {
+                "spec": {
+                  "value": "green",
+                  "type": "wildcard-one"
+                },
+                "result-count": 549
+              },
+              {
+                "spec": {
+                  "value": "IND",
+                  "type": "wildcard-one"
+                },
+                "result-count": 310
+              },
+              {
+                "spec": {
+                  "type": "wildcard-one",
+                  "value": "__idoc_bench_missing__"
+                },
+                "result-count": 0
+              },
+              {
+                "spec": {
+                  "value": "globex",
+                  "type": "wildcard-depth"
+                },
+                "result-count": 1110
+              },
+              {
+                "spec": {
+                  "value": "stark",
+                  "type": "wildcard-depth"
+                },
+                "result-count": 1054
+              },
+              {
+                "spec": {
+                  "value": "endframe",
+                  "type": "wildcard-depth"
+                },
+                "result-count": 1070
+              },
+              {
+                "spec": {
+                  "type": "wildcard-depth",
+                  "value": "__idoc_bench_missing__"
+                },
+                "result-count": 0
+              },
+              {
+                "spec": {
+                  "value": "enhancement",
+                  "type": "array"
+                },
+                "result-count": 1536
+              },
+              {
+                "spec": {
+                  "value": "frontend",
+                  "type": "array"
+                },
+                "result-count": 1528
+              },
+              {
+                "spec": {
+                  "value": "meeting",
+                  "type": "array"
+                },
+                "result-count": 1486
+              },
+              {
+                "spec": {
+                  "type": "array",
+                  "value": "__idoc_bench_missing__"
+                },
+                "result-count": 0
+              }
+            ]
+          },
+          "n": 10000,
+          "trace": {
+            "count": 2308,
+            "cand-sum": 2431676,
+            "verify-sum": 1742,
+            "doc-fetch-sum": 1742,
+            "match-sum": 2430123,
+            "elapsed-ns-sum": 7610005000,
+            "exact-count": 1050
+          },
+          "ops-per-sec": 391.0546101506202,
+          "operations": {
+            "idoc": {
+              "count": 2308,
+              "min": 1.668,
+              "median": 16.175,
+              "p95": 33.824,
+              "p99": 42.864,
+              "max": 64.906,
+              "mean": 17.38076039861352
+            },
+            "read": {
+              "count": 3851,
+              "min": 0.423,
+              "median": 6.422,
+              "p95": 24.01,
+              "p99": 33.608,
+              "max": 51.778,
+              "mean": 9.116956634640353
+            },
+            "update": {
+              "count": 3841,
+              "min": 1.104,
+              "median": 4.503,
+              "p95": 18.991,
+              "p99": 25.915,
+              "max": 45.664,
+              "mean": 6.939135902108826
+            }
+          },
+          "engine": "dea05c1e7d1b277225de143122ab915a14212a1f",
+          "elapsed-ms": 25571.876,
+          "shapes": {
+            "array": {
+              "count": 472,
+              "cand-sum": 731810,
+              "verify-sum": 333,
+              "doc-fetch-sum": 333,
+              "match-sum": 731528,
+              "elapsed-ns-sum": 2838618000,
+              "exact-count": 220
+            },
+            "nested": {
+              "count": 439,
+              "cand-sum": 157086,
+              "verify-sum": 301,
+              "doc-fetch-sum": 301,
+              "match-sum": 156796,
+              "elapsed-ns-sum": 314869000,
+              "exact-count": 211
+            },
+            "range": {
+              "count": 467,
+              "cand-sum": 917401,
+              "verify-sum": 355,
+              "doc-fetch-sum": 355,
+              "match-sum": 917116,
+              "elapsed-ns-sum": 2209762000,
+              "exact-count": 218
+            },
+            "wildcard-depth": {
+              "count": 445,
+              "cand-sum": 490206,
+              "verify-sum": 363,
+              "doc-fetch-sum": 363,
+              "match-sum": 489885,
+              "elapsed-ns-sum": 1968251000,
+              "exact-count": 192
+            },
+            "wildcard-one": {
+              "count": 485,
+              "cand-sum": 135173,
+              "verify-sum": 390,
+              "doc-fetch-sum": 390,
+              "match-sum": 134798,
+              "elapsed-ns-sum": 278505000,
+              "exact-count": 209
+            }
+          }
+        },
+        "jvm": {
+          "epoch": "measurement",
+          "correctness": {
+            "status": "passed",
+            "point-read-checks": 3,
+            "mutation-checks": 2,
+            "query-checks": 20,
+            "queries": [
+              {
+                "spec": {
+                  "value": "tr",
+                  "type": "nested"
+                },
+                "result-count": 333
+              },
+              {
+                "spec": {
+                  "value": "ja",
+                  "type": "nested"
+                },
+                "result-count": 356
+              },
+              {
+                "spec": {
+                  "value": "ru",
+                  "type": "nested"
+                },
+                "result-count": 323
+              },
+              {
+                "spec": {
+                  "type": "nested",
+                  "value": "__idoc_bench_missing__"
+                },
+                "result-count": 0
+              },
+              {
+                "spec": {
+                  "type": "range",
+                  "lo": 0.047939304137387645,
+                  "hi": 0.047939306137387644
+                },
+                "result-count": 1
+              },
+              {
+                "spec": {
+                  "type": "range",
+                  "lo": 0.8177969298356393,
+                  "hi": 0.8177969318356393
+                },
+                "result-count": 1
+              },
+              {
+                "spec": {
+                  "type": "range",
+                  "lo": 0.42097170563102865,
+                  "hi": 0.4209717076310287
+                },
+                "result-count": 1
+              },
+              {
+                "spec": {
+                  "type": "range",
+                  "lo": 0.25,
+                  "hi": 0.75
+                },
+                "result-count": 4978
+              },
+              {
+                "spec": {
+                  "value": "BER",
+                  "type": "wildcard-one"
+                },
+                "result-count": 291
+              },
+              {
+                "spec": {
+                  "value": "green",
+                  "type": "wildcard-one"
+                },
+                "result-count": 549
+              },
+              {
+                "spec": {
+                  "value": "IND",
+                  "type": "wildcard-one"
+                },
+                "result-count": 310
+              },
+              {
+                "spec": {
+                  "type": "wildcard-one",
+                  "value": "__idoc_bench_missing__"
+                },
+                "result-count": 0
+              },
+              {
+                "spec": {
+                  "value": "globex",
+                  "type": "wildcard-depth"
+                },
+                "result-count": 1110
+              },
+              {
+                "spec": {
+                  "value": "stark",
+                  "type": "wildcard-depth"
+                },
+                "result-count": 1054
+              },
+              {
+                "spec": {
+                  "value": "endframe",
+                  "type": "wildcard-depth"
+                },
+                "result-count": 1070
+              },
+              {
+                "spec": {
+                  "type": "wildcard-depth",
+                  "value": "__idoc_bench_missing__"
+                },
+                "result-count": 0
+              },
+              {
+                "spec": {
+                  "value": "enhancement",
+                  "type": "array"
+                },
+                "result-count": 1536
+              },
+              {
+                "spec": {
+                  "value": "frontend",
+                  "type": "array"
+                },
+                "result-count": 1528
+              },
+              {
+                "spec": {
+                  "value": "meeting",
+                  "type": "array"
+                },
+                "result-count": 1486
+              },
+              {
+                "spec": {
+                  "type": "array",
+                  "value": "__idoc_bench_missing__"
+                },
+                "result-count": 0
+              }
+            ]
+          },
+          "n": 10000,
+          "trace": null,
+          "ops-per-sec": 377.1859345199065,
+          "operations": {
+            "idoc": {
+              "count": 2308,
+              "min": 1.319292,
+              "median": 6.791167,
+              "p95": 30.707708,
+              "p99": 54.340791,
+              "max": 128.759,
+              "mean": 10.348896058058925
+            },
+            "read": {
+              "count": 3851,
+              "min": 0.642792,
+              "median": 4.482,
+              "p95": 29.775583,
+              "p99": 49.86625,
+              "max": 131.850417,
+              "mean": 8.173392471565826
+            },
+            "update": {
+              "count": 3841,
+              "min": 1.159292,
+              "median": 6.859958,
+              "p95": 44.299375,
+              "p99": 90.631708,
+              "max": 220.778541,
+              "mean": 12.77529523197084
+            }
+          },
+          "engine": "1.2.11",
+          "elapsed-ms": 26512.123292,
+          "shapes": {}
+        }
+      },
+      "speedup": 2.9958824295878803,
+      "change-pct": -66.62085300398246
+    },
+    "warmup": {
+      "checks-passed": true,
+      "schedule": {
+        "dataset-sha256": "56198afdeedea08db945a2146816f8e89f95a2553588630ba25c53d9fed3a3fc",
+        "warmup-sha256": "b7f422ce6fa9bc77bc1342820a55df39d2ecbb2634994d0ad1be5f107589597b",
+        "measurement-sha256": "ef45cca925249f44e499be4f2fd76d2c0a12c514282abe0258421433b3f45952",
+        "operation-counts": {
+          "idoc": 2308,
+          "update": 3841,
+          "read": 3851
+        },
+        "idoc-shape-counts": {
+          "nested": 439,
+          "array": 472,
+          "range": 467,
+          "wildcard-one": 485,
+          "wildcard-depth": 445
+        },
+        "thread-partition": "contiguous-static"
+      },
+      "reports": {
+        "40972f3cbc3e5f0357d569b078acfbe1ff262a06": {
+          "epoch": "warmup",
+          "correctness": {
+            "status": "passed",
+            "point-read-checks": 3,
+            "mutation-checks": 2,
+            "query-checks": 20,
+            "queries": [
+              {
+                "spec": {
+                  "value": "tr",
+                  "type": "nested"
+                },
+                "result-count": 333
+              },
+              {
+                "spec": {
+                  "value": "ja",
+                  "type": "nested"
+                },
+                "result-count": 356
+              },
+              {
+                "spec": {
+                  "value": "ru",
+                  "type": "nested"
+                },
+                "result-count": 323
+              },
+              {
+                "spec": {
+                  "type": "nested",
+                  "value": "__idoc_bench_missing__"
+                },
+                "result-count": 0
+              },
+              {
+                "spec": {
+                  "type": "range",
+                  "lo": 0.047939304137387645,
+                  "hi": 0.047939306137387644
+                },
+                "result-count": 1
+              },
+              {
+                "spec": {
+                  "type": "range",
+                  "lo": 0.8177969298356393,
+                  "hi": 0.8177969318356393
+                },
+                "result-count": 1
+              },
+              {
+                "spec": {
+                  "type": "range",
+                  "lo": 0.42097170563102865,
+                  "hi": 0.4209717076310287
+                },
+                "result-count": 1
+              },
+              {
+                "spec": {
+                  "type": "range",
+                  "lo": 0.25,
+                  "hi": 0.75
+                },
+                "result-count": 4978
+              },
+              {
+                "spec": {
+                  "value": "BER",
+                  "type": "wildcard-one"
+                },
+                "result-count": 291
+              },
+              {
+                "spec": {
+                  "value": "green",
+                  "type": "wildcard-one"
+                },
+                "result-count": 549
+              },
+              {
+                "spec": {
+                  "value": "IND",
+                  "type": "wildcard-one"
+                },
+                "result-count": 310
+              },
+              {
+                "spec": {
+                  "type": "wildcard-one",
+                  "value": "__idoc_bench_missing__"
+                },
+                "result-count": 0
+              },
+              {
+                "spec": {
+                  "value": "globex",
+                  "type": "wildcard-depth"
+                },
+                "result-count": 1110
+              },
+              {
+                "spec": {
+                  "value": "stark",
+                  "type": "wildcard-depth"
+                },
+                "result-count": 1054
+              },
+              {
+                "spec": {
+                  "value": "endframe",
+                  "type": "wildcard-depth"
+                },
+                "result-count": 1070
+              },
+              {
+                "spec": {
+                  "type": "wildcard-depth",
+                  "value": "__idoc_bench_missing__"
+                },
+                "result-count": 0
+              },
+              {
+                "spec": {
+                  "value": "enhancement",
+                  "type": "array"
+                },
+                "result-count": 1536
+              },
+              {
+                "spec": {
+                  "value": "frontend",
+                  "type": "array"
+                },
+                "result-count": 1528
+              },
+              {
+                "spec": {
+                  "value": "meeting",
+                  "type": "array"
+                },
+                "result-count": 1486
+              },
+              {
+                "spec": {
+                  "type": "array",
+                  "value": "__idoc_bench_missing__"
+                },
+                "result-count": 0
+              }
+            ]
+          },
+          "n": 10000,
+          "trace": {
+            "count": 2308,
+            "cand-sum": 13734223,
+            "verify-sum": 12640000,
+            "doc-fetch-sum": 12640000,
+            "match-sum": 2430147,
+            "elapsed-ns-sum": 61640272000,
+            "exact-count": 1044
+          },
+          "ops-per-sec": 126.37258636890185,
+          "operations": {
+            "idoc": {
+              "count": 2308,
+              "min": 1.825,
+              "median": 29.749,
+              "p95": 202.999,
+              "p99": 348.474,
+              "max": 532.945,
+              "mean": 60.18225736568458
+            },
+            "read": {
+              "count": 3851,
+              "min": 0.425,
+              "median": 9.288,
+              "p95": 174.761,
+              "p99": 199.659,
+              "max": 372.973,
+              "mean": 27.00531602181252
+            },
+            "update": {
+              "count": 3841,
+              "min": 1.115,
+              "median": 4.296,
+              "p95": 170.153,
+              "p99": 186.564,
+              "max": 348.312,
+              "mean": 18.98583155428274
+            }
+          },
+          "engine": "40972f3cbc3e5f0357d569b078acfbe1ff262a06",
+          "elapsed-ms": 79131.086,
+          "shapes": {
+            "array": {
+              "count": 472,
+              "cand-sum": 2877107,
+              "verify-sum": 2540000,
+              "doc-fetch-sum": 2540000,
+              "match-sum": 731528,
+              "elapsed-ns-sum": 7160249000,
+              "exact-count": 218
+            },
+            "nested": {
+              "count": 439,
+              "cand-sum": 2481215,
+              "verify-sum": 2410000,
+              "doc-fetch-sum": 2410000,
+              "match-sum": 156796,
+              "elapsed-ns-sum": 3400920000,
+              "exact-count": 198
+            },
+            "range": {
+              "count": 467,
+              "cand-sum": 2973385,
+              "verify-sum": 2560000,
+              "doc-fetch-sum": 2560000,
+              "match-sum": 917140,
+              "elapsed-ns-sum": 4112529000,
+              "exact-count": 211
+            },
+            "wildcard-depth": {
+              "count": 445,
+              "cand-sum": 2759360,
+              "verify-sum": 2550000,
+              "doc-fetch-sum": 2550000,
+              "match-sum": 489885,
+              "elapsed-ns-sum": 43090875000,
+              "exact-count": 190
+            },
+            "wildcard-one": {
+              "count": 485,
+              "cand-sum": 2643156,
+              "verify-sum": 2580000,
+              "doc-fetch-sum": 2580000,
+              "match-sum": 134798,
+              "elapsed-ns-sum": 3875699000,
+              "exact-count": 227
+            }
+          }
+        },
+        "dea05c1e7d1b277225de143122ab915a14212a1f": {
+          "epoch": "warmup",
+          "correctness": {
+            "status": "passed",
+            "point-read-checks": 3,
+            "mutation-checks": 2,
+            "query-checks": 20,
+            "queries": [
+              {
+                "spec": {
+                  "value": "tr",
+                  "type": "nested"
+                },
+                "result-count": 333
+              },
+              {
+                "spec": {
+                  "value": "ja",
+                  "type": "nested"
+                },
+                "result-count": 356
+              },
+              {
+                "spec": {
+                  "value": "ru",
+                  "type": "nested"
+                },
+                "result-count": 323
+              },
+              {
+                "spec": {
+                  "type": "nested",
+                  "value": "__idoc_bench_missing__"
+                },
+                "result-count": 0
+              },
+              {
+                "spec": {
+                  "type": "range",
+                  "lo": 0.047939304137387645,
+                  "hi": 0.047939306137387644
+                },
+                "result-count": 1
+              },
+              {
+                "spec": {
+                  "type": "range",
+                  "lo": 0.8177969298356393,
+                  "hi": 0.8177969318356393
+                },
+                "result-count": 1
+              },
+              {
+                "spec": {
+                  "type": "range",
+                  "lo": 0.42097170563102865,
+                  "hi": 0.4209717076310287
+                },
+                "result-count": 1
+              },
+              {
+                "spec": {
+                  "type": "range",
+                  "lo": 0.25,
+                  "hi": 0.75
+                },
+                "result-count": 4978
+              },
+              {
+                "spec": {
+                  "value": "BER",
+                  "type": "wildcard-one"
+                },
+                "result-count": 291
+              },
+              {
+                "spec": {
+                  "value": "green",
+                  "type": "wildcard-one"
+                },
+                "result-count": 549
+              },
+              {
+                "spec": {
+                  "value": "IND",
+                  "type": "wildcard-one"
+                },
+                "result-count": 310
+              },
+              {
+                "spec": {
+                  "type": "wildcard-one",
+                  "value": "__idoc_bench_missing__"
+                },
+                "result-count": 0
+              },
+              {
+                "spec": {
+                  "value": "globex",
+                  "type": "wildcard-depth"
+                },
+                "result-count": 1110
+              },
+              {
+                "spec": {
+                  "value": "stark",
+                  "type": "wildcard-depth"
+                },
+                "result-count": 1054
+              },
+              {
+                "spec": {
+                  "value": "endframe",
+                  "type": "wildcard-depth"
+                },
+                "result-count": 1070
+              },
+              {
+                "spec": {
+                  "type": "wildcard-depth",
+                  "value": "__idoc_bench_missing__"
+                },
+                "result-count": 0
+              },
+              {
+                "spec": {
+                  "value": "enhancement",
+                  "type": "array"
+                },
+                "result-count": 1536
+              },
+              {
+                "spec": {
+                  "value": "frontend",
+                  "type": "array"
+                },
+                "result-count": 1528
+              },
+              {
+                "spec": {
+                  "value": "meeting",
+                  "type": "array"
+                },
+                "result-count": 1486
+              },
+              {
+                "spec": {
+                  "type": "array",
+                  "value": "__idoc_bench_missing__"
+                },
+                "result-count": 0
+              }
+            ]
+          },
+          "n": 10000,
+          "trace": {
+            "count": 2308,
+            "cand-sum": 2431502,
+            "verify-sum": 1610,
+            "doc-fetch-sum": 1610,
+            "match-sum": 2430056,
+            "elapsed-ns-sum": 7492770000,
+            "exact-count": 1128
+          },
+          "ops-per-sec": 395.72502998804276,
+          "operations": {
+            "idoc": {
+              "count": 2308,
+              "min": 1.847,
+              "median": 15.783,
+              "p95": 33.933,
+              "p99": 41.562,
+              "max": 61.02,
+              "mean": 17.159026863084925
+            },
+            "read": {
+              "count": 3851,
+              "min": 0.469,
+              "median": 6.532,
+              "p95": 23.357,
+              "p99": 31.005,
+              "max": 52.648,
+              "mean": 9.074817450012985
+            },
+            "update": {
+              "count": 3841,
+              "min": 1.112,
+              "median": 4.43,
+              "p95": 18.203,
+              "p99": 25.678,
+              "max": 39.912,
+              "mean": 6.775739911481385
+            }
+          },
+          "engine": "dea05c1e7d1b277225de143122ab915a14212a1f",
+          "elapsed-ms": 25270.072,
+          "shapes": {
+            "array": {
+              "count": 472,
+              "cand-sum": 731821,
+              "verify-sum": 349,
+              "doc-fetch-sum": 349,
+              "match-sum": 731528,
+              "elapsed-ns-sum": 2773255000,
+              "exact-count": 223
+            },
+            "nested": {
+              "count": 439,
+              "cand-sum": 157113,
+              "verify-sum": 327,
+              "doc-fetch-sum": 327,
+              "match-sum": 156796,
+              "elapsed-ns-sum": 308521000,
+              "exact-count": 203
+            },
+            "range": {
+              "count": 467,
+              "cand-sum": 917314,
+              "verify-sum": 324,
+              "doc-fetch-sum": 324,
+              "match-sum": 917049,
+              "elapsed-ns-sum": 2168320000,
+              "exact-count": 232
+            },
+            "wildcard-depth": {
+              "count": 445,
+              "cand-sum": 490131,
+              "verify-sum": 279,
+              "doc-fetch-sum": 279,
+              "match-sum": 489885,
+              "elapsed-ns-sum": 1944732000,
+              "exact-count": 225
+            },
+            "wildcard-one": {
+              "count": 485,
+              "cand-sum": 135123,
+              "verify-sum": 331,
+              "doc-fetch-sum": 331,
+              "match-sum": 134798,
+              "elapsed-ns-sum": 297942000,
+              "exact-count": 245
+            }
+          }
+        },
+        "jvm": {
+          "epoch": "warmup",
+          "correctness": {
+            "status": "passed",
+            "point-read-checks": 3,
+            "mutation-checks": 2,
+            "query-checks": 20,
+            "queries": [
+              {
+                "spec": {
+                  "value": "tr",
+                  "type": "nested"
+                },
+                "result-count": 333
+              },
+              {
+                "spec": {
+                  "value": "ja",
+                  "type": "nested"
+                },
+                "result-count": 356
+              },
+              {
+                "spec": {
+                  "value": "ru",
+                  "type": "nested"
+                },
+                "result-count": 323
+              },
+              {
+                "spec": {
+                  "type": "nested",
+                  "value": "__idoc_bench_missing__"
+                },
+                "result-count": 0
+              },
+              {
+                "spec": {
+                  "type": "range",
+                  "lo": 0.047939304137387645,
+                  "hi": 0.047939306137387644
+                },
+                "result-count": 1
+              },
+              {
+                "spec": {
+                  "type": "range",
+                  "lo": 0.8177969298356393,
+                  "hi": 0.8177969318356393
+                },
+                "result-count": 1
+              },
+              {
+                "spec": {
+                  "type": "range",
+                  "lo": 0.42097170563102865,
+                  "hi": 0.4209717076310287
+                },
+                "result-count": 1
+              },
+              {
+                "spec": {
+                  "type": "range",
+                  "lo": 0.25,
+                  "hi": 0.75
+                },
+                "result-count": 4978
+              },
+              {
+                "spec": {
+                  "value": "BER",
+                  "type": "wildcard-one"
+                },
+                "result-count": 291
+              },
+              {
+                "spec": {
+                  "value": "green",
+                  "type": "wildcard-one"
+                },
+                "result-count": 549
+              },
+              {
+                "spec": {
+                  "value": "IND",
+                  "type": "wildcard-one"
+                },
+                "result-count": 310
+              },
+              {
+                "spec": {
+                  "type": "wildcard-one",
+                  "value": "__idoc_bench_missing__"
+                },
+                "result-count": 0
+              },
+              {
+                "spec": {
+                  "value": "globex",
+                  "type": "wildcard-depth"
+                },
+                "result-count": 1110
+              },
+              {
+                "spec": {
+                  "value": "stark",
+                  "type": "wildcard-depth"
+                },
+                "result-count": 1054
+              },
+              {
+                "spec": {
+                  "value": "endframe",
+                  "type": "wildcard-depth"
+                },
+                "result-count": 1070
+              },
+              {
+                "spec": {
+                  "type": "wildcard-depth",
+                  "value": "__idoc_bench_missing__"
+                },
+                "result-count": 0
+              },
+              {
+                "spec": {
+                  "value": "enhancement",
+                  "type": "array"
+                },
+                "result-count": 1536
+              },
+              {
+                "spec": {
+                  "value": "frontend",
+                  "type": "array"
+                },
+                "result-count": 1528
+              },
+              {
+                "spec": {
+                  "value": "meeting",
+                  "type": "array"
+                },
+                "result-count": 1486
+              },
+              {
+                "spec": {
+                  "type": "array",
+                  "value": "__idoc_bench_missing__"
+                },
+                "result-count": 0
+              }
+            ]
+          },
+          "n": 10000,
+          "trace": null,
+          "ops-per-sec": 352.7783982962635,
+          "operations": {
+            "idoc": {
+              "count": 2308,
+              "min": 2.033167,
+              "median": 7.147041,
+              "p95": 31.775958,
+              "p99": 68.5225,
+              "max": 122.109958,
+              "mean": 10.926518282062391
+            },
+            "read": {
+              "count": 3851,
+              "min": 0.802042,
+              "median": 4.812083,
+              "p95": 25.795083,
+              "p99": 49.223042,
+              "max": 102.681125,
+              "mean": 7.934001984938977
+            },
+            "update": {
+              "count": 3841,
+              "min": 1.492166,
+              "median": 8.054334,
+              "p95": 52.743084,
+              "p99": 101.087084,
+              "max": 195.806959,
+              "mean": 14.599495898984639
+            }
+          },
+          "engine": "1.2.11",
+          "elapsed-ms": 28346.406833,
+          "shapes": {}
+        }
+      },
+      "speedup": 3.131415138033639,
+      "change-pct": -68.06555643631631
+    }
+  },
+  "strict-4-C": {
+    "measurement": {
+      "checks-passed": true,
+      "schedule": {
+        "dataset-sha256": "56198afdeedea08db945a2146816f8e89f95a2553588630ba25c53d9fed3a3fc",
+        "warmup-sha256": "d949f976e964e5b1afab99e4174e37eb8850459672c956c7ef7d747eac244c02",
+        "measurement-sha256": "67873d8e51abe1c5e66be8f06fe9fbd875a62e59e4c72d34d2f5f66679b84014",
+        "operation-counts": {
+          "idoc": 2350,
+          "read": 7650
+        },
+        "idoc-shape-counts": {
+          "nested": 448,
+          "wildcard-one": 476,
+          "range": 474,
+          "array": 481,
+          "wildcard-depth": 471
+        },
+        "thread-partition": "contiguous-static"
+      },
+      "reports": {
+        "40972f3cbc3e5f0357d569b078acfbe1ff262a06": {
+          "epoch": "measurement",
+          "correctness": {
+            "status": "passed",
+            "point-read-checks": 3,
+            "mutation-checks": 2,
+            "query-checks": 20,
+            "queries": [
+              {
+                "spec": {
+                  "value": "tr",
+                  "type": "nested"
+                },
+                "result-count": 333
+              },
+              {
+                "spec": {
+                  "value": "ja",
+                  "type": "nested"
+                },
+                "result-count": 356
+              },
+              {
+                "spec": {
+                  "value": "ru",
+                  "type": "nested"
+                },
+                "result-count": 323
+              },
+              {
+                "spec": {
+                  "type": "nested",
+                  "value": "__idoc_bench_missing__"
+                },
+                "result-count": 0
+              },
+              {
+                "spec": {
+                  "type": "range",
+                  "lo": 0.047939304137387645,
+                  "hi": 0.047939306137387644
+                },
+                "result-count": 1
+              },
+              {
+                "spec": {
+                  "type": "range",
+                  "lo": 0.8177969298356393,
+                  "hi": 0.8177969318356393
+                },
+                "result-count": 1
+              },
+              {
+                "spec": {
+                  "type": "range",
+                  "lo": 0.42097170563102865,
+                  "hi": 0.4209717076310287
+                },
+                "result-count": 1
+              },
+              {
+                "spec": {
+                  "type": "range",
+                  "lo": 0.25,
+                  "hi": 0.75
+                },
+                "result-count": 4978
+              },
+              {
+                "spec": {
+                  "value": "BER",
+                  "type": "wildcard-one"
+                },
+                "result-count": 291
+              },
+              {
+                "spec": {
+                  "value": "green",
+                  "type": "wildcard-one"
+                },
+                "result-count": 549
+              },
+              {
+                "spec": {
+                  "value": "IND",
+                  "type": "wildcard-one"
+                },
+                "result-count": 310
+              },
+              {
+                "spec": {
+                  "type": "wildcard-one",
+                  "value": "__idoc_bench_missing__"
+                },
+                "result-count": 0
+              },
+              {
+                "spec": {
+                  "value": "globex",
+                  "type": "wildcard-depth"
+                },
+                "result-count": 1110
+              },
+              {
+                "spec": {
+                  "value": "stark",
+                  "type": "wildcard-depth"
+                },
+                "result-count": 1054
+              },
+              {
+                "spec": {
+                  "value": "endframe",
+                  "type": "wildcard-depth"
+                },
+                "result-count": 1070
+              },
+              {
+                "spec": {
+                  "type": "wildcard-depth",
+                  "value": "__idoc_bench_missing__"
+                },
+                "result-count": 0
+              },
+              {
+                "spec": {
+                  "value": "enhancement",
+                  "type": "array"
+                },
+                "result-count": 1536
+              },
+              {
+                "spec": {
+                  "value": "frontend",
+                  "type": "array"
+                },
+                "result-count": 1528
+              },
+              {
+                "spec": {
+                  "value": "meeting",
+                  "type": "array"
+                },
+                "result-count": 1486
+              },
+              {
+                "spec": {
+                  "type": "array",
+                  "value": "__idoc_bench_missing__"
+                },
+                "result-count": 0
+              }
+            ]
+          },
+          "n": 10000,
+          "trace": {
+            "count": 2350,
+            "cand-sum": 2494037,
+            "verify-sum": 0,
+            "doc-fetch-sum": 0,
+            "match-sum": 2494037,
+            "elapsed-ns-sum": 7655973000,
+            "exact-count": 2350
+          },
+          "ops-per-sec": 449.5246524039387,
+          "operations": {
+            "idoc": {
+              "count": 2350,
+              "min": 1.809,
+              "median": 14.676,
+              "p95": 38.797,
+              "p99": 50.245,
+              "max": 73.177,
+              "mean": 16.99623319148936
+            },
+            "read": {
+              "count": 7650,
+              "min": 0.417,
+              "median": 2.436,
+              "p95": 23.632,
+              "p99": 35.797,
+              "max": 72.789,
+              "mean": 6.2243071895424835
+            }
+          },
+          "engine": "40972f3cbc3e5f0357d569b078acfbe1ff262a06",
+          "elapsed-ms": 22245.721,
+          "shapes": {
+            "array": {
+              "count": 481,
+              "cand-sum": 744660,
+              "verify-sum": 0,
+              "doc-fetch-sum": 0,
+              "match-sum": 744660,
+              "elapsed-ns-sum": 2827639000,
+              "exact-count": 481
+            },
+            "nested": {
+              "count": 448,
+              "cand-sum": 159880,
+              "verify-sum": 0,
+              "doc-fetch-sum": 0,
+              "match-sum": 159880,
+              "elapsed-ns-sum": 306715000,
+              "exact-count": 448
+            },
+            "range": {
+              "count": 474,
+              "cand-sum": 940085,
+              "verify-sum": 0,
+              "doc-fetch-sum": 0,
+              "match-sum": 940085,
+              "elapsed-ns-sum": 2260710000,
+              "exact-count": 474
+            },
+            "wildcard-depth": {
+              "count": 471,
+              "cand-sum": 517627,
+              "verify-sum": 0,
+              "doc-fetch-sum": 0,
+              "match-sum": 517627,
+              "elapsed-ns-sum": 2000105000,
+              "exact-count": 471
+            },
+            "wildcard-one": {
+              "count": 476,
+              "cand-sum": 131785,
+              "verify-sum": 0,
+              "doc-fetch-sum": 0,
+              "match-sum": 131785,
+              "elapsed-ns-sum": 260804000,
+              "exact-count": 476
+            }
+          }
+        },
+        "dea05c1e7d1b277225de143122ab915a14212a1f": {
+          "epoch": "measurement",
+          "correctness": {
+            "status": "passed",
+            "point-read-checks": 3,
+            "mutation-checks": 2,
+            "query-checks": 20,
+            "queries": [
+              {
+                "spec": {
+                  "value": "tr",
+                  "type": "nested"
+                },
+                "result-count": 333
+              },
+              {
+                "spec": {
+                  "value": "ja",
+                  "type": "nested"
+                },
+                "result-count": 356
+              },
+              {
+                "spec": {
+                  "value": "ru",
+                  "type": "nested"
+                },
+                "result-count": 323
+              },
+              {
+                "spec": {
+                  "type": "nested",
+                  "value": "__idoc_bench_missing__"
+                },
+                "result-count": 0
+              },
+              {
+                "spec": {
+                  "type": "range",
+                  "lo": 0.047939304137387645,
+                  "hi": 0.047939306137387644
+                },
+                "result-count": 1
+              },
+              {
+                "spec": {
+                  "type": "range",
+                  "lo": 0.8177969298356393,
+                  "hi": 0.8177969318356393
+                },
+                "result-count": 1
+              },
+              {
+                "spec": {
+                  "type": "range",
+                  "lo": 0.42097170563102865,
+                  "hi": 0.4209717076310287
+                },
+                "result-count": 1
+              },
+              {
+                "spec": {
+                  "type": "range",
+                  "lo": 0.25,
+                  "hi": 0.75
+                },
+                "result-count": 4978
+              },
+              {
+                "spec": {
+                  "value": "BER",
+                  "type": "wildcard-one"
+                },
+                "result-count": 291
+              },
+              {
+                "spec": {
+                  "value": "green",
+                  "type": "wildcard-one"
+                },
+                "result-count": 549
+              },
+              {
+                "spec": {
+                  "value": "IND",
+                  "type": "wildcard-one"
+                },
+                "result-count": 310
+              },
+              {
+                "spec": {
+                  "type": "wildcard-one",
+                  "value": "__idoc_bench_missing__"
+                },
+                "result-count": 0
+              },
+              {
+                "spec": {
+                  "value": "globex",
+                  "type": "wildcard-depth"
+                },
+                "result-count": 1110
+              },
+              {
+                "spec": {
+                  "value": "stark",
+                  "type": "wildcard-depth"
+                },
+                "result-count": 1054
+              },
+              {
+                "spec": {
+                  "value": "endframe",
+                  "type": "wildcard-depth"
+                },
+                "result-count": 1070
+              },
+              {
+                "spec": {
+                  "type": "wildcard-depth",
+                  "value": "__idoc_bench_missing__"
+                },
+                "result-count": 0
+              },
+              {
+                "spec": {
+                  "value": "enhancement",
+                  "type": "array"
+                },
+                "result-count": 1536
+              },
+              {
+                "spec": {
+                  "value": "frontend",
+                  "type": "array"
+                },
+                "result-count": 1528
+              },
+              {
+                "spec": {
+                  "value": "meeting",
+                  "type": "array"
+                },
+                "result-count": 1486
+              },
+              {
+                "spec": {
+                  "type": "array",
+                  "value": "__idoc_bench_missing__"
+                },
+                "result-count": 0
+              }
+            ]
+          },
+          "n": 10000,
+          "trace": {
+            "count": 2350,
+            "cand-sum": 2494037,
+            "verify-sum": 0,
+            "doc-fetch-sum": 0,
+            "match-sum": 2494037,
+            "elapsed-ns-sum": 7588399000,
+            "exact-count": 2350
+          },
+          "ops-per-sec": 451.2703802729139,
+          "operations": {
+            "idoc": {
+              "count": 2350,
+              "min": 2.02,
+              "median": 12.872,
+              "p95": 30.99,
+              "p99": 39.41,
+              "max": 75.122,
+              "mean": 14.41771829787234
+            },
+            "read": {
+              "count": 7650,
+              "min": 0.457,
+              "median": 3.865,
+              "p95": 20.349,
+              "p99": 29.114,
+              "max": 48.633,
+              "mean": 7.11644091503268
+            }
+          },
+          "engine": "dea05c1e7d1b277225de143122ab915a14212a1f",
+          "elapsed-ms": 22159.664,
+          "shapes": {
+            "array": {
+              "count": 481,
+              "cand-sum": 744660,
+              "verify-sum": 0,
+              "doc-fetch-sum": 0,
+              "match-sum": 744660,
+              "elapsed-ns-sum": 2817021000,
+              "exact-count": 481
+            },
+            "nested": {
+              "count": 448,
+              "cand-sum": 159880,
+              "verify-sum": 0,
+              "doc-fetch-sum": 0,
+              "match-sum": 159880,
+              "elapsed-ns-sum": 309016000,
+              "exact-count": 448
+            },
+            "range": {
+              "count": 474,
+              "cand-sum": 940085,
+              "verify-sum": 0,
+              "doc-fetch-sum": 0,
+              "match-sum": 940085,
+              "elapsed-ns-sum": 2180210000,
+              "exact-count": 474
+            },
+            "wildcard-depth": {
+              "count": 471,
+              "cand-sum": 517627,
+              "verify-sum": 0,
+              "doc-fetch-sum": 0,
+              "match-sum": 517627,
+              "elapsed-ns-sum": 2003465000,
+              "exact-count": 471
+            },
+            "wildcard-one": {
+              "count": 476,
+              "cand-sum": 131785,
+              "verify-sum": 0,
+              "doc-fetch-sum": 0,
+              "match-sum": 131785,
+              "elapsed-ns-sum": 278687000,
+              "exact-count": 476
+            }
+          }
+        },
+        "jvm": {
+          "epoch": "measurement",
+          "correctness": {
+            "status": "passed",
+            "point-read-checks": 3,
+            "mutation-checks": 2,
+            "query-checks": 20,
+            "queries": [
+              {
+                "spec": {
+                  "value": "tr",
+                  "type": "nested"
+                },
+                "result-count": 333
+              },
+              {
+                "spec": {
+                  "value": "ja",
+                  "type": "nested"
+                },
+                "result-count": 356
+              },
+              {
+                "spec": {
+                  "value": "ru",
+                  "type": "nested"
+                },
+                "result-count": 323
+              },
+              {
+                "spec": {
+                  "type": "nested",
+                  "value": "__idoc_bench_missing__"
+                },
+                "result-count": 0
+              },
+              {
+                "spec": {
+                  "type": "range",
+                  "lo": 0.047939304137387645,
+                  "hi": 0.047939306137387644
+                },
+                "result-count": 1
+              },
+              {
+                "spec": {
+                  "type": "range",
+                  "lo": 0.8177969298356393,
+                  "hi": 0.8177969318356393
+                },
+                "result-count": 1
+              },
+              {
+                "spec": {
+                  "type": "range",
+                  "lo": 0.42097170563102865,
+                  "hi": 0.4209717076310287
+                },
+                "result-count": 1
+              },
+              {
+                "spec": {
+                  "type": "range",
+                  "lo": 0.25,
+                  "hi": 0.75
+                },
+                "result-count": 4978
+              },
+              {
+                "spec": {
+                  "value": "BER",
+                  "type": "wildcard-one"
+                },
+                "result-count": 291
+              },
+              {
+                "spec": {
+                  "value": "green",
+                  "type": "wildcard-one"
+                },
+                "result-count": 549
+              },
+              {
+                "spec": {
+                  "value": "IND",
+                  "type": "wildcard-one"
+                },
+                "result-count": 310
+              },
+              {
+                "spec": {
+                  "type": "wildcard-one",
+                  "value": "__idoc_bench_missing__"
+                },
+                "result-count": 0
+              },
+              {
+                "spec": {
+                  "value": "globex",
+                  "type": "wildcard-depth"
+                },
+                "result-count": 1110
+              },
+              {
+                "spec": {
+                  "value": "stark",
+                  "type": "wildcard-depth"
+                },
+                "result-count": 1054
+              },
+              {
+                "spec": {
+                  "value": "endframe",
+                  "type": "wildcard-depth"
+                },
+                "result-count": 1070
+              },
+              {
+                "spec": {
+                  "type": "wildcard-depth",
+                  "value": "__idoc_bench_missing__"
+                },
+                "result-count": 0
+              },
+              {
+                "spec": {
+                  "value": "enhancement",
+                  "type": "array"
+                },
+                "result-count": 1536
+              },
+              {
+                "spec": {
+                  "value": "frontend",
+                  "type": "array"
+                },
+                "result-count": 1528
+              },
+              {
+                "spec": {
+                  "value": "meeting",
+                  "type": "array"
+                },
+                "result-count": 1486
+              },
+              {
+                "spec": {
+                  "type": "array",
+                  "value": "__idoc_bench_missing__"
+                },
+                "result-count": 0
+              }
+            ]
+          },
+          "n": 10000,
+          "trace": null,
+          "ops-per-sec": 657.6116303194851,
+          "operations": {
+            "idoc": {
+              "count": 2350,
+              "min": 1.171416,
+              "median": 5.534375,
+              "p95": 22.173917,
+              "p99": 51.71725,
+              "max": 126.871875,
+              "mean": 8.057409591914894
+            },
+            "read": {
+              "count": 7650,
+              "min": 0.284042,
+              "median": 2.967875,
+              "p95": 16.991917,
+              "p99": 44.762625,
+              "max": 133.441625,
+              "mean": 5.291625925882353
+            }
+          },
+          "engine": "1.2.11",
+          "elapsed-ms": 15206.543709,
+          "shapes": {}
+        }
+      },
+      "speedup": 1.0038834975115147,
+      "change-pct": -0.3868474301192637
+    },
+    "warmup": {
+      "checks-passed": true,
+      "schedule": {
+        "dataset-sha256": "56198afdeedea08db945a2146816f8e89f95a2553588630ba25c53d9fed3a3fc",
+        "warmup-sha256": "d949f976e964e5b1afab99e4174e37eb8850459672c956c7ef7d747eac244c02",
+        "measurement-sha256": "67873d8e51abe1c5e66be8f06fe9fbd875a62e59e4c72d34d2f5f66679b84014",
+        "operation-counts": {
+          "idoc": 2350,
+          "read": 7650
+        },
+        "idoc-shape-counts": {
+          "nested": 448,
+          "wildcard-one": 476,
+          "range": 474,
+          "array": 481,
+          "wildcard-depth": 471
+        },
+        "thread-partition": "contiguous-static"
+      },
+      "reports": {
+        "40972f3cbc3e5f0357d569b078acfbe1ff262a06": {
+          "epoch": "warmup",
+          "correctness": {
+            "status": "passed",
+            "point-read-checks": 3,
+            "mutation-checks": 2,
+            "query-checks": 20,
+            "queries": [
+              {
+                "spec": {
+                  "value": "tr",
+                  "type": "nested"
+                },
+                "result-count": 333
+              },
+              {
+                "spec": {
+                  "value": "ja",
+                  "type": "nested"
+                },
+                "result-count": 356
+              },
+              {
+                "spec": {
+                  "value": "ru",
+                  "type": "nested"
+                },
+                "result-count": 323
+              },
+              {
+                "spec": {
+                  "type": "nested",
+                  "value": "__idoc_bench_missing__"
+                },
+                "result-count": 0
+              },
+              {
+                "spec": {
+                  "type": "range",
+                  "lo": 0.047939304137387645,
+                  "hi": 0.047939306137387644
+                },
+                "result-count": 1
+              },
+              {
+                "spec": {
+                  "type": "range",
+                  "lo": 0.8177969298356393,
+                  "hi": 0.8177969318356393
+                },
+                "result-count": 1
+              },
+              {
+                "spec": {
+                  "type": "range",
+                  "lo": 0.42097170563102865,
+                  "hi": 0.4209717076310287
+                },
+                "result-count": 1
+              },
+              {
+                "spec": {
+                  "type": "range",
+                  "lo": 0.25,
+                  "hi": 0.75
+                },
+                "result-count": 4978
+              },
+              {
+                "spec": {
+                  "value": "BER",
+                  "type": "wildcard-one"
+                },
+                "result-count": 291
+              },
+              {
+                "spec": {
+                  "value": "green",
+                  "type": "wildcard-one"
+                },
+                "result-count": 549
+              },
+              {
+                "spec": {
+                  "value": "IND",
+                  "type": "wildcard-one"
+                },
+                "result-count": 310
+              },
+              {
+                "spec": {
+                  "type": "wildcard-one",
+                  "value": "__idoc_bench_missing__"
+                },
+                "result-count": 0
+              },
+              {
+                "spec": {
+                  "value": "globex",
+                  "type": "wildcard-depth"
+                },
+                "result-count": 1110
+              },
+              {
+                "spec": {
+                  "value": "stark",
+                  "type": "wildcard-depth"
+                },
+                "result-count": 1054
+              },
+              {
+                "spec": {
+                  "value": "endframe",
+                  "type": "wildcard-depth"
+                },
+                "result-count": 1070
+              },
+              {
+                "spec": {
+                  "type": "wildcard-depth",
+                  "value": "__idoc_bench_missing__"
+                },
+                "result-count": 0
+              },
+              {
+                "spec": {
+                  "value": "enhancement",
+                  "type": "array"
+                },
+                "result-count": 1536
+              },
+              {
+                "spec": {
+                  "value": "frontend",
+                  "type": "array"
+                },
+                "result-count": 1528
+              },
+              {
+                "spec": {
+                  "value": "meeting",
+                  "type": "array"
+                },
+                "result-count": 1486
+              },
+              {
+                "spec": {
+                  "type": "array",
+                  "value": "__idoc_bench_missing__"
+                },
+                "result-count": 0
+              }
+            ]
+          },
+          "n": 10000,
+          "trace": {
+            "count": 2350,
+            "cand-sum": 2494037,
+            "verify-sum": 0,
+            "doc-fetch-sum": 0,
+            "match-sum": 2494037,
+            "elapsed-ns-sum": 7577315000,
+            "exact-count": 2350
+          },
+          "ops-per-sec": 454.1854506414416,
+          "operations": {
+            "idoc": {
+              "count": 2350,
+              "min": 1.765,
+              "median": 14.557,
+              "p95": 34.615,
+              "p99": 46.238,
+              "max": 76.251,
+              "mean": 16.37690255319149
+            },
+            "read": {
+              "count": 7650,
+              "min": 0.422,
+              "median": 2.749,
+              "p95": 22.106,
+              "p99": 33.437,
+              "max": 80.045,
+              "mean": 6.392115294117647
+            }
+          },
+          "engine": "40972f3cbc3e5f0357d569b078acfbe1ff262a06",
+          "elapsed-ms": 22017.438,
+          "shapes": {
+            "array": {
+              "count": 481,
+              "cand-sum": 744660,
+              "verify-sum": 0,
+              "doc-fetch-sum": 0,
+              "match-sum": 744660,
+              "elapsed-ns-sum": 2789484000,
+              "exact-count": 481
+            },
+            "nested": {
+              "count": 448,
+              "cand-sum": 159880,
+              "verify-sum": 0,
+              "doc-fetch-sum": 0,
+              "match-sum": 159880,
+              "elapsed-ns-sum": 307615000,
+              "exact-count": 448
+            },
+            "range": {
+              "count": 474,
+              "cand-sum": 940085,
+              "verify-sum": 0,
+              "doc-fetch-sum": 0,
+              "match-sum": 940085,
+              "elapsed-ns-sum": 2225171000,
+              "exact-count": 474
+            },
+            "wildcard-depth": {
+              "count": 471,
+              "cand-sum": 517627,
+              "verify-sum": 0,
+              "doc-fetch-sum": 0,
+              "match-sum": 517627,
+              "elapsed-ns-sum": 1984836000,
+              "exact-count": 471
+            },
+            "wildcard-one": {
+              "count": 476,
+              "cand-sum": 131785,
+              "verify-sum": 0,
+              "doc-fetch-sum": 0,
+              "match-sum": 131785,
+              "elapsed-ns-sum": 270209000,
+              "exact-count": 476
+            }
+          }
+        },
+        "dea05c1e7d1b277225de143122ab915a14212a1f": {
+          "epoch": "warmup",
+          "correctness": {
+            "status": "passed",
+            "point-read-checks": 3,
+            "mutation-checks": 2,
+            "query-checks": 20,
+            "queries": [
+              {
+                "spec": {
+                  "value": "tr",
+                  "type": "nested"
+                },
+                "result-count": 333
+              },
+              {
+                "spec": {
+                  "value": "ja",
+                  "type": "nested"
+                },
+                "result-count": 356
+              },
+              {
+                "spec": {
+                  "value": "ru",
+                  "type": "nested"
+                },
+                "result-count": 323
+              },
+              {
+                "spec": {
+                  "type": "nested",
+                  "value": "__idoc_bench_missing__"
+                },
+                "result-count": 0
+              },
+              {
+                "spec": {
+                  "type": "range",
+                  "lo": 0.047939304137387645,
+                  "hi": 0.047939306137387644
+                },
+                "result-count": 1
+              },
+              {
+                "spec": {
+                  "type": "range",
+                  "lo": 0.8177969298356393,
+                  "hi": 0.8177969318356393
+                },
+                "result-count": 1
+              },
+              {
+                "spec": {
+                  "type": "range",
+                  "lo": 0.42097170563102865,
+                  "hi": 0.4209717076310287
+                },
+                "result-count": 1
+              },
+              {
+                "spec": {
+                  "type": "range",
+                  "lo": 0.25,
+                  "hi": 0.75
+                },
+                "result-count": 4978
+              },
+              {
+                "spec": {
+                  "value": "BER",
+                  "type": "wildcard-one"
+                },
+                "result-count": 291
+              },
+              {
+                "spec": {
+                  "value": "green",
+                  "type": "wildcard-one"
+                },
+                "result-count": 549
+              },
+              {
+                "spec": {
+                  "value": "IND",
+                  "type": "wildcard-one"
+                },
+                "result-count": 310
+              },
+              {
+                "spec": {
+                  "type": "wildcard-one",
+                  "value": "__idoc_bench_missing__"
+                },
+                "result-count": 0
+              },
+              {
+                "spec": {
+                  "value": "globex",
+                  "type": "wildcard-depth"
+                },
+                "result-count": 1110
+              },
+              {
+                "spec": {
+                  "value": "stark",
+                  "type": "wildcard-depth"
+                },
+                "result-count": 1054
+              },
+              {
+                "spec": {
+                  "value": "endframe",
+                  "type": "wildcard-depth"
+                },
+                "result-count": 1070
+              },
+              {
+                "spec": {
+                  "type": "wildcard-depth",
+                  "value": "__idoc_bench_missing__"
+                },
+                "result-count": 0
+              },
+              {
+                "spec": {
+                  "value": "enhancement",
+                  "type": "array"
+                },
+                "result-count": 1536
+              },
+              {
+                "spec": {
+                  "value": "frontend",
+                  "type": "array"
+                },
+                "result-count": 1528
+              },
+              {
+                "spec": {
+                  "value": "meeting",
+                  "type": "array"
+                },
+                "result-count": 1486
+              },
+              {
+                "spec": {
+                  "type": "array",
+                  "value": "__idoc_bench_missing__"
+                },
+                "result-count": 0
+              }
+            ]
+          },
+          "n": 10000,
+          "trace": {
+            "count": 2350,
+            "cand-sum": 2494037,
+            "verify-sum": 0,
+            "doc-fetch-sum": 0,
+            "match-sum": 2494037,
+            "elapsed-ns-sum": 7441519000,
+            "exact-count": 2350
+          },
+          "ops-per-sec": 456.2144529103654,
+          "operations": {
+            "idoc": {
+              "count": 2350,
+              "min": 1.682,
+              "median": 15.537,
+              "p95": 39.722,
+              "p99": 51.857,
+              "max": 78.949,
+              "mean": 17.945626382978723
+            },
+            "read": {
+              "count": 7650,
+              "min": 0.427,
+              "median": 1.548,
+              "p95": 23.206,
+              "p99": 34.87,
+              "max": 70.065,
+              "mean": 5.6826260130718955
+            }
+          },
+          "engine": "dea05c1e7d1b277225de143122ab915a14212a1f",
+          "elapsed-ms": 21919.516,
+          "shapes": {
+            "array": {
+              "count": 481,
+              "cand-sum": 744660,
+              "verify-sum": 0,
+              "doc-fetch-sum": 0,
+              "match-sum": 744660,
+              "elapsed-ns-sum": 2759897000,
+              "exact-count": 481
+            },
+            "nested": {
+              "count": 448,
+              "cand-sum": 159880,
+              "verify-sum": 0,
+              "doc-fetch-sum": 0,
+              "match-sum": 159880,
+              "elapsed-ns-sum": 314406000,
+              "exact-count": 448
+            },
+            "range": {
+              "count": 474,
+              "cand-sum": 940085,
+              "verify-sum": 0,
+              "doc-fetch-sum": 0,
+              "match-sum": 940085,
+              "elapsed-ns-sum": 2165679000,
+              "exact-count": 474
+            },
+            "wildcard-depth": {
+              "count": 471,
+              "cand-sum": 517627,
+              "verify-sum": 0,
+              "doc-fetch-sum": 0,
+              "match-sum": 517627,
+              "elapsed-ns-sum": 1936534000,
+              "exact-count": 471
+            },
+            "wildcard-one": {
+              "count": 476,
+              "cand-sum": 131785,
+              "verify-sum": 0,
+              "doc-fetch-sum": 0,
+              "match-sum": 131785,
+              "elapsed-ns-sum": 265003000,
+              "exact-count": 476
+            }
+          }
+        },
+        "jvm": {
+          "epoch": "warmup",
+          "correctness": {
+            "status": "passed",
+            "point-read-checks": 3,
+            "mutation-checks": 2,
+            "query-checks": 20,
+            "queries": [
+              {
+                "spec": {
+                  "value": "tr",
+                  "type": "nested"
+                },
+                "result-count": 333
+              },
+              {
+                "spec": {
+                  "value": "ja",
+                  "type": "nested"
+                },
+                "result-count": 356
+              },
+              {
+                "spec": {
+                  "value": "ru",
+                  "type": "nested"
+                },
+                "result-count": 323
+              },
+              {
+                "spec": {
+                  "type": "nested",
+                  "value": "__idoc_bench_missing__"
+                },
+                "result-count": 0
+              },
+              {
+                "spec": {
+                  "type": "range",
+                  "lo": 0.047939304137387645,
+                  "hi": 0.047939306137387644
+                },
+                "result-count": 1
+              },
+              {
+                "spec": {
+                  "type": "range",
+                  "lo": 0.8177969298356393,
+                  "hi": 0.8177969318356393
+                },
+                "result-count": 1
+              },
+              {
+                "spec": {
+                  "type": "range",
+                  "lo": 0.42097170563102865,
+                  "hi": 0.4209717076310287
+                },
+                "result-count": 1
+              },
+              {
+                "spec": {
+                  "type": "range",
+                  "lo": 0.25,
+                  "hi": 0.75
+                },
+                "result-count": 4978
+              },
+              {
+                "spec": {
+                  "value": "BER",
+                  "type": "wildcard-one"
+                },
+                "result-count": 291
+              },
+              {
+                "spec": {
+                  "value": "green",
+                  "type": "wildcard-one"
+                },
+                "result-count": 549
+              },
+              {
+                "spec": {
+                  "value": "IND",
+                  "type": "wildcard-one"
+                },
+                "result-count": 310
+              },
+              {
+                "spec": {
+                  "type": "wildcard-one",
+                  "value": "__idoc_bench_missing__"
+                },
+                "result-count": 0
+              },
+              {
+                "spec": {
+                  "value": "globex",
+                  "type": "wildcard-depth"
+                },
+                "result-count": 1110
+              },
+              {
+                "spec": {
+                  "value": "stark",
+                  "type": "wildcard-depth"
+                },
+                "result-count": 1054
+              },
+              {
+                "spec": {
+                  "value": "endframe",
+                  "type": "wildcard-depth"
+                },
+                "result-count": 1070
+              },
+              {
+                "spec": {
+                  "type": "wildcard-depth",
+                  "value": "__idoc_bench_missing__"
+                },
+                "result-count": 0
+              },
+              {
+                "spec": {
+                  "value": "enhancement",
+                  "type": "array"
+                },
+                "result-count": 1536
+              },
+              {
+                "spec": {
+                  "value": "frontend",
+                  "type": "array"
+                },
+                "result-count": 1528
+              },
+              {
+                "spec": {
+                  "value": "meeting",
+                  "type": "array"
+                },
+                "result-count": 1486
+              },
+              {
+                "spec": {
+                  "type": "array",
+                  "value": "__idoc_bench_missing__"
+                },
+                "result-count": 0
+              }
+            ]
+          },
+          "n": 10000,
+          "trace": null,
+          "ops-per-sec": 452.42103532059764,
+          "operations": {
+            "idoc": {
+              "count": 2350,
+              "min": 1.644584,
+              "median": 6.933208,
+              "p95": 31.73325,
+              "p99": 55.740584,
+              "max": 115.82,
+              "mean": 10.527273360851064
+            },
+            "read": {
+              "count": 7650,
+              "min": 0.392083,
+              "median": 4.16075,
+              "p95": 30.15925,
+              "p99": 52.669333,
+              "max": 315.451292,
+              "mean": 8.011796627189542
+            }
+          },
+          "engine": "1.2.11",
+          "elapsed-ms": 22103.304708,
+          "shapes": {}
+        }
+      },
+      "speedup": 1.004467343165789,
+      "change-pct": -0.44474747697710315
+    }
+  }
+}

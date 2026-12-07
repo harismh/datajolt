@@ -1,0 +1,33 @@
+;; jolt v0.8.33 repl — :repl/quit or ^D to exit
+user=> nil
+user=> Loading jcch data into Datalevin at /private/tmp/dtlv-allparity-astra/jcch-raw-bb8e7cc5
+  region             5 rows    0.76s
+  nation            25 rows    0.11s
+  part          200000 rows   14.47s
+  supplier       10000 rows    1.09s
+  partsupp      800000 rows   57.45s
+  customer      150000 rows   12.50s
+  orders       1500000 rows  132.34s
+  lineitem     6000000 rows  862.13s
+Load time: 1353.89s
+Running analyze...
+Analyze time: 0.10s
+Done. Datalevin database created.
+     1357.74 real       524.20 user        24.11 sys
+          1510916096  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+             1093774  page reclaims
+              427691  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+               10803  voluntary context switches
+             1634807  involuntary context switches
+      11842551872571  instructions retired
+       1801530149452  cycles elapsed
+          1689094184  peak memory footprint

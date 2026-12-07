@@ -1,0 +1,18 @@
+--- a/src/datalevin/core.jolt
++++ b/src/datalevin/core.jolt
+@@ -675,0 +676,2 @@
++(def ^:dynamic *write-profile* nil)
++
+@@ -682,3 +684,9 @@
+-        {:keys [entities high-id tempids changed tx-data identity-index]}
+-        (tx/apply-tx schema (:entities before-data) (:high-id h)
+-                     forms (:identity-index before-data) (:ave before-data))
++        apply-start (System/nanoTime)
++        applied (tx/apply-tx schema (:entities before-data) (:high-id h)
++                             forms (:identity-index before-data) (:ave before-data))
++        _ (when *write-profile*
++            (swap! *write-profile*
++                   (fn [m] (-> m (update :calls inc)
++                               (update :elapsed-ns + (- (System/nanoTime) apply-start))
++                               (update :forms + (count forms))))))
++        {:keys [entities high-id tempids changed tx-data identity-index]} applied

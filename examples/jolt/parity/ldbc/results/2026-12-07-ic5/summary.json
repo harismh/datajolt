@@ -1,0 +1,88 @@
+{
+  "jvm": "fc56446e29e0384e4ce5e373c29b6c524c263255",
+  "jolt_previous": "61940806a337b21a835441071ddde7c6f5cf1954",
+  "jolt": "885f1481bc1af893101b7f88c8f4891a1e9b4351",
+  "graph_candidate": "88c1300c39ac3630e526de6aa338257201e0b10f",
+  "median_suite_s": {
+    "61940806a337b21a835441071ddde7c6f5cf1954": 100.2138995,
+    "885f1481bc1af893101b7f88c8f4891a1e9b4351": 72.6808605,
+    "fc56446e29e0384e4ce5e373c29b6c524c263255": 3.233068
+  },
+  "processes": [
+    {
+      "label": "61940806-previous",
+      "commit": "61940806a337b21a835441071ddde7c6f5cf1954",
+      "elapsed_wall_s": 106.90953720803373,
+      "peak_rss_bytes": 3699261440,
+      "role": "measurement",
+      "exit": 0,
+      "answers": 21,
+      "query_seconds": 105.934061,
+      "datalevin": "61940806a337b21a835441071ddde7c6f5cf1954",
+      "process-id": 68707,
+      "jvm-instance-id": "210220eb-5af4-445c-8149-f451b36e8d3d"
+    },
+    {
+      "label": "885f1481-warm",
+      "commit": "885f1481bc1af893101b7f88c8f4891a1e9b4351",
+      "elapsed_wall_s": 93.78774724993855,
+      "peak_rss_bytes": 3740565504,
+      "role": "warmup",
+      "exit": 0,
+      "answers": 21,
+      "query_seconds": 91.935735,
+      "datalevin": "885f1481bc1af893101b7f88c8f4891a1e9b4351",
+      "process-id": 76639,
+      "jvm-instance-id": "b1917e65-2cb5-4915-ada6-c185a3bb7c14"
+    },
+    {
+      "label": "885f1481-final",
+      "commit": "885f1481bc1af893101b7f88c8f4891a1e9b4351",
+      "elapsed_wall_s": 66.58131770789623,
+      "peak_rss_bytes": 3657138176,
+      "role": "measurement",
+      "exit": 0,
+      "answers": 21,
+      "query_seconds": 65.544401,
+      "datalevin": "885f1481bc1af893101b7f88c8f4891a1e9b4351",
+      "process-id": 77889,
+      "jvm-instance-id": "ea1ebbc8-2f5d-44a4-a07d-064e9b51305d"
+    },
+    {
+      "label": "61940806-matched-second",
+      "commit": "61940806a337b21a835441071ddde7c6f5cf1954",
+      "elapsed_wall_s": 95.53545258310623,
+      "peak_rss_bytes": 3461169152,
+      "role": "measurement",
+      "exit": 0,
+      "answers": 21,
+      "query_seconds": 94.493738,
+      "datalevin": "61940806a337b21a835441071ddde7c6f5cf1954",
+      "process-id": 78776,
+      "jvm-instance-id": "487958be-3d4b-409b-9a5a-596e57fd07d9"
+    },
+    {
+      "label": "885f1481-matched-second",
+      "commit": "885f1481bc1af893101b7f88c8f4891a1e9b4351",
+      "elapsed_wall_s": 80.83780095796101,
+      "peak_rss_bytes": 3564830720,
+      "role": "measurement",
+      "exit": 0,
+      "answers": 21,
+      "query_seconds": 79.81732,
+      "datalevin": "885f1481bc1af893101b7f88c8f4891a1e9b4351",
+      "process-id": 80173,
+      "jvm-instance-id": "910e63ab-91fc-40c9-b715-8c75550298d2"
+    }
+  ],
+  "heldout_ms": {
+    "40972f3c": 101.442,
+    "88c1300c": 64.766
+  },
+  "dataset": {
+    "revision": 18,
+    "distinct_facts": 55076359
+  },
+  "checked_typed_queries": 105,
+  "schedule_sha256": "4d65cafce1512af2db43b6cd28b50fcf5de67a1e3bce88f4d9bb74f46c509d2d"
+}

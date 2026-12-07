@@ -1,0 +1,127 @@
+(ns datalevin.jolt.transactional-ingest
+  "Typed, file-backed Datom streams and bounded native bulk preparation."
+  (:require [clojure.edn :as edn]
+            [clojure.java.io :as io]
+            [clojure.string :as str]))
+
+(def ^:private types {"s" :db.type/string "l" :db.type/long "r" :db.type/ref "d" :db.type/double "t" :db.type/tuple})
+(def ^:private codes (into {} (map (fn [[code type]] [type code])) types))
+
+(defn- manifest-rows [manifest]
+  (with-open [reader (io/reader manifest)]
+    (mapv (fn [line]
+            (let [[name code & spare] (str/split line #"\s+")
+                  attr (edn/read-string name)
+                  type (get types code)]
+              (when-not (and (keyword? attr) type (empty? spare))
+                (throw (ex-info "Invalid typed Datom manifest row" {:line line})))
+              [attr type]))
+          (line-seq reader))))
+
+(deftype CanonicalDatoms [file manifest facts attributes make-datom]
+  clojure.lang.IReduceInit
+  (reduce [_ step init]
+    (with-open [reader (java.io.DataInputStream. (java.io.BufferedInputStream. (io/input-stream file) 1048576))]
+      (loop [acc init n 0]
+        (if (= n facts)
+          (do
+            (when-not (= -1 (.read reader))
+              (throw (ex-info "Unexpected trailing typed Datoms" {:file file :facts facts})))
+            acc)
+          (let [e (.readLong reader)
+                i (.readUnsignedByte reader)
+                [a type] (nth attributes i)
+                value (case type
+                        :db.type/string
+                        (let [size (.readInt reader)
+                              _ (when (neg? size) (throw (ex-info "Invalid text length" {:size size})))
+                              bytes (byte-array size)]
+                          (.readFully reader bytes)
+                          (String. bytes "UTF-8"))
+                        :db.type/double (.readDouble reader)
+                        :db.type/tuple [(.readLong reader) (.readLong reader)]
+                        (.readLong reader))
+                next-acc (step acc (make-datom e a value))]
+            (if (reduced? next-acc)
+              @next-acc
+              (recur next-acc (inc n)))))))))
+
+(defn canonical-datoms [file manifest facts make-datom]
+  (when-not (and (integer? facts) (<= 0 facts Long/MAX_VALUE))
+    (throw (ex-info "Invalid typed Datom count" {:facts facts})))
+  (CanonicalDatoms. file manifest facts (manifest-rows manifest) make-datom))
+
+(defn- stage-ordinary! [directory schema datoms convert]
+  (let [fact-file (str directory "/facts.bin")
+        manifest (str directory "/schema.tsv")
+        attributes (vec (sort (keys schema)))
+        index (zipmap attributes (range))
+        types (update-vals schema :db/valueType)]
+    (when-not (and (<= 1 (count attributes) 256) (every? codes (vals types)))
+      (throw (ex-info "Unsupported plain typed Datom schema" {:schema schema})))
+    (with-open [out (io/writer manifest)]
+      (doseq [a attributes]
+        (.write out (str a "\t" (codes (types a)) "\n"))))
+    (with-open [out (java.io.DataOutputStream. (java.io.BufferedOutputStream. (io/output-stream fact-file) 1048576))]
+      [fact-file manifest
+       (reduce (fn [n datom]
+                 (let [[op e a v] (convert datom)
+                       type (types a)]
+                   (when-not (and (= op :db/add) (integer? e) (<= 1 e Long/MAX_VALUE) type)
+                     (throw (ex-info "Unsupported typed Datom" {:datom [e a v]})))
+                   (.writeLong out e)
+                   (.writeByte out (index a))
+                   (case type
+                     :db.type/string
+                     (do
+                       (when-not (string? v) (throw (ex-info "Expected a string Datom" {:attribute a})))
+                       (let [bytes (.getBytes ^String v "UTF-8")]
+                         (.writeInt out (alength bytes))
+                         (.write out bytes)))
+                     :db.type/tuple
+                     (do
+                       (when-not (and (vector? v) (= 2 (count v))
+                                      (every? #(and (integer? %) (<= Long/MIN_VALUE % Long/MAX_VALUE)) v))
+                         (throw (ex-info "Expected a pair of integer tuple components" {:attribute a})))
+                       (.writeLong out (first v))
+                       (.writeLong out (second v)))
+                     :db.type/double
+                     (do
+                       (when-not (and (number? v) (not (Double/isNaN (double v))))
+                         (throw (ex-info "Expected a double Datom" {:attribute a})))
+                       (.writeDouble out (double v)))
+                     (do
+                       (when-not (and (integer? v) (<= Long/MIN_VALUE v Long/MAX_VALUE))
+                         (throw (ex-info "Expected an integer Datom" {:attribute a})))
+                       (.writeLong out v)))
+                   (inc n)))
+               0 datoms)])))
+
+(defn- remove-staging! [directory]
+  (doseq [file (reverse (file-seq directory))]
+    (when-not (.delete file)
+      (throw (ex-info "Cannot remove typed Datom staging file" {:file (str file)})))))
+
+(defn ingest [datoms schema convert publish]
+  (let [bin (System/getenv "DATALEVIN_JOLT_COLUMN_IMPORTER")
+        _ (when-not (seq bin)
+            (throw (ex-info "DATALEVIN_JOLT_COLUMN_IMPORTER is required for typed Datom fill" {})))
+        path (java.io.File/createTempFile "datalevin-typed-fill-" "")
+        directory (.getCanonicalPath path)]
+    (when-not (and (.delete path) (.mkdir path))
+      (throw (ex-info "Cannot create typed Datom staging directory" {:directory directory})))
+    (try
+      (let [[file manifest facts] (if (instance? CanonicalDatoms datoms)
+                                    [(.-file ^CanonicalDatoms datoms) (.-manifest ^CanonicalDatoms datoms)
+                                     (.-facts ^CanonicalDatoms datoms)]
+                                    (stage-ordinary! directory schema datoms convert))
+            staged (str directory "/columns")
+            process (-> (ProcessBuilder. (into-array String [bin file manifest staged]))
+                        (.redirectErrorStream true)
+                        (.start))
+            diagnostic (slurp (.getInputStream process))
+            status (.waitFor process)]
+        (when-not (zero? status)
+          (throw (ex-info "Typed Datom conversion failed" {:exit status :output diagnostic})))
+        (publish staged facts))
+      (finally (remove-staging! path)))))

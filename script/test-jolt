@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+"""Run the embedded Jolt checks from any checkout without loading the JVM project."""
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import time
+
+project = Path(__file__).resolve().parents[1] / "examples/jolt"
+jolt = os.environ.get("JOLT", "jolt")
+
+def run(*args):
+    subprocess.run([jolt, *map(str, args)], cwd=project, check=True, timeout=90)
+
+with tempfile.TemporaryDirectory(prefix="datalevin-jolt-") as temp:
+    root = Path(temp)
+    run("test/sales.clj", "seed", root / "sales")
+    run("test/sales.clj", "check", root / "sales", "test/sales17.edn")
+    run("test/transactions.clj", root / "transactions")
+    run("test/scoped_read.clj", root / "scoped-read")
+    run("test/map_growth.clj", root / "growth")
+    run("test/schema_types.clj", root / "schema-types")
+    run("test/prepared_query.clj")
+    run("test/ordered_page.cljc", root / "ordered-page")
+    run("test/ordered_graph.clj", root / "ordered-graph")
+    run("test/finite_graph.clj", root / "finite-graph")
+    run("test/sparse_bridge_reads.clj", root / "sparse-bridge")
+    run("stats/transactional_count.clj", root / "transactional-count")
+    run("test/derived_tuple.clj", root / "tuple")
+    run("test/write_scope.clj", root / "write-scope")
+    run("test/shared-connections.clj", root / "shared-connections")
+    run("test/bulk_replay.clj", root / "bulk-replay")
+    run("test/identity.clj", root / "identity")
+    run("test/cursor_join.clj", "seed", root / "cursor-join")
+    run("test/cursor_join.clj", "observe", root / "cursor-join", jolt)
+    run("test/access.clj")
+    migration = root / "migration"
+    migration.mkdir()
+    typed = root / "typed"
+    typed.mkdir()
+    run("test/native_index.clj", migration, typed)
+    run("test/index_order.clj", root / "unicode")
+    run("test/parity.clj", root / "parity")
+    run("test/predicates.clj", root / "predicates")
+    run("test/minimum.clj", root / "minimum")
+    run("test/expressions.clj", root / "expressions")
+    run("test/native_like.clj", root / "native-like")
+    # Hold one live connection and an older view while another process commits.
+    ready = root / "reader-ready"
+    db = root / "visibility"
+    run("test/process_visibility.clj", "seed", db)
+    reader = subprocess.Popen([jolt, "test/process_visibility.clj", "observe", str(db), str(ready)],
+                              cwd=project, text=True, stdin=subprocess.PIPE)
+    try:
+        deadline = time.monotonic() + 30
+        while not ready.exists():
+            if reader.poll() is not None or time.monotonic() >= deadline:
+                raise RuntimeError("Jolt reader did not publish its initial snapshot")
+            time.sleep(0.05)
+        run("test/process_visibility.clj", "write", db)
+        reader.communicate("committed\n", timeout=30)
+        if reader.returncode:
+            raise RuntimeError(f"Jolt reader exited {reader.returncode}")
+    finally:
+        if reader.poll() is None:
+            reader.kill()
+            reader.wait()

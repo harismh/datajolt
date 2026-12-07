@@ -1,0 +1,34 @@
+{
+  "jolt_sha": "3a41f0d1c863957f0c24bbf00204d6913cc13822",
+  "jvm_sha": "fc56446e29e0384e4ce5e373c29b6c524c263255",
+  "seed": 42,
+  "warehouses": 1,
+  "profiles": [
+    "strict/fsync",
+    "strict/fsync"
+  ],
+  "reopened_edn": "{:counts {\"customer\" 30000, \"district\" 10, \"history\" 30000, \"item\" 100000, \"new_order\" 9000, \"order_line\" 300400, \"orders\" 30000, \"stock\" 100000, \"warehouse\" 1}, :facts 5702172}",
+  "generator_file_sha256": {
+    "customer.ednl": "8219751110b233c2f8e7143885957d4d3c928ba1d880d6b5e65295e89d9653e6",
+    "district.ednl": "f271bae947c6b9b8db63360dd1b75c732bfb37fb523b681de62aa0f0ca90ae49",
+    "history.ednl": "633fad609ae29641bf13e5a2fc4f0d9d1d364433e81d15bf1d0c4a516870d0a4",
+    "item.ednl": "6ac967d84622c8958f038b357b0a0cde927fb18b348220508825ce635ad71ceb",
+    "new_order.ednl": "2f2622e93d5120c7ea7911e1ebc880e352c32bb22583a672b9fae9d6a8ac42af",
+    "order_line.ednl": "7d0a485838dfd576c4e41b74e69afc997b196dcb102a20074aaf2fe813056b8a",
+    "orders.ednl": "fb32d95d6a31f11a348f27f98f4cf1eee4ce754bac86a8bc8cc4c0cdb6a7f82b",
+    "stock.ednl": "14c095b4888ba688d519e0cf75e97a709f9ea23f0d0495061630aec0abe14bba",
+    "warehouse.ednl": "90e38f29cd2afd4beacbf5dd74142c5967b4c63e34549dbd2cb7d6dc67b49094"
+  },
+  "measurements": {
+    "jolt": {
+      "wall_seconds": 164.25,
+      "max_rss_bytes": 3790422016,
+      "data_mdb_bytes": 645775360,
+      "wal_bytes": 481636198
+    },
+    "jvm": {
+      "wall_seconds": 19.63,
+      "max_rss_bytes": 3163095040
+    }
+  }
+}

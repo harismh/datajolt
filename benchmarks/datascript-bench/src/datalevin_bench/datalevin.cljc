@@ -1,7 +1,7 @@
 (ns datalevin-bench.datalevin
   (:require
    [datalevin.core :as d]
-   [datalevin.query :as q]
+   #?@(:jolt [] :default [[datalevin.query :as q]])
    [datalevin-bench.core :as core]))
 
 
@@ -276,9 +276,10 @@
 (defn ^:export -main [& names]
   (doseq [n names]
     (if-some [benchmark (ns-resolve 'datalevin-bench.datalevin (symbol n))]
-      (let [perf (if q/*cache?*
-                   (binding [q/*cache?* false] (benchmark))
-                   (benchmark))]
+      (let [perf #?(:jolt (benchmark)
+                    :default (if q/*cache?*
+                               (binding [q/*cache?* false] (benchmark))
+                               (benchmark)))]
         (print (core/round perf) "\t")
         (flush))
       (do

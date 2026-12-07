@@ -250,6 +250,23 @@ loading SQL databases.
 The Datalevin loader starts with a 100,000 MiB map, matching JOB. Pass
 `:mapsize` in MiB when a larger initial reservation is needed.
 
+The Jolt port accepts the same Datalevin options from this directory. Set
+`DATALEVIN_DLMDB_LIBRARY` to the absolute path of the native library. Pass
+each option to `-X` as a separate keyword and EDN value. Verify the seed
+before running transactions, and make a fresh copy for each measured run.
+
+```bash
+jolt -X:datalevin-db :dir '"db-w1"' :warehouses 1 :seed 42
+jolt -X:verify :dir '"db-w1"' :warehouses 1 :seed 42
+cp -R db-w1 db-w1-run
+jolt -X:datalevin-bench :dir '"db-w1-run"' :warehouses 1 :threads 4 :warmup 1000 :txns 100000 :seed 42 :load-seed 42
+```
+
+For client/server mode, place the closed seed in the native server's
+authorized store directory and pass `:uri` with its quoted connection
+string. In a Jolt REPL, require `datalevin-tpcc.datalevin` and call
+`bench` with the same option map. [Native server setup](../../examples/jolt/parity/remote/README.md#launch) · [Jolt and JVM comparisons](../../examples/jolt/parity/tpcc/README.md)
+
 ```bash
 # Embedded pair: identical population and terminal options
 clj -X:datalevin-db '{:warehouses 1 :seed 42 :dir "db-w1"}'

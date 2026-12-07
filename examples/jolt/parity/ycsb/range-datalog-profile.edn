@@ -1,0 +1,114 @@
+{:store-commit "109f5945a0cca1ed9e09d940d3bdceaa67969cba",
+ :requests
+ {:application-ordinals [4000 4099],
+  :rows-per-page [1 20 100],
+  :source :closed-datalog-c-8},
+ :ordinary-frame
+ {:jolt-commit "109f5945a0cca1ed9e09d940d3bdceaa67969cba",
+  :quoted-span-change-commit
+  "e908805243a3c4bd46344a759a2a71fe53ed4ab5",
+  :observations
+  {:source-ordered-scan-ms 1715.689,
+   :original-first
+   {:requests 300,
+    :rows 12006,
+    :bytes 12706342,
+    :server-encode-ms 129.471,
+    :client-receive-parse-ms 440.641,
+    :client-depth-subset-ms 318.831},
+   :indexed-first
+   {:requests 300,
+    :rows 12006,
+    :bytes 12706342,
+    :server-encode-ms 220.289,
+    :client-receive-parse-ms 233.284,
+    :client-depth-subset-ms 27.587},
+   :indexed-repeat
+   {:requests 300,
+    :rows 12006,
+    :bytes 12706342,
+    :server-encode-ms 132.252,
+    :client-receive-parse-ms 141.091,
+    :client-depth-subset-ms 19.763},
+   :original-repeat
+   {:requests 300,
+    :rows 12006,
+    :bytes 12706342,
+    :server-encode-ms 128.704,
+    :client-receive-parse-ms 412.165,
+    :client-depth-subset-ms 304.245}}},
+ :general-edn-stages
+ {:jolt-commit "109f5945a0cca1ed9e09d940d3bdceaa67969cba",
+  :observations
+  {:requests 300,
+   :rows 12006,
+   :queries-match true,
+   :whole-ms [2142.787 1477.065 1404.013],
+   :inclusive-ms
+   {:lookup {:calls 12306, :ms 247.637},
+    :large-edn {:calls 12306, :ms 815.866},
+    :small-edn {:calls 12304, :ms 86.084},
+    :entity {:calls 12006, :ms 1066.743},
+    :query {:calls 300, :ms 1421.127}}}},
+ :public-projection
+ {:jolt-commit "9f2275ab091a8187015f1e87a241cd1e573401cb",
+  :store-commit "109f5945a0cca1ed9e09d940d3bdceaa67969cba",
+  :requests 300,
+  :rows 12006,
+  :all-returned-rows-equal true,
+  :runs
+  [{:reader :general-edn, :milliseconds 995.218}
+   {:reader :schema-strings, :milliseconds 948.746}
+   {:reader :schema-strings, :milliseconds 774.878}
+   {:reader :general-edn, :milliseconds 1122.414}
+   {:reader :general-edn, :milliseconds 1127.111}
+   {:reader :schema-strings, :milliseconds 730.799}
+   {:reader :schema-strings, :milliseconds 877.085}
+   {:reader :general-edn, :milliseconds 870.088}]},
+ :timed-out-stores
+ {:jvm-commit "fc56446e29e0384e4ce5e373c29b6c524c263255",
+  :jolt-reopen-commit "9f2275ab091a8187015f1e87a241cd1e573401cb",
+  :native
+  {"109f5945-warmup"
+   {:available 11072,
+    :records-hashed 11072,
+    :sha256
+    "fea6e1a70d5102e42f3720258934b7fe73b3eb0d308c092a98ef96caf33f1611"},
+   "109f5945-measured-prefix"
+   {:available 13284,
+    :records-hashed 13284,
+    :sha256
+    "1c03fb051aca11af12dcabee9931aa717a09e529f6e16704a3407103d3004528"},
+   "e9088052-warmup"
+   {:available 11072,
+    :records-hashed 11072,
+    :sha256
+    "fea6e1a70d5102e42f3720258934b7fe73b3eb0d308c092a98ef96caf33f1611"},
+   "e9088052-measured-prefix"
+   {:available 14685,
+    :records-hashed 14685,
+    :sha256
+    "bcc12f08dd2107fcd09292ac621b600d4c09f7a5fb38dbdd4e1f04c57ced2b04"}},
+  :original
+  {"109f5945-warmup"
+   {:available 11072,
+    :records-hashed 11072,
+    :sha256
+    "fea6e1a70d5102e42f3720258934b7fe73b3eb0d308c092a98ef96caf33f1611"},
+   "109f5945-measured-prefix"
+   {:available 15011,
+    :records-hashed 13284,
+    :sha256
+    "1c03fb051aca11af12dcabee9931aa717a09e529f6e16704a3407103d3004528"},
+   "e9088052-warmup"
+   {:available 11072,
+    :records-hashed 11072,
+    :sha256
+    "fea6e1a70d5102e42f3720258934b7fe73b3eb0d308c092a98ef96caf33f1611"},
+   "e9088052-measured-prefix"
+   {:available 15011,
+    :records-hashed 14685,
+    :sha256
+    "bcc12f08dd2107fcd09292ac621b600d4c09f7a5fb38dbdd4e1f04c57ced2b04"}},
+  :measured-last-insert-op-and-next-insert-op
+  {"109f5945" [65092 65185], "e9088052" [93527 93540]}}}

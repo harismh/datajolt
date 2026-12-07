@@ -1,0 +1,44 @@
+(ns ycsb-bench.server
+  "Own the separate native loopback server for a YCSB case."
+  (:require [clojure.java.io :as io]
+            [datalevin.server :as server])
+  (:import [java.util.concurrent TimeUnit]))
+
+(defn- stop! [process]
+  (when (.isAlive process)
+    (.destroy process)
+    (when-not (.waitFor process 10 TimeUnit/SECONDS)
+      (.destroyForcibly process)
+      (.waitFor process))))
+
+(defn- await-port [process log timeout-ms]
+  (let [deadline (+ (System/nanoTime) (* timeout-ms 1000000))]
+    (loop []
+      (if-let [[_ port] (when (.exists log)
+                          (re-find #"(?m)^JOLT-REMOTE 1 ([0-9]+)\s*$" (slurp log)))]
+        (parse-long port)
+        (do
+          (when (or (not (.isAlive process)) (>= (System/nanoTime) deadline))
+            (throw (ex-info "Native YCSB server did not become ready"
+                            {:server-log (when (.exists log) (slurp log))})))
+          (Thread/sleep 25)
+          (recur))))))
+
+(defn start! [root {:keys [api durability server-mode server-startup-timeout-ms]}]
+  (when-not (= server-mode :process)
+    (throw (ex-info "Native YCSB uses a separate Datalevin server process" {:server-mode server-mode})))
+  (let [auth (io/file root "auth.edn")
+        log (io/file root "server.log")
+        grant {:prefix "ycsb-" :type api :allow #{:read :write}
+               :options {:wal? true :wal-durability-profile durability}}
+        _ (spit auth (pr-str {"datalevin" {:password (server/get-default-password) :stores {:all grant}}}))
+        command [(or (System/getenv "JOLT") "jolt") "run" "-m" "datalevin.server"
+                 (str (io/file root "server")) "0" (str auth)]
+        process (-> (ProcessBuilder. command) (.redirectErrorStream true) (.redirectOutput log) (.start))]
+    (try
+      (let [port (await-port process log server-startup-timeout-ms)]
+        {:info {:pid (.pid process) :port port :placement :separate-process
+                :protocol :jlt1 :commit (System/getenv "DATALEVIN_JOLT_REVISION")}
+         :close #(stop! process)})
+      (catch Throwable t (stop! process) (throw t))
+      (finally (io/delete-file auth true)))))

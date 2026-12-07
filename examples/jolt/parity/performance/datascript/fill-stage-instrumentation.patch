@@ -1,0 +1,98 @@
+--- a/src/datalevin/core.jolt
++++ b/src/datalevin/core.jolt
+@@ -675,0 +676,14 @@
++(def ^:dynamic *write-profile* nil)
++
++(defn- write-profile-time [stage f]
++  (if-not *write-profile*
++    (f)
++    (let [start (System/nanoTime)
++          result (f)
++          elapsed (- (System/nanoTime) start)]
++      (swap! *write-profile*
++             (fn [m] (-> m
++                         (update-in [:stages stage :calls] (fnil inc 0))
++                         (update-in [:stages stage :elapsed-ns] (fnil + 0) elapsed))))
++      result)))
++
+@@ -682,3 +696,4 @@
+-        {:keys [entities high-id tempids changed tx-data identity-index]}
+-        (tx/apply-tx schema (:entities before-data) (:high-id h)
+-                     forms (:identity-index before-data) (:ave before-data))
++        applied (write-profile-time :apply-tx
++                                    (fn [] (tx/apply-tx schema (:entities before-data) (:high-id h)
++                                                       forms (:identity-index before-data) (:ave before-data))))
++        {:keys [entities high-id tempids changed tx-data identity-index]} applied
+@@ -687 +702,3 @@
+-        after-h (cond-> (assoc (index-changes! txn h schema changes revision)
++        indexed-h (write-profile-time :index-changes
++                                      (fn [] (index-changes! txn h schema changes revision)))
++        after-h (cond-> (assoc indexed-h
+@@ -690,6 +707,9 @@
+-        text-index (update-ranked-index txn schema (:opts h) (:entities before-data) entities
+-                                        changes (:text-index before-data))]
+-    (maintain-document-index! txn schema (:entities before-data) entities changes)
+-    (doseq [id changed]
+-      (store-entity! txn h (:revision after-h) id (get entities id)))
+-    (lmdb/store! txn header-key (encode after-h))
++        text-index (write-profile-time :rank-index
++                                       (fn [] (update-ranked-index txn schema (:opts h) (:entities before-data) entities
++                                                                   changes (:text-index before-data))))]
++    (write-profile-time :document-index
++                        (fn [] (maintain-document-index! txn schema (:entities before-data) entities changes)))
++    (write-profile-time :store-entities
++                        (fn [] (doseq [id changed]
++                                 (store-entity! txn h (:revision after-h) id (get entities id)))))
++    (write-profile-time :header-store (fn [] (lmdb/store! txn header-key (encode after-h))))
+@@ -699 +719,2 @@
+-                                   :ave (reduce query/index-change (:ave before) changes)}]
++                                   :ave (write-profile-time :ave-reduce
++                                                           (fn [] (reduce query/index-change (:ave before) changes)))}]
+@@ -703 +724,2 @@
+-                   (snapshot source-conn after-h materialized)))
++                   (write-profile-time :snapshot-after
++                                       (fn [] (snapshot source-conn after-h materialized)))))
+@@ -748 +770,2 @@
+-      (write-materialized-forms! source-conn txn h prior forms revision))))
++      (write-profile-time :write-materialized
++                          (fn [] (write-materialized-forms! source-conn txn h prior forms revision))))))
+--- a/src/datalevin/jolt/bulk.cljc
++++ b/src/datalevin/jolt/bulk.cljc
+@@ -4,0 +5,13 @@
++(def ^:dynamic *fill-profile* nil)
++
++(defn- fill-profile-time [stage f]
++  (if-not *fill-profile*
++    (f)
++    (let [start (System/nanoTime)
++          result (f)
++          elapsed (- (System/nanoTime) start)]
++      (swap! *fill-profile*
++             (fn [m] (-> m
++                         (update-in [:stages stage :calls] (fnil inc 0))
++                         (update-in [:stages stage :elapsed-ns] (fnil + 0) elapsed))))
++      result)))
+@@ -13,8 +26,10 @@
+-        (with-open [out (io/writer file)]
+-          (binding [*print-length* nil *print-level* nil *print-readably* true *print-meta* false]
+-            (transduce (comp (map convert) (partition-all batch-size))
+-                       (completing (fn [_ batch]
+-                                     (when (and (not @whole?) (some needs-whole? batch))
+-                                       (vreset! whole? true))
+-                                     (.write out (pr-str batch))
+-                                     (.write out "\n"))) nil datoms)))
++        (fill-profile-time :spool-write
++                           (fn []
++                             (with-open [out (io/writer file)]
++                               (binding [*print-length* nil *print-level* nil *print-readably* true *print-meta* false]
++                                 (transduce (comp (map convert) (partition-all batch-size))
++                                            (completing (fn [_ batch]
++                                                          (when (and (not @whole?) (some needs-whole? batch))
++                                                            (vreset! whole? true))
++                                                          (.write out (pr-str batch))
++                                                          (.write out "\n"))) nil datoms)))))
+@@ -23 +38,3 @@
+-                 (transduce (map edn/read-string) (completing f) initial (line-seq in))))
++                 (transduce (map (fn [line]
++                                   (fill-profile-time :edn-read (fn [] (edn/read-string line)))))
++                                 (completing f) initial (line-seq in))))

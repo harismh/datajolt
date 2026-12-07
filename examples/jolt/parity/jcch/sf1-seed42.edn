@@ -1,0 +1,75 @@
+{:jvm-revision "fc56446e29e0384e4ce5e373c29b6c524c263255",
+ :table-counts
+ {"region" 5,
+  "nation" 25,
+  "part" 200000,
+  "supplier" 10000,
+  "partsupp" 800000,
+  "customer" 150000,
+  "orders" 1500000,
+  "lineitem" 6000000},
+ :model
+ {:entity-ranges
+  [{:table "region", :first 1, :last 5}
+   {:table "nation", :first 6, :last 30}
+   {:table "part", :first 32, :last 200031}
+   {:table "supplier", :first 200033, :last 210032}
+   {:table "partsupp", :first 210034, :last 1010033}
+   {:table "customer", :first 1010035, :last 1160034}
+   {:table "orders", :first 1160036, :last 7160035}
+   {:table "lineitem", :first 7160037, :last 13160036}],
+  :reference-counts
+  {:supplier/nation 10000,
+   :nation/region 25,
+   :orders/customer 1500000,
+   :partsupp/supplier 800000,
+   :lineitem/part 6000000,
+   :lineitem/supplier 6000000,
+   :customer/nation 150000,
+   :lineitem/order 6000000,
+   :partsupp/part 800000}},
+ :cases
+ [{:mode :normal, :query 1, :sqlite-unlimited 5, :jvm-rows 5, :match? true}
+  {:mode :normal, :query 2, :sqlite-unlimited 337, :jvm-rows 100, :match? true}
+  {:mode :normal, :query 3, :sqlite-unlimited 2817, :jvm-rows 10, :match? true}
+  {:mode :normal, :query 4, :sqlite-unlimited 5, :jvm-rows 5, :match? true}
+  {:mode :normal, :query 5, :sqlite-unlimited 5, :jvm-rows 5, :match? true}
+  {:mode :normal, :query 6, :sqlite-unlimited 1, :jvm-rows 1, :match? true}
+  {:mode :normal, :query 7, :sqlite-unlimited 4, :jvm-rows 4, :match? true}
+  {:mode :normal, :query 8, :sqlite-unlimited 2, :jvm-rows 2, :match? true}
+  {:mode :normal, :query 9, :sqlite-unlimited 175, :jvm-rows 175, :match? true}
+  {:mode :normal, :query 10, :sqlite-unlimited 8273, :jvm-rows 20, :match? true}
+  {:mode :normal, :query 11, :sqlite-unlimited 20, :jvm-rows 20, :match? true}
+  {:mode :normal, :query 12, :sqlite-unlimited 2, :jvm-rows 2, :match? true}
+  {:mode :normal, :query 13, :sqlite-unlimited 14, :jvm-rows 14, :match? true}
+  {:mode :normal, :query 14, :sqlite-unlimited 1, :jvm-rows 1, :match? true}
+  {:mode :normal, :query 15, :sqlite-unlimited 1, :jvm-rows 1, :match? true}
+  {:mode :normal, :query 16, :sqlite-unlimited 18219, :jvm-rows 18219, :match? true}
+  {:mode :normal, :query 17, :sqlite-unlimited 1, :jvm-rows 1, :match? true}
+  {:mode :normal, :query 18, :sqlite-unlimited 0, :jvm-rows 0, :match? true}
+  {:mode :normal, :query 19, :sqlite-unlimited 1, :jvm-rows 1, :match? true}
+  {:mode :normal, :query 20, :sqlite-unlimited 13, :jvm-rows 13, :match? true}
+  {:mode :normal, :query 21, :sqlite-unlimited 49, :jvm-rows 49, :match? true}
+  {:mode :normal, :query 22, :sqlite-unlimited 7, :jvm-rows 7, :match? true}
+  {:mode :skew, :query 1, :sqlite-unlimited 5, :jvm-rows 5, :match? true}
+  {:mode :skew, :query 2, :sqlite-unlimited 20, :jvm-rows 20, :match? true}
+  {:mode :skew, :query 3, :sqlite-unlimited 27981, :jvm-rows 10, :match? true}
+  {:mode :skew, :query 4, :sqlite-unlimited 5, :jvm-rows 5, :match? true}
+  {:mode :skew, :query 5, :sqlite-unlimited 5, :jvm-rows 5, :match? true}
+  {:mode :skew, :query 6, :sqlite-unlimited 1, :jvm-rows 1, :match? true}
+  {:mode :skew, :query 7, :sqlite-unlimited 1, :jvm-rows 1, :match? true}
+  {:mode :skew, :query 8, :sqlite-unlimited 2, :jvm-rows 2, :match? true}
+  {:mode :skew, :query 9, :sqlite-unlimited 25, :jvm-rows 25, :match? true}
+  {:mode :skew, :query 10, :sqlite-unlimited 39219, :jvm-rows 20, :match? true}
+  {:mode :skew, :query 11, :sqlite-unlimited 20, :jvm-rows 20, :match? true}
+  {:mode :skew, :query 12, :sqlite-unlimited 2, :jvm-rows 2, :match? true}
+  {:mode :skew, :query 13, :sqlite-unlimited 21, :jvm-rows 21, :match? true}
+  {:mode :skew, :query 14, :sqlite-unlimited 1, :jvm-rows 1, :match? true}
+  {:mode :skew, :query 15, :sqlite-unlimited 1, :jvm-rows 1, :match? true}
+  {:mode :skew, :query 16, :sqlite-unlimited 18115, :jvm-rows 18115, :match? true}
+  {:mode :skew, :query 17, :sqlite-unlimited 1, :jvm-rows 1, :match? true}
+  {:mode :skew, :query 18, :sqlite-unlimited 5, :jvm-rows 5, :match? true}
+  {:mode :skew, :query 19, :sqlite-unlimited 1, :jvm-rows 1, :match? true}
+  {:mode :skew, :query 20, :sqlite-unlimited 1600, :jvm-rows 1600, :match? true}
+  {:mode :skew, :query 21, :sqlite-unlimited 1799, :jvm-rows 100, :match? true}
+  {:mode :skew, :query 22, :sqlite-unlimited 2, :jvm-rows 2, :match? true}]}

@@ -1,0 +1,199 @@
+{
+  "jolt_commit": "90f281999fac91df380f9459bb9aa69c7edef0ab",
+  "jvm_commit": "fc56446e29e0384e4ce5e373c29b6c524c263255",
+  "jolt_index_commit": "56ecb3659b03244e4d9711abdc6eae9841d79061",
+  "jvm_index_commit": "fc56446e29e0384e4ce5e373c29b6c524c263255",
+  "native_runtime": "Jolt v0.8.33",
+  "source_articles": 3344,
+  "origin": "First 5000 XML pages of Wikimedia enwiki-20261201, WikiExtractor 3.0.6 and length(text)>500",
+  "wiki_sha256": "8348dc0ba70d13d5f039e019d4da3173f85213bd61cdfe5876aafcac251636e3",
+  "queries_sha256": "7741a4aee98300aaa5f6aaddf58701efe66796843a0436b0b5b85d2e251ece8f",
+  "ordered_results_sha256": "7563edd2331c9757fd45948bc77b2d7ae402ba375846f935d3b3c8b9ac5d60be",
+  "queries_per_pool": 40000,
+  "query_runner": "Original datalevin.bench/search on each implementation with observed and validated search results",
+  "timing": "Shared host. Public query time includes observing every result. Process time includes startup and emitting the checksummed EDN lines.",
+  "pools": [
+    {
+      "pool": 1,
+      "ordered_matches": 40000,
+      "jolt": {
+        "public_query_seconds": 95.29609,
+        "process_seconds": 98.25,
+        "process_maximum_resident_bytes": 371752960
+      },
+      "jvm": {
+        "public_query_seconds": 4.01887,
+        "process_seconds": 23.16,
+        "process_maximum_resident_bytes": 890863616
+      }
+    },
+    {
+      "pool": 2,
+      "ordered_matches": 40000,
+      "jolt": {
+        "public_query_seconds": 92.01566,
+        "process_seconds": 93.86,
+        "process_maximum_resident_bytes": 428179456
+      },
+      "jvm": {
+        "public_query_seconds": 2.22415,
+        "process_seconds": 21.51,
+        "process_maximum_resident_bytes": 877215744
+      }
+    },
+    {
+      "pool": 3,
+      "ordered_matches": 40000,
+      "jolt": {
+        "public_query_seconds": 74.75882,
+        "process_seconds": 76.95,
+        "process_maximum_resident_bytes": 761643008
+      },
+      "jvm": {
+        "public_query_seconds": 3.0422,
+        "process_seconds": 30.25,
+        "process_maximum_resident_bytes": 706330624
+      }
+    },
+    {
+      "pool": 4,
+      "ordered_matches": 40000,
+      "jolt": {
+        "public_query_seconds": 87.93805,
+        "process_seconds": 91.23,
+        "process_maximum_resident_bytes": 642367488
+      },
+      "jvm": {
+        "public_query_seconds": 3.49495,
+        "process_seconds": 38.19,
+        "process_maximum_resident_bytes": 839008256
+      }
+    },
+    {
+      "pool": 5,
+      "ordered_matches": 40000,
+      "jolt": {
+        "public_query_seconds": 66.52821,
+        "process_seconds": 70.06,
+        "process_maximum_resident_bytes": 653377536
+      },
+      "jvm": {
+        "public_query_seconds": 2.28984,
+        "process_seconds": 26.27,
+        "process_maximum_resident_bytes": 1167458304
+      }
+    },
+    {
+      "pool": 6,
+      "ordered_matches": 40000,
+      "jolt": {
+        "public_query_seconds": 52.66751,
+        "process_seconds": 54.98,
+        "process_maximum_resident_bytes": 727252992
+      },
+      "jvm": {
+        "public_query_seconds": 2.79417,
+        "process_seconds": 27.51,
+        "process_maximum_resident_bytes": 805339136
+      }
+    },
+    {
+      "pool": 7,
+      "ordered_matches": 40000,
+      "jolt": {
+        "public_query_seconds": 56.12699,
+        "process_seconds": 58.76,
+        "process_maximum_resident_bytes": 765673472
+      },
+      "jvm": {
+        "public_query_seconds": 2.64702,
+        "process_seconds": 31.28,
+        "process_maximum_resident_bytes": 753876992
+      }
+    },
+    {
+      "pool": 8,
+      "ordered_matches": 40000,
+      "jolt": {
+        "public_query_seconds": 63.44804,
+        "process_seconds": 82.64,
+        "process_maximum_resident_bytes": 622379008
+      },
+      "jvm": {
+        "public_query_seconds": 3.63438,
+        "process_seconds": 41.09,
+        "process_maximum_resident_bytes": 900530176
+      }
+    },
+    {
+      "pool": 9,
+      "ordered_matches": 40000,
+      "jolt": {
+        "public_query_seconds": 46.91905,
+        "process_seconds": 50.44,
+        "process_maximum_resident_bytes": 665944064
+      },
+      "jvm": {
+        "public_query_seconds": 2.46202,
+        "process_seconds": 30.34,
+        "process_maximum_resident_bytes": 925679616
+      }
+    },
+    {
+      "pool": 10,
+      "ordered_matches": 40000,
+      "jolt": {
+        "public_query_seconds": 41.06043,
+        "process_seconds": 44.7,
+        "process_maximum_resident_bytes": 1033207808
+      },
+      "jvm": {
+        "public_query_seconds": 2.26964,
+        "process_seconds": 29.31,
+        "process_maximum_resident_bytes": 824262656
+      }
+    },
+    {
+      "pool": 11,
+      "ordered_matches": 40000,
+      "jolt": {
+        "public_query_seconds": 41.21992,
+        "process_seconds": 45.35,
+        "process_maximum_resident_bytes": 1069367296
+      },
+      "jvm": {
+        "public_query_seconds": 2.38079,
+        "process_seconds": 30.82,
+        "process_maximum_resident_bytes": 948846592
+      }
+    },
+    {
+      "pool": 12,
+      "ordered_matches": 40000,
+      "jolt": {
+        "public_query_seconds": 36.75979,
+        "process_seconds": 39.96,
+        "process_maximum_resident_bytes": 778813440
+      },
+      "jvm": {
+        "public_query_seconds": 2.15509,
+        "process_seconds": 25.64,
+        "process_maximum_resident_bytes": 826179584
+      }
+    },
+    {
+      "pool": "work-stealing",
+      "ordered_matches": 40000,
+      "jolt": {
+        "public_query_seconds": 31.73408,
+        "process_seconds": 39.75,
+        "process_maximum_resident_bytes": 1107968000
+      },
+      "jvm": {
+        "public_query_seconds": 2.3569,
+        "process_seconds": 29.35,
+        "process_maximum_resident_bytes": 817709056
+      }
+    }
+  ]
+}

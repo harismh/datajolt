@@ -1,0 +1,108 @@
+(ns datalevin.jolt.transactional-columns
+  "Borrow and publish typed columns inside the caller's native transaction."
+  (:require [clojure.edn :as edn]
+            [clojure.java.io :as io]
+            [clojure.string :as str]
+            [datalevin.jolt.columns :as columns]
+            [datalevin.jolt.lmdb :as lmdb]
+            [datalevin.parser :as p]
+            [jolt.ffi :as ffi]))
+
+(ffi/load-library (System/getenv "DATALEVIN_JOLT_COLUMNS_LIBRARY"))
+(ffi/defcfn open-txn "dtlv_bulk_open_txn_snapshot" [:pointer :uint :string :string] :pointer)
+(ffi/defcfn put-file "dtlv_bulk_write_file" [:pointer :uint :string :string] :int)
+(ffi/defcfn summarize "dtlv_bulk_summary" [:pointer] :string)
+(ffi/defcfn read-entity "dtlv_bulk_entity" [:pointer :uint64] :string)
+(ffi/defcfn read-entities "dtlv_bulk_entities" [:pointer] :string)
+(ffi/defcfn scan "dtlv_bulk_scan" [:pointer :string :uint64 :uint] :string)
+(ffi/defcfn check-key "dtlv_bulk_check_key" [:pointer :string :string :string :int] :int)
+(ffi/defcfn key-owner "dtlv_bulk_key_owner" [:pointer :string :int64 :int64] :string)
+
+(defn- checked-edn [result]
+  (when (.startsWith result "!")
+    (throw (ex-info (subs result 1) {:source :transactional-columns})))
+  (edn/read-string result))
+
+(def ^:dynamic *borrowed-columns* nil)
+
+(defn with-columns
+  ([native groups run] (with-columns native groups "" run))
+  ([[txn dbi :as native] groups snapshot-identity run]
+   (let [[owner active-groups view] *borrowed-columns*]
+     (if (and (identical? owner native) (= groups active-groups))
+       (run view)
+       (let [view (open-txn txn dbi (str/join " " groups) snapshot-identity)]
+         (when (ffi/null? view)
+           (throw (ex-info (columns/last-error) {:source :transactional-columns})))
+         (try
+           (run view)
+           (finally (columns/close-handle view))))))))
+
+(defn with-reader
+  ([native groups run] (with-reader native groups "" run))
+  ([native groups snapshot-identity run]
+   (with-columns native groups snapshot-identity
+     (fn [view]
+       (binding [*borrowed-columns* [native groups view]] (run))))))
+
+(defn execute [handle form args]
+  (try
+    (let [rows (columns/execute-in (partial columns/execute handle) form args)
+          query (p/parse-query (if (map? form) form (p/query->map form)))
+          find (:qfind query)
+          unordered-relation? (and (instance? datalevin.parser.FindRel find)
+                                   (empty? (:qorder query))
+                                   (nil? (:qlimit query)) (nil? (:qoffset query))
+                                   (not-any? p/aggregate? (p/find-elements find)))]
+      [(if unordered-relation? (set rows) rows)])
+    (catch clojure.lang.ExceptionInfo e
+      (when-not (or (contains? (ex-data e) :form)
+                    (= "Tuple columns require the general Datalog evaluator" (ex-message e)))
+        (throw e)))))
+
+(defn entity [txn groups eid]
+  (with-columns txn groups #(checked-edn (read-entity % eid))))
+
+(defn entities [txn groups]
+  (with-columns txn groups #(checked-edn (read-entities %))))
+
+(defn facts [txn groups attr]
+  (letfn [(page [after]
+            (lazy-seq
+              (let [rows (with-columns txn groups #(checked-edn (scan % (str attr) after 4096)))]
+                (if (= 4096 (count rows))
+                  (concat rows (page (first (peek rows))))
+                  rows))))]
+    (page 0)))
+
+(defn summary [txn groups]
+  (with-columns txn groups #(checked-edn (summarize %))))
+
+(defn validate-keys! [txn groups schema]
+  (let [keys (filter (fn [[_ spec]] (or (:db/unique spec) (:db/tupleAttrs spec))) schema)]
+    (when (seq keys)
+      (with-columns txn groups
+        (fn [handle]
+          (doseq [[a spec] keys
+                  :let [[left right] (:db/tupleAttrs spec)]]
+            (when-not (zero? (check-key handle (str a) (if left (str left) "")
+                                       (if right (str right) "") (if (:db/unique spec) 1 0)))
+              (throw (ex-info (columns/last-error) {:attribute a})))))))))
+
+(defn owner [txn groups attr v]
+  (let [[first second] (if (vector? v) v [v 0])]
+    (when (and (integer? first) (integer? second))
+      (with-columns txn groups #(checked-edn (key-owner % (str attr) first second))))))
+
+(defn stage! [[txn dbi :as native] dir group]
+  (let [directory (io/file dir)
+        files (filter (fn [file]
+                        (and (.isFile file)
+                             (re-matches #"(catalog\.tsv|strings\.bin|[0-9]+\.[vb])" (.getName file))))
+                      (.listFiles directory))]
+    (when-not (seq files)
+      (throw (ex-info "Missing staged column files" {:directory dir})))
+    (doseq [file (sort-by #(- (.length %)) files)]
+      (lmdb/check :put-transactional-column
+                  (put-file txn dbi (str group "/" (.getName file)) (.getCanonicalPath file))))
+    (summary native [group])))

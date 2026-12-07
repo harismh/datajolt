@@ -1,0 +1,52 @@
+{
+  "dataset_repository": "Nathaniel-Han/End-to-End-CardEst-Benchmark",
+  "dataset_commit": "670cb8d4bf4cbfa32f94fdf17f33973d3fd67d1b",
+  "translator_sha256": "86bb1c5c7b39bfd68a52314a569f886a32ff7d586778e517ac049addc0bb5347",
+  "files": [
+    {
+      "path": "datasets/stats_simplified/badges.csv",
+      "git_blob": "0015396cc16cc8dec7c3ebc19d5cfc0e5ccf7356",
+      "bytes": 2503642
+    },
+    {
+      "path": "datasets/stats_simplified/comments.csv",
+      "git_blob": "f290b55b461a503a19124acfb5bee450de86289e",
+      "bytes": 6896379
+    },
+    {
+      "path": "datasets/stats_simplified/postHistory.csv",
+      "git_blob": "23a10b29737671fa1203064d923cd031c6611aca",
+      "bytes": 12056207
+    },
+    {
+      "path": "datasets/stats_simplified/postLinks.csv",
+      "git_blob": "671067e50c9d2de6db1b5b085e5d242372d181e5",
+      "bytes": 462491
+    },
+    {
+      "path": "datasets/stats_simplified/posts.csv",
+      "git_blob": "28c1538942afda65bb20b328869296446e5f516b",
+      "bytes": 4158005
+    },
+    {
+      "path": "datasets/stats_simplified/tags.csv",
+      "git_blob": "bdb4a5f56f012e9921c1eee92f1451bc35e2addf",
+      "bytes": 11641
+    },
+    {
+      "path": "datasets/stats_simplified/users.csv",
+      "git_blob": "3f5b3ff0fc8ebd141a1eb1b47781774cf350b9f9",
+      "bytes": 1404198
+    },
+    {
+      "path": "datasets/stats_simplified/votes.csv",
+      "git_blob": "bd4ba097a5ecd9b2c38d19012be06dd58eabb96c",
+      "bytes": 12133435
+    },
+    {
+      "path": "workloads/stats_CEB/stats_CEB.sql",
+      "git_blob": "2d3ed48fd0429170aa4b185ce9ac307d2241cf57",
+      "bytes": 54158
+    }
+  ]
+}

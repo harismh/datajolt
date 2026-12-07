@@ -1,0 +1,19 @@
+#!/bin/sh
+set -eu
+
+JOLT_BIN=${JOLT:-jolt}
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+FULL="$ROOT/full"
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/jolt-fact-decode.XXXXXX")
+trap 'rm -rf "$TMP"' EXIT HUP INT TERM
+
+echo "[REPL/JIT] independent wire cases and optional fixture"
+(cd "$ROOT" && "$JOLT_BIN" run -m full.test-fact-decode)
+
+echo "[AOT/optimized static native region] isolated source roots"
+mkdir -p "$TMP/full"
+ln -s "$FULL/fact_decode.jolt" "$TMP/full/fact_decode.jolt"
+ln -s "$FULL/test_fact_decode.clj" "$TMP/full/test_fact_decode.clj"
+printf '{:paths ["."]}\n' > "$TMP/deps.edn"
+(cd "$TMP" && "$JOLT_BIN" build -m full.test-fact-decode -o "$TMP/fact-decode" --opt)
+(cd "$TMP" && "$TMP/fact-decode")

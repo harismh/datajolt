@@ -1,0 +1,357 @@
+{
+  "jolt_commit": "e3d9cc19c9ca5b9f05c66aa03622ff552b967d91",
+  "jvm_commit": "fc56446e29e0384e4ce5e373c29b6c524c263255",
+  "sqlite_version": "3.51.1",
+  "postgres_version": "18.6",
+  "data_tables": 21,
+  "sql_rows": 74190187,
+  "jolt_persisted_facts": 277878454,
+  "jolt_db_revision": 21,
+  "query_count": 113,
+  "families": 33,
+  "sqlite_timeout_seconds": 60,
+  "common_queries": 95,
+  "engines": {
+    "jolt": {
+      "query_seconds_or_lower_bound": 11.378493,
+      "warm_seconds_or_lower_bound": 18.249683,
+      "sum_observed_seconds": 11.378493,
+      "completed_query_seconds": 11.378493,
+      "completed_queries": 113,
+      "matched_queries": 113,
+      "common_seconds": 9.337132,
+      "peak_footprint_bytes": 503106752,
+      "peak_resident_bytes": 3064872960,
+      "memory_samples": 114,
+      "timed_command": {
+        "wall_seconds": 12.16,
+        "maximum_rss_bytes": 3064905728,
+        "maximum_footprint_bytes": 503139520
+      },
+      "timed_command_scope": "Complete engine launch through result validation and close.",
+      "time_over_jolt": 1.0,
+      "footprint_over_jolt": 1.0,
+      "resident_over_jolt": 1.0,
+      "common_time_over_jolt": 1.0,
+      "jolt_query_wins_when_both_match": 0
+    },
+    "jvm": {
+      "query_seconds_or_lower_bound": 49.104496455,
+      "warm_seconds_or_lower_bound": 50.979093287,
+      "sum_observed_seconds": 49.104496455,
+      "completed_query_seconds": 49.104496455,
+      "completed_queries": 113,
+      "matched_queries": 113,
+      "common_seconds": 41.994382956,
+      "peak_footprint_bytes": 2694609080,
+      "peak_resident_bytes": 8048394240,
+      "memory_samples": 522,
+      "timed_command": {
+        "wall_seconds": 55.25,
+        "maximum_rss_bytes": 8054325248,
+        "maximum_footprint_bytes": 2694641848
+      },
+      "timed_command_scope": "Complete engine launch through result validation and close.",
+      "time_over_jolt": 4.3155536023091985,
+      "footprint_over_jolt": 5.355939011528114,
+      "resident_over_jolt": 2.6260123486488656,
+      "common_time_over_jolt": 4.497567663817969,
+      "jolt_query_wins_when_both_match": 99
+    },
+    "postgres": {
+      "query_seconds_or_lower_bound": 172.430359,
+      "warm_seconds_or_lower_bound": 181.660686,
+      "sum_observed_seconds": 172.430359,
+      "completed_query_seconds": 172.430359,
+      "completed_queries": 113,
+      "matched_queries": 113,
+      "common_seconds": 152.04306400000002,
+      "peak_footprint_bytes": 1048418040,
+      "peak_resident_bytes": 1050083328,
+      "memory_samples": 1658,
+      "timed_command": {
+        "wall_seconds": 172.51,
+        "maximum_rss_bytes": 20332544,
+        "maximum_footprint_bytes": 11616760
+      },
+      "timed_command_scope": "PostgreSQL client-side command only; server processes are included in the sampled engine metrics.",
+      "time_over_jolt": 15.154059417182927,
+      "footprint_over_jolt": 2.083887834604136,
+      "resident_over_jolt": 0.3426188757918371,
+      "common_time_over_jolt": 16.283700819480757,
+      "jolt_query_wins_when_both_match": 103
+    },
+    "sqlite": {
+      "query_seconds_or_lower_bound": 846.09386,
+      "warm_seconds_or_lower_bound": 885.974664,
+      "sum_observed_seconds": 846.1635180000001,
+      "completed_query_seconds": 306.09386,
+      "completed_queries": 104,
+      "matched_queries": 95,
+      "common_seconds": 219.03063500000002,
+      "peak_footprint_bytes": 121292504,
+      "peak_resident_bytes": 1080049664,
+      "memory_samples": 7928,
+      "timed_command": {
+        "wall_seconds": 847.02,
+        "maximum_rss_bytes": 1080049664,
+        "maximum_footprint_bytes": 121292504
+      },
+      "timed_command_scope": "Complete engine launch through result validation and close.",
+      "time_over_jolt": 74.35904385580761,
+      "footprint_over_jolt": 0.24108701288111514,
+      "resident_over_jolt": 0.3523962259107797,
+      "common_time_over_jolt": 23.45802062132141,
+      "jolt_query_wins_when_both_match": 89
+    },
+    "jolt-immutable": {
+      "query_seconds_or_lower_bound": 11.326414999999999,
+      "warm_seconds_or_lower_bound": 16.694198,
+      "sum_observed_seconds": 11.326414999999999,
+      "completed_query_seconds": 11.326414999999999,
+      "completed_queries": 113,
+      "matched_queries": 113,
+      "common_seconds": 9.280923000000001,
+      "peak_footprint_bytes": 506711208,
+      "peak_resident_bytes": 3061383168,
+      "memory_samples": 112,
+      "timed_command": {
+        "wall_seconds": 12.13,
+        "maximum_rss_bytes": 3061415936,
+        "maximum_footprint_bytes": 506743976
+      },
+      "timed_command_scope": "Complete engine launch through result validation and close.",
+      "time_over_jolt": 0.9954231197400216,
+      "footprint_over_jolt": 1.0071643959968162,
+      "resident_over_jolt": 0.9988613583513752,
+      "common_time_over_jolt": 0.9939800572595526,
+      "jolt_query_wins_when_both_match": 46
+    }
+  },
+  "retained_timeouts": [
+    "8c",
+    "8d",
+    "10c",
+    "15c",
+    "15d",
+    "23a",
+    "23b",
+    "23c",
+    "28c"
+  ],
+  "retained_different_sqlite_answers": [
+    "9a",
+    "9c",
+    "13b",
+    "17d",
+    "19a",
+    "19c",
+    "24a",
+    "24b",
+    "29c"
+  ],
+  "warm_timeouts": [
+    "8c",
+    "8d",
+    "10c",
+    "15c",
+    "15d",
+    "23a",
+    "23b",
+    "23c",
+    "28c"
+  ],
+  "order": "The original 113 SQL filenames and both Datalog query registries use lexicographic order. Charts display numeric family order.",
+  "retained_protocol": "One complete warmup, then one complete measurement in a new client process; same machine, reopened full stores. PostgreSQL keeps its dedicated server running across both. Elapsed query time includes planning and result retrieval; process startup and database loading are excluded.",
+  "memory_protocol": "100 ms samples of macOS proc_pid_rusage v2. Peak physical footprint is the maximum sum of concurrent kernel-charged process footprints. Clean file-backed mappings are generally excluded. RSS includes resident mappings and can count a shared PostgreSQL page in several processes. The PostgreSQL sample includes all processes of the private server plus the connected psql client. SQLite includes the complete JDBC JVM.",
+  "postgres_settings": {
+    "version": "PostgreSQL 18.6 (Homebrew) on aarch64-apple-darwin27.0.0, compiled by Apple clang version 21.0.0 (clang-2100.3.34.2), 64-bit",
+    "version_num": "180006",
+    "collation": "C",
+    "shared_buffers": "128MB",
+    "work_mem": "4MB",
+    "parallel_per_gather": "2",
+    "effective_cache_size": "4GB",
+    "jit": "on",
+    "jit_available": false,
+    "default_statistics_target": "100",
+    "data_checksums": "on",
+    "io_method": "worker",
+    "database_bytes": 9124452031
+  },
+  "source_hashes": {
+    "replayed-queries.edn": "4ea20542c371b529017b865dcc6603829cae259c51e074d3a810b3a30b3f24b1",
+    "replayed-jvm.edn": "effe526eb16cd33e9d5d48aec23e8b86a7428aecf827ea008192acebce88cc05",
+    "expected-sql.json": "27137dbfbaa11d68a179f08fe7cba0c45fe423e1a13f3133b45ec96179ebfdbb",
+    "jolt": "ac96e87fac5e49fa4b54e361bd9d7b7c462be12b25c9baa1ddd9fc30bbca6742",
+    "libdtlv_transactional.dylib": "56f9ce48b39c2035507cf1581de155f5b474f656bd45833ee7c5060890e82bc9",
+    "jolt-pass.clj": "9b2e72f0bbaf189511a572b5a366526d2d7114b944190b210c6eba6866dee638",
+    "jvm-pass.clj": "8bd94023c28167827d7b3dbdc4fdfce4e4090c673a20859fdf96013faec8a6ef",
+    "ordered_sql_filenames_and_contents": "d4e5bc06ea7a5811fca7b2498435f038605248868d6e7bec796bd4e5554134cf"
+  },
+  "postgres_explain_planning_seconds": 1.016701,
+  "postgres_explain_execution_seconds": 213.648318,
+  "same_process_control": {
+    "jvm": {
+      "seconds": {
+        "warm": 47.558163464,
+        "pass1": 44.600325124,
+        "pass2": 46.701587248
+      },
+      "mean_retained_seconds": 45.650956186,
+      "whole_process_memory": {
+        "resident_bytes": 8204599296,
+        "physical_footprint_bytes": 2950314384
+      }
+    },
+    "jolt": {
+      "seconds": {
+        "warm": 18.151719,
+        "pass1": 10.170432,
+        "pass2": 10.159029
+      },
+      "mean_retained_seconds": 10.164730500000001,
+      "whole_process_memory": {
+        "resident_bytes": 3085139968,
+        "physical_footprint_bytes": 522767576
+      }
+    }
+  },
+  "table_counts": {
+    "aka_name": 901343,
+    "aka_title": 361472,
+    "cast_info": 36244344,
+    "char_name": 3140339,
+    "comp_cast_type": 4,
+    "company_name": 234997,
+    "company_type": 4,
+    "complete_cast": 135086,
+    "info_type": 113,
+    "keyword": 134170,
+    "kind_type": 7,
+    "link_type": 18,
+    "movie_companies": 2609129,
+    "movie_info": 14835720,
+    "movie_info_idx": 1380035,
+    "movie_keyword": 4523930,
+    "movie_link": 29997,
+    "name": 4167491,
+    "person_info": 2963664,
+    "role_type": 12,
+    "title": 2528312
+  },
+  "sqlite_case_sensitive_recheck": {
+    "13b": "match",
+    "17d": "match",
+    "19a": "match",
+    "19c": "match",
+    "24a": "match",
+    "24b": "match",
+    "29c": "match",
+    "9a": "match",
+    "9c": "match"
+  },
+  "platform": {
+    "cpu": "Apple M4 Pro",
+    "cores": 14,
+    "ram_bytes": 25769803776,
+    "os": "27.0.1",
+    "arch": "arm64",
+    "java": "openjdk version \"25.0.4.1\" 2026-08-18 LTS\nOpenJDK Runtime Environment Temurin-25.0.4.1+1 (build 25.0.4.1+1-LTS)\nOpenJDK 64-Bit Server VM Temurin-25.0.4.1+1 (build 25.0.4.1+1-LTS, mixed mode, sharing)",
+    "native": "jolt v0.8.33",
+    "compiler": "Apple clang version 21.0.0 (clang-2100.4.1.1)",
+    "postgres": "postgres (PostgreSQL) 18.6 (Homebrew)",
+    "sqlite_jdbc": "org.xerial/sqlite-jdbc 3.51.1.0",
+    "jvm_source": "fc56446e29e0384e4ce5e373c29b6c524c263255",
+    "port_source": "e3d9cc19c9ca5b9f05c66aa03622ff552b967d91",
+    "time_zone": "Asia/Tokyo",
+    "embd_store_bytes": {
+      "jvm": 16157523968,
+      "jolt": 3530162176
+    },
+    "sqlite_store_bytes": 6039404544,
+    "sql_corpus": "May 2013 IMDb JOB, exact 113 SQL files from the pinned original Datalevin repository",
+    "warmup": "Full warmup followed by a new query process for the retained pass. Server stays warm for PostgreSQL. No OS cache purge. Other three paused suites were never resumed."
+  },
+  "measurement_dates_jst": {
+    "jolt": "2026-12-06",
+    "jvm": "2026-12-06",
+    "sqlite": "2026-12-06",
+    "jolt-immutable": "2026-12-06",
+    "postgres": "2026-12-07"
+  },
+  "previous_postgres_run": {
+    "version": "17.12",
+    "report_commit": "5595766076e2117c2ecbf091f4d2f4320d0a4bbd",
+    "query_seconds": 106.570822,
+    "peak_footprint_bytes": 595235208,
+    "peak_resident_bytes": 656818176
+  },
+  "published_postgres_run": {
+    "version": "18.6",
+    "reference_commit": "fc56446e29e0384e4ce5e373c29b6c524c263255",
+    "planning_seconds": 1.48,
+    "execution_seconds": 133.69,
+    "total_seconds": 135.17,
+    "timing": "EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON)"
+  },
+  "postgres_provenance": {
+    "formula": "https://github.com/homebrew/homebrew-core/blob/cfcff3a10a12cd2316d0f66301cc717cb8238539/Formula/p/postgresql@18.rb",
+    "bottle_sha256": {
+      "postgresql@18": "dffba8a94890fc097713b4d75a49707e8d18bea50f572ea100ccc5566e36a7f8",
+      "icu4c@78": "237dc113cc2df7c3b0c327ae96d567c71a86bc6d89c402860603e7b233933c05"
+    },
+    "input_rows": 74190187,
+    "indexes": 44,
+    "schema_sha256": "1d10ba0c9a881e890aeb951c0960cc4e3472c9c9695ce1edb6493e9e4466d3d2",
+    "fkindexes_sha256": "727909bbbb9b0ae2b7d5739cfcd066992fc4bf1e984b29d87bcc700c4e2583cc"
+  },
+  "postgres_preparation": {
+    "procedure": "VACUUM (ANALYZE) following original CSV load and before reopening for warmup",
+    "verified_public_tables": 21,
+    "phase_maintenance_counters": {
+      "warm": {
+        "before": {
+          "autovacuum_enabled": "on",
+          "active": 0,
+          "vacuums": 15,
+          "analyzes": 16
+        },
+        "after": {
+          "autovacuum_enabled": "on",
+          "active": 0,
+          "vacuums": 15,
+          "analyzes": 16
+        }
+      },
+      "retained": {
+        "before": {
+          "autovacuum_enabled": "on",
+          "active": 0,
+          "vacuums": 15,
+          "analyzes": 16
+        },
+        "after": {
+          "autovacuum_enabled": "on",
+          "active": 0,
+          "vacuums": 15,
+          "analyzes": 16
+        }
+      },
+      "explain": {
+        "before": {
+          "autovacuum_enabled": "on",
+          "active": 0,
+          "vacuums": 15,
+          "analyzes": 16
+        },
+        "after": {
+          "autovacuum_enabled": "on",
+          "active": 0,
+          "vacuums": 15,
+          "analyzes": 16
+        }
+      }
+    }
+  }
+}

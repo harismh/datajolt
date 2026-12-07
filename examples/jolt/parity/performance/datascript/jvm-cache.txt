@@ -1,0 +1,53 @@
+Clojure 1.12.6
+user=> WARNING: run! already refers to: #'clojure.core/run! in namespace: datascript-cache-control, being replaced by: #'datascript-cache-control/run!
+#'datascript-cache-control/run!
+user=> WARNING: A terminally deprecated method in sun.misc.Unsafe has been called
+WARNING: sun.misc.Unsafe::objectFieldOffset has been called by datalevin.cpp.UnsafeAccess (file:/private/tmp/dtlv-dec06-bench-3o9oai1g/upstream/target/classes/)
+WARNING: Please consider reporting this to the maintainers of class datalevin.cpp.UnsafeAccess
+WARNING: sun.misc.Unsafe::objectFieldOffset will be removed in a future release
+qpred1
+:index-cache-capacity 512
+{:mode :original, :ms [136.120041 15.038666 8.5675 7.164209 11.251584], :counters {[:parse :miss] 1, :execution 5, [:plan :miss] 1, [:index-range-size :miss] 1, [:init-tuples :miss] 1, [:parse :hit] 4, [:plan :hit] 4, [:init-tuples :hit] 4}, :rows 9997, :stored-key-prefixes {:init-tuples 1, :index-range-size 1}}
+{:mode :index-off, :ms [6.533916 10.968417 43.362125 8.183667 5.659875], :counters {[:parse :hit] 5, :execution 5, [:plan :hit] 5}, :rows 9997, :stored-key-prefixes {:init-tuples 1, :index-range-size 1}}
+{:mode :index-off, :ms [3.865209 4.148833 5.347209 4.242541 4.812709], :counters {[:parse :hit] 5, :execution 5, [:plan :hit] 5}, :rows 9997, :stored-key-prefixes {:init-tuples 1, :index-range-size 1}}
+{:mode :original, :ms [3.468875 3.162542 1.850917 1.602958 1.8775], :counters {[:parse :hit] 5, :execution 5, [:plan :hit] 5, [:init-tuples :hit] 5}, :rows 9997, :stored-key-prefixes {:init-tuples 1, :index-range-size 1}}
+{:mode :fresh-parse-plan, :ms [3.644791 2.2495 2.433458 3.886834 2.720417], :counters {[:parse :miss] 5, :execution 5, [:plan :miss] 5, [:index-range-size :hit] 5, [:init-tuples :hit] 5}, :rows 9997, :stored-key-prefixes {:init-tuples 1, :index-range-size 1}}
+{:mode :result-on, :ms [23.23175 0.210125 0.078791 0.03875 0.076834], :counters {[:parse :hit] 5, [:query-result :miss] 1, :execution 1, [:plan :hit] 1, [:init-tuples :hit] 1, [:query-result :hit] 4}, :rows 9997, :stored-key-prefixes {:init-tuples 1, :index-range-size 1, :query-result 1}}
+{:index-cache-enabled true, :calls 31, :rows 9997, :median-us 1737.209, :median-allocated-bytes 958472}
+{:index-cache-enabled false, :calls 31, :rows 9997, :median-us 2560.125, :median-allocated-bytes 3297616}
+{:index-cache-enabled false, :calls 31, :rows 9997, :median-us 2681.834, :median-allocated-bytes 3297616}
+{:index-cache-enabled true, :calls 31, :rows 9997, :median-us 1812.375, :median-allocated-bytes 958472}
+qpred2
+:index-cache-capacity 512
+{:mode :original, :ms [9.980416 2.0855 11.08775 2.115209 1.803583], :counters {[:parse :miss] 1, :execution 5, [:plan :miss] 1, [:index-range-size :miss] 1, [:init-tuples :miss] 1, [:parse :hit] 4, [:plan :hit] 4, [:init-tuples :hit] 4}, :rows 9997, :stored-key-prefixes {:init-tuples 1, :index-range-size 1}}
+{:mode :index-off, :ms [2.987709 2.249459 2.471375 2.554042 2.531792], :counters {[:parse :hit] 5, :execution 5, [:plan :hit] 5}, :rows 9997, :stored-key-prefixes {:init-tuples 1, :index-range-size 1}}
+{:mode :index-off, :ms [3.095375 13.21325 5.122667 3.168583 3.576375], :counters {[:parse :hit] 5, :execution 5, [:plan :hit] 5}, :rows 9997, :stored-key-prefixes {:init-tuples 1, :index-range-size 1}}
+{:mode :original, :ms [1.915125 2.122375 3.3495 3.309041 2.155333], :counters {[:parse :hit] 5, :execution 5, [:plan :hit] 5, [:init-tuples :hit] 5}, :rows 9997, :stored-key-prefixes {:init-tuples 1, :index-range-size 1}}
+{:mode :fresh-parse-plan, :ms [2.458875 2.321625 2.492459 3.6085 2.874292], :counters {[:parse :miss] 5, :execution 5, [:plan :miss] 5, [:index-range-size :hit] 5, [:init-tuples :hit] 5}, :rows 9997, :stored-key-prefixes {:init-tuples 1, :index-range-size 1}}
+{:mode :result-on, :ms [5.263834 0.254625 0.069 0.040208 0.047417], :counters {[:parse :hit] 5, [:query-result :miss] 1, :execution 1, [:plan :hit] 1, [:init-tuples :hit] 1, [:query-result :hit] 4}, :rows 9997, :stored-key-prefixes {:query-result 1, :init-tuples 1, :index-range-size 1}}
+{:index-cache-enabled true, :calls 31, :rows 9997, :median-us 1290.75, :median-allocated-bytes 967440}
+{:index-cache-enabled false, :calls 31, :rows 9997, :median-us 2381.167, :median-allocated-bytes 3306584}
+{:index-cache-enabled false, :calls 31, :rows 9997, :median-us 1935.584, :median-allocated-bytes 3306584}
+{:index-cache-enabled true, :calls 31, :rows 9997, :median-us 1160.583, :median-allocated-bytes 967344}
+DATASCRIPT-CACHE-CONTROL-VERIFIED
+nil
+user=> nil
+user=>
+       19.31 real        31.23 user         1.40 sys
+           625016832  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+              159159  page reclaims
+                  22  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                  41  signals received
+                 418  voluntary context switches
+               85333  involuntary context switches
+        263889170202  instructions retired
+         98755790861  cycles elapsed
+           954009352  peak memory footprint

@@ -1,0 +1,1 @@
+{:jolt "bb8e7cc580ae8b82313cf9a345ae232be3c94942", :jvm "fc56446e29e0384e4ce5e373c29b6c524c263255", :revision 8, :tables {"region" 5, "nation" 25, "part" 200000, "supplier" 10000, "customer" 150000, "partsupp" 800000, "orders" 1500000, "lineitem" 6000000}, :datoms 123370115}

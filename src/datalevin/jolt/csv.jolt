@@ -1,0 +1,64 @@
+(ns datalevin.jolt.csv
+  "Streaming CSV rows with the backslash rules used by Datalevin CSVReader."
+  (:import [java.io Reader]
+           [java.util Iterator NoSuchElementException]))
+
+(defn rows
+  ([reader] (rows reader \, \"))
+  ([^Reader reader separator quote]
+  (let [separator (int separator) quote (int quote)
+        buffer (char-array 65536)
+        pos (int-array 2)
+        skip-lf (volatile! false)
+        read-char! (fn []
+                     (when (= (aget pos 0) (aget pos 1))
+                       (let [n (loop []
+                                 (let [n (.read reader buffer 0 (alength buffer))]
+                                   (if (zero? n) (recur) n)))]
+                         (aset-int pos 0 0)
+                         (aset-int pos 1 (max 0 n))))
+                     (if (= (aget pos 0) (aget pos 1)) -1
+                         (let [i (aget pos 0)]
+                           (aset-int pos 0 (inc i))
+                           (int (aget buffer i)))))
+        next-row (fn []
+                   (let [field (StringBuilder.)]
+                     (loop [record (transient []) quoted? false escaped? false started? false]
+                       (let [c (read-char!)]
+                         (cond
+                           (= c -1) (when started?
+                                      (when escaped? (.append field (char 92)))
+                                      (persistent! (conj! record (.toString field))))
+                           @skip-lf (do (vreset! skip-lf false)
+                                        (if (= c 10)
+                                          (recur record quoted? escaped? started?)
+                                          (do (aset-int pos 0 (dec (aget pos 0)))
+                                              (recur record quoted? escaped? started?))))
+                           (and (not quoted?) (= c separator))
+                           (let [r (conj! record (.toString field))]
+                             (.setLength field 0)
+                             (recur r false false true))
+                           (and (not quoted?) (or (= c 10) (= c 13)))
+                           (do (vreset! skip-lf (= c 13))
+                               (persistent! (conj! record (.toString field))))
+                           (= c quote)
+                           (if (or (and quoted? escaped?) (and (not quoted?) (pos? (.length field))))
+                             (do (.append field (char c)) (recur record quoted? false true))
+                             (recur record (not quoted?) false true))
+                           (and quoted? (= c 92))
+                           (do (when escaped? (.append field (char c)))
+                               (recur record true (not escaped?) true))
+                           :else
+                           (do (when escaped? (.append field (char 92)))
+                               (.append field (char c))
+                               (recur record quoted? false true)))))))
+        pending (volatile! ::unread)
+        peek-row (fn [] (if (= ::unread @pending) (vreset! pending (next-row)) @pending))
+        iter (reify Iterator
+               (hasNext [_] (some? (peek-row)))
+               (next [_]
+                 (let [row (peek-row)]
+                   (when (nil? row) (throw (NoSuchElementException.)))
+                   (vreset! pending ::unread)
+                   row)))]
+    (reify Iterable (iterator [_] iter)))))

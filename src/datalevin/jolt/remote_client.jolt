@@ -1,0 +1,238 @@
+(ns datalevin.jolt.remote-client
+  (:refer-clojure :exclude [uri?])
+  (:require [clojure.string :as str]
+            [datalevin.jolt.prepared :as prepared]
+            [datalevin.jolt.remote-wire :as wire])
+  (:import [java.net InetSocketAddress Socket URI]
+           [java.util.concurrent ArrayBlockingQueue TimeUnit]))
+
+(declare db close!)
+
+(def ^:dynamic ^:private *scoped-session* nil)
+
+(deftype Session [socket streams live])
+
+(deftype Handle [session peers available timeout-ms kind closed]
+  clojure.lang.IDeref
+  (deref [this] (db this))
+  java.io.Closeable
+  (close [this] (close! this)))
+
+(deftype View [session token details live-scope]
+  clojure.lang.ILookup
+  (valAt [_ k] (get details k))
+  (valAt [_ k not-found] (get details k not-found)))
+
+(deftype Transaction [session valid owner]
+  clojure.lang.IDeref
+  (deref [this] (db this)))
+
+(defn uri? [path] (and (string? path) (str/starts-with? path "dtlv://")))
+(defn handle? [value] (instance? Handle value))
+(defn view? [value] (instance? View value))
+(defn tx? [value] (instance? Transaction value))
+(defn datalog? [value] (or (tx? value) (and (handle? value) (= :datalog (.-kind ^Handle value)))))
+
+(defn- disconnect! [^Session session]
+  (when (compare-and-set! (.-live session) true false)
+    (.close ^Socket (.-socket session))))
+
+(defn- exchange! [^Session session request]
+  (when-not @(.-live session)
+    (throw (ex-info "Remote session is closed" {:error :remote/closed})))
+  (try
+    (let [streams (.-streams session)]
+      (wire/write! streams request)
+      (if (:string-page request)
+        (wire/read! streams wire/max-frame-bytes true)
+        (wire/read! streams)))
+    (catch Exception e
+      (disconnect! session)
+      (throw (ex-info "Remote transport failed"
+                      {:error :remote/transport :operation (:op request)
+                       :detail (ex-message e)}
+                      e)))))
+
+(defn- session-of [value]
+  (cond
+    (handle? value)
+    (let [handle ^Handle value]
+      (when @(.-closed handle)
+        (throw (ex-info "Remote handle is closed" {:error :remote/closed})))
+      (.-session handle))
+    (view? value)
+    (let [scope (.-live-scope ^View value)]
+      (when (and scope (not @scope))
+        (throw (ex-info "Remote database scope has ended" {:error :remote/scope})))
+      (.-session ^View value))
+    (tx? value)
+    (let [tx ^Transaction value]
+      (when-not (and @(.-valid tx) (identical? (.-owner tx) (Thread/currentThread)))
+        (throw (ex-info "Remote write transaction is inactive" {:error :remote/scope})))
+      (.-session tx))
+    :else (throw (ex-info "Expected a remote handle" {:error :remote/handle}))))
+
+(def ^:private pooled-kv-reads
+  #{:get-value :get-range :get-first-n :list-dbis :stat :entries :get-env-flags :txlog-watermarks})
+
+(defn- on-session [session request]
+  (locking session (wire/result (exchange! session request))))
+
+(defn call! [target op & args]
+  (let [session (session-of target)
+        kv? (and (handle? target) (= :kv (.-kind ^Handle target)))
+        request (cond-> {:op op :args args :view (when (view? target) (.-token ^View target))}
+                  (and kv? (= op :get-first-n)
+                       (= :string (nth args 3 nil)) (= :data (nth args 4 nil))
+                       (not (nth args 5 nil)))
+                  (assoc :string-page :nippy-v1))
+        available (when (and kv? (pooled-kv-reads op) (nil? *scoped-session*))
+                    (.-available ^Handle target))]
+    (if available
+      (let [^ArrayBlockingQueue queue available
+            ^Session lease (.poll queue (.-timeout-ms ^Handle target) TimeUnit/MILLISECONDS)]
+        (when-not lease
+          (throw (ex-info "Timed out waiting for a remote read session" {:error :remote/pool-timeout})))
+        (try
+          (session-of target)
+          (on-session lease request)
+          (finally (when @(.-live lease) (.offer queue lease)))))
+      (on-session session request))))
+
+(defn- uri-options [s]
+  (let [uri (try (URI. s)
+                 (catch Exception _ (throw (ex-info "Malformed remote URI" {:error :remote/uri}))))
+        host (.getHost uri)
+        path (.getPath uri)
+        info (.getUserInfo uri)
+        [user password] (when info (str/split info #":" 2))]
+    (when-not (and (= "dtlv" (.getScheme uri)) (#{"localhost" "127.0.0.1"} host)
+                   (seq user) (seq password) path
+                   (re-matches #"/[A-Za-z0-9][A-Za-z0-9_-]{0,63}" path)
+                   (nil? (.getRawQuery uri)) (nil? (.getRawFragment uri)))
+      (throw (ex-info "Expected a loopback dtlv URI with credentials and a store name"
+                      {:error :remote/uri})))
+    {:port (let [n (.getPort uri)] (if (neg? n) 8898 n))
+     :user user :password password :store (subs path 1)}))
+
+(defn- client-options [kind options]
+  (let [{:keys [pool-size read-cache-limit time-out] :as client} (:client-opts options)
+        size (or pool-size 1)
+        ms (or time-out
+               (some-> (System/getenv "DATALEVIN_JOLT_REMOTE_TIMEOUT_MS") parse-long)
+               wire/default-timeout-ms)]
+    (when-not (and (or (nil? client) (map? client))
+                   (every? #{:pool-size :read-cache-limit :time-out} (keys client))
+                   (integer? size) (<= 1 size (if (= kind :kv) 63 1))
+                   (or (nil? read-cache-limit) (= 0 read-cache-limit))
+                   (integer? ms) (<= 1 ms Integer/MAX_VALUE))
+      (throw (ex-info "Unsupported remote pool, cache, or timeout option"
+                      {:error :remote/client-options})))
+    [size ms]))
+
+(defn- connect! [{:keys [port user password store]} ms kind schema options]
+  (let [socket (Socket.)]
+    (try
+      (.connect socket (InetSocketAddress. "127.0.0.1" port) (min 10000 ms))
+      (.setSoTimeout socket ms)
+      (let [session (Session. socket (wire/streams socket) (atom true))]
+        (on-session session {:op :login :args [wire/version user password]})
+        (on-session session {:op :open :args [store kind schema options]})
+        session)
+      (catch Throwable e (.close socket) (throw e)))))
+
+(defn open! [path kind schema options]
+  (let [address (uri-options path)
+        [size ms] (client-options kind options)
+        sessions (volatile! [])]
+    (try
+      (dotimes [_ (if (= 1 size) 1 (inc size))]
+        (vswap! sessions conj (connect! address ms kind schema options)))
+      (let [[session & peers] @sessions
+            ;; The owner socket stays available to writes and session-local
+            ;; prepared operations even while the read peers are busy.
+            available (when (seq peers)
+                        (let [queue (ArrayBlockingQueue. (count peers) true)]
+                          (doseq [peer peers] (.add queue peer))
+                          queue))]
+        (Handle. session peers available ms kind (atom false)))
+      (catch Throwable e
+        (doseq [session @sessions] (disconnect! session))
+        (throw e)))))
+
+(defn closed? [^Handle handle]
+  (or @(.-closed handle) (not @(.-live ^Session (.-session handle)))))
+
+(defn close! [^Handle handle]
+  (when (identical? *scoped-session* (.-session handle))
+    (throw (ex-info "Cannot close a remote handle from its active scope" {:error :remote/scope})))
+  (when (compare-and-set! (.-closed handle) false true)
+    (let [failure (volatile! nil)]
+      (doseq [^Session session (conj (vec (.-peers handle)) (.-session handle))]
+        (try
+          (when @(.-live session) (on-session session {:op :close}))
+          (catch Exception e (when-not @failure (vreset! failure e)))
+          (finally (disconnect! session))))
+      (when-let [e @failure] (throw e))))
+  nil)
+
+(defn- view [target {:keys [token details]} scope]
+  (View. (session-of target) token details scope))
+
+(defn db [target]
+  (view target (call! target :db) (when (tx? target) (.-valid ^Transaction target))))
+
+(defn close-db [^View snapshot]
+  (call! snapshot :release-view)
+  nil)
+
+(defn report [target forms meta]
+  (let [result (call! target :transact forms meta)
+        scope (when (tx? target) (.-valid ^Transaction target))]
+    (-> result
+        (update :db-before #(view target % scope))
+        (update :db-after #(view target % scope)))))
+
+(defn prepare-q [^View snapshot query]
+  (let [id (call! snapshot :prepare-q query)
+        execute (fn [target inputs] (call! target :execute-q id inputs))]
+    (prepared/prepared-read #(execute snapshot %)
+                            (fn [target inputs] (execute target inputs)))))
+
+(defn prepare-kv [handle dbi & types]
+  (let [id (apply call! handle :prepare-kv dbi types)]
+    (prepared/prepared-read #(call! handle :execute-kv id %))))
+
+(defn- scoped
+  [target op args callback wrap]
+  (let [session (session-of target)]
+    (locking session
+      (let [opened (wire/result (exchange! session {:op op :args args}))
+            active (atom true)]
+        (try
+          (let [value (try
+                        (binding [*scoped-session* session]
+                          (callback (wrap opened active)))
+                        (catch Throwable e
+                          (try (wire/result (exchange! session {:op :scope-abort}))
+                               (catch Exception _ (disconnect! session)))
+                          (throw e)))]
+            (wire/result (exchange! session {:op :scope-finish}))
+            value)
+          (finally (reset! active false)))))))
+
+(defn with-db [handle f]
+  (scoped handle :with-db nil f #(view handle %1 %2)))
+
+(defn with-transaction [handle options f]
+  (if (tx? handle)
+    (do (session-of handle) (f handle))
+    (scoped handle :with-transaction [options] f
+            (fn [_ active] (Transaction. (session-of handle) active (Thread/currentThread))))))
+
+(defn update-kv [handle name key f kt vt & args]
+  (scoped handle :update-kv [name key kt vt]
+          (fn [prior]
+            (call! handle :update-value (apply f prior args))
+            :transacted)
+          (fn [prior _] prior)))

@@ -1,0 +1,148 @@
+{
+  "commit": "20dff38bee88288057cf35edc9e46abb64e1c27d",
+  "order": [
+    [
+      "32MiB",
+      "1MiB"
+    ],
+    [
+      "1MiB",
+      "32MiB"
+    ],
+    [
+      "32MiB",
+      "1MiB"
+    ],
+    [
+      "1MiB",
+      "32MiB"
+    ]
+  ],
+  "series": {
+    "32MiB": {
+      "bytes_per_group": 33554432,
+      "median_s": 6.8763695,
+      "peak_bytes": {
+        "physical_footprint_bytes": 290770076.0,
+        "resident_bytes": 3038552064.0
+      },
+      "observations": [
+        {
+          "seconds": 6.889562,
+          "peak_bytes": {
+            "resident_bytes": 3038298112,
+            "physical_footprint_bytes": 290507920
+          },
+          "page_faults": 2,
+          "kernel_peak_footprint_bytes": 290540688
+        },
+        {
+          "seconds": 6.881765,
+          "peak_bytes": {
+            "resident_bytes": 3035316224,
+            "physical_footprint_bytes": 287558848
+          },
+          "page_faults": 0,
+          "kernel_peak_footprint_bytes": 287591616
+        },
+        {
+          "seconds": 6.857876,
+          "peak_bytes": {
+            "resident_bytes": 3040002048,
+            "physical_footprint_bytes": 292244672
+          },
+          "page_faults": 2,
+          "kernel_peak_footprint_bytes": 292277440
+        },
+        {
+          "seconds": 6.870974,
+          "peak_bytes": {
+            "resident_bytes": 3038806016,
+            "physical_footprint_bytes": 291032232
+          },
+          "page_faults": 0,
+          "kernel_peak_footprint_bytes": 291065000
+        }
+      ],
+      "open_passes_s": {
+        "warm": 7.080357,
+        "pass1": 5.664478,
+        "pass2": 5.706078
+      },
+      "open_process_peak_bytes": {
+        "resident_bytes": 3036971008,
+        "physical_footprint_bytes": 289180840
+      },
+      "jvm_time_ratio": 7.137703777843818,
+      "jvm_physical_ratio": 8.820823061586296,
+      "jvm_rss_ratio": 2.596141454826821
+    },
+    "1MiB": {
+      "bytes_per_group": 1048576,
+      "median_s": 7.38827,
+      "peak_bytes": {
+        "physical_footprint_bytes": 247671928.0,
+        "resident_bytes": 2995478528.0
+      },
+      "observations": [
+        {
+          "seconds": 7.373202,
+          "peak_bytes": {
+            "resident_bytes": 2993684480,
+            "physical_footprint_bytes": 245877880
+          },
+          "page_faults": 0,
+          "kernel_peak_footprint_bytes": 245910648
+        },
+        {
+          "seconds": 7.463607,
+          "peak_bytes": {
+            "resident_bytes": 2993618944,
+            "physical_footprint_bytes": 245812344
+          },
+          "page_faults": 0,
+          "kernel_peak_footprint_bytes": 249545424
+        },
+        {
+          "seconds": 7.403338,
+          "peak_bytes": {
+            "resident_bytes": 2997272576,
+            "physical_footprint_bytes": 249465976
+          },
+          "page_faults": 0,
+          "kernel_peak_footprint_bytes": 249627344
+        },
+        {
+          "seconds": 7.364825,
+          "peak_bytes": {
+            "resident_bytes": 2998124544,
+            "physical_footprint_bytes": 250317944
+          },
+          "page_faults": 0,
+          "kernel_peak_footprint_bytes": 250350712
+        }
+      ],
+      "open_passes_s": {
+        "warm": 7.558939,
+        "pass1": 6.375052,
+        "pass2": 6.280637
+      },
+      "open_process_peak_bytes": {
+        "resident_bytes": 3014295552,
+        "physical_footprint_bytes": 266505384
+      },
+      "jvm_time_ratio": 6.643163901427533,
+      "jvm_physical_ratio": 10.355761400621875,
+      "jvm_rss_ratio": 2.633472716383297
+    }
+  },
+  "measured_passes": 14,
+  "measured_relations": 1582,
+  "paired_seconds": [
+    0.4836400000000003,
+    0.581842,
+    0.5454619999999997,
+    0.4938509999999994
+  ],
+  "native_library_sha256": "fc9697e33a3877ea74f68fba3c5f90c2afbd7a2e9d56ea33084df656c54a7f0d"
+}

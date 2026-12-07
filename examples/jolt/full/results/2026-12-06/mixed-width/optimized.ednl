@@ -1,0 +1,340 @@
+{:format :jolt/job-capture-v1, :facts 277878454, :queries 113, :phases [:warm :retained-1 :retained-2]}
+{:phase :warm, :query q-10a, :elapsed-ns 187469000, :rows (["Actor" "12 Rounds"])}
+{:phase :warm, :query q-10b, :elapsed-ns 50448000, :rows ()}
+{:phase :warm, :query q-10c, :elapsed-ns 165802000, :rows (["Himself" "Evil Eyes: Behind the Scenes"])}
+{:phase :warm, :query q-11a, :elapsed-ns 41116000, :rows (["Churchill Films" "followed by" "Batman Beyond"])}
+{:phase :warm, :query q-11b, :elapsed-ns 12143000, :rows (["Filmlance International AB" "follows" "The Money Man"])}
+{:phase :warm, :query q-11c, :elapsed-ns 15390000, :rows (["20th Century Fox Home Entertainment" "(1997-2002) (worldwide) (all media)" "24"])}
+{:phase :warm, :query q-11d, :elapsed-ns 22147000, :rows (["13th Street" "(1954) (UK) (TV)" "...denn sie wissen nicht, was sie tun"])}
+{:phase :warm, :query q-12a, :elapsed-ns 130252000, :rows (["10th Grade Reunion Films" "8.1" "3:20"])}
+{:phase :warm, :query q-12b, :elapsed-ns 23084000, :rows (["$10,000" "Birdemic: Shock and Terror"])}
+{:phase :warm, :query q-12c, :elapsed-ns 158827000, :rows (["\"Oh That Gus!\"" "7.1" "$1.11"])}
+{:phase :warm, :query q-13a, :elapsed-ns 186193000, :rows (["Afghanistan:24 June 2012" "1.0" "&Me"])}
+{:phase :warm, :query q-13b, :elapsed-ns 71866000, :rows (["501audio" "1.8" "5 Time Champion"])}
+{:phase :warm, :query q-13c, :elapsed-ns 62573000, :rows (["DL Sites" "1.8" "Champion"])}
+{:phase :warm, :query q-13d, :elapsed-ns 95682000, :rows (["\"O\" Films" "1.0" "#54 Meets #47"])}
+{:phase :warm, :query q-14a, :elapsed-ns 56480000, :rows (["1.0" "$lowdown"])}
+{:phase :warm, :query q-14b, :elapsed-ns 36207000, :rows (["6.4" "Of Dolls and Murder"])}
+{:phase :warm, :query q-14c, :elapsed-ns 89091000, :rows (["1.0" "$lowdown"])}
+{:phase :warm, :query q-15a, :elapsed-ns 112826000, :rows (["USA:1 June 2007" "Battlestar Galactica: The Resistance"])}
+{:phase :warm, :query q-15b, :elapsed-ns 62624000, :rows (["USA:27 April 2007" "RoboCop vs Terminator"])}
+{:phase :warm, :query q-15c, :elapsed-ns 54148000, :rows (["USA:1 April 2003" "24: Day Six - Debrief"])}
+{:phase :warm, :query q-15d, :elapsed-ns 59460000, :rows (["(Not So) Instant Photo" "06/05"])}
+{:phase :warm, :query q-16a, :elapsed-ns 77208000, :rows (["Adams, Stan" "Carol Burnett vs. Anthony Perkins"])}
+{:phase :warm, :query q-16b, :elapsed-ns 336467000, :rows (["!!!, Toy" "& Teller"])}
+{:phase :warm, :query q-16c, :elapsed-ns 83051000, :rows (["\"Brooklyn\" Tony Danza" "(#1.5)"])}
+{:phase :warm, :query q-16d, :elapsed-ns 39991000, :rows (["\"Brooklyn\" Tony Danza" "(#1.5)"])}
+{:phase :warm, :query q-17a, :elapsed-ns 562451000, :rows (["B, Khaz"])}
+{:phase :warm, :query q-17b, :elapsed-ns 257461000, :rows (["Z'Dar, Robert"])}
+{:phase :warm, :query q-17c, :elapsed-ns 107843000, :rows (["X'Volaitis, John"])}
+{:phase :warm, :query q-17d, :elapsed-ns 263276000, :rows (["Abrahamsson, Bertil"])}
+{:phase :warm, :query q-17e, :elapsed-ns 269184000, :rows (["$hort, Too"])}
+{:phase :warm, :query q-17f, :elapsed-ns 294265000, :rows (["'El Galgo PornoStar', Blanquito"])}
+{:phase :warm, :query q-18a, :elapsed-ns 250656000, :rows (["$1,000" "10" "40 Days and 40 Nights"])}
+{:phase :warm, :query q-18b, :elapsed-ns 57491000, :rows (["Horror" "8.1" "Agorable"])}
+{:phase :warm, :query q-18c, :elapsed-ns 290931000, :rows (["Action" "10" "#PostModem"])}
+{:phase :warm, :query q-19a, :elapsed-ns 325320000, :rows (["Angeline, Moriah" "Blue Harvest"])}
+{:phase :warm, :query q-19b, :elapsed-ns 146389000, :rows (["Jolie, Angelina" "Kung Fu Panda"])}
+{:phase :warm, :query q-19c, :elapsed-ns 259776000, :rows (["Alborg, Ana Esther" ".hack//Akusei heni vol. 2"])}
+{:phase :warm, :query q-19d, :elapsed-ns 142760000, :rows (["Aaron, Caroline" "$9.99"])}
+{:phase :warm, :query q-1a, :elapsed-ns 5748000, :rows (["(A Warner Bros.-First National Picture) (presents)" "A Clockwork Orange" 1934])}
+{:phase :warm, :query q-1b, :elapsed-ns 4390000, :rows (["(Set Decoration Rentals) (uncredited)" "Disaster Movie" 2008])}
+{:phase :warm, :query q-1c, :elapsed-ns 4241000, :rows (["(co-production)" "Intouchables" 2011])}
+{:phase :warm, :query q-1d, :elapsed-ns 4221000, :rows (["(Set Decoration Rentals) (uncredited)" "Disaster Movie" 2004])}
+{:phase :warm, :query q-20a, :elapsed-ns 673816000, :rows (["Disaster Movie"])}
+{:phase :warm, :query q-20b, :elapsed-ns 69561000, :rows (["Iron Man"])}
+{:phase :warm, :query q-20c, :elapsed-ns 64292000, :rows (["Abell, Alistair" "...And Then I..."])}
+{:phase :warm, :query q-21a, :elapsed-ns 55685000, :rows (["Det Danske Filminstitut" "followed by" "Der Serienkiller - Klinge des Todes"])}
+{:phase :warm, :query q-21b, :elapsed-ns 16810000, :rows (["Filmlance International AB" "followed by" "Hämndens pris"])}
+{:phase :warm, :query q-21c, :elapsed-ns 13623000, :rows (["Churchill Films" "followed by" "Batman Beyond"])}
+{:phase :warm, :query q-22a, :elapsed-ns 65222000, :rows (["01 Distribution" "2.1" "12 Rounds"])}
+{:phase :warm, :query q-22b, :elapsed-ns 56216000, :rows (["Boll Kino Beteiligungs GmbH & Co. KG" "3.0" "A Small Act"])}
+{:phase :warm, :query q-22c, :elapsed-ns 76439000, :rows (["01 Distribution" "1.9" "(#1.1)"])}
+{:phase :warm, :query q-22d, :elapsed-ns 68898000, :rows (["01 Distribution" "1.6" "(#1.1)"])}
+{:phase :warm, :query q-23a, :elapsed-ns 24391000, :rows (["movie" "The Analysts"])}
+{:phase :warm, :query q-23b, :elapsed-ns 19725000, :rows (["movie" "The Big Mope"])}
+{:phase :warm, :query q-23c, :elapsed-ns 23123000, :rows (["movie" "Dirt Merchant"])}
+{:phase :warm, :query q-24a, :elapsed-ns 51138000, :rows (["Additional Voices" "Baker, Andrea" "Baiohazâdo 6"])}
+{:phase :warm, :query q-24b, :elapsed-ns 49873000, :rows (["Tigress" "Jolie, Angelina" "Kung Fu Panda 2"])}
+{:phase :warm, :query q-25a, :elapsed-ns 215975000, :rows (["10" "Abdallah, Damon" "-- And Now the Screaming Starts!"])}
+{:phase :warm, :query q-25b, :elapsed-ns 145989000, :rows (["138" "Campbell, Jeremiah" "Vampire Boys"])}
+{:phase :warm, :query q-25c, :elapsed-ns 237543000, :rows (["Action" "10" "Aakeson, Kim Fupz" "$"])}
+{:phase :warm, :query q-26a, :elapsed-ns 28032000, :rows (["'Agua' Man" "7.1" "Acereda, Hermie" "3:10 to Yuma"])}
+{:phase :warm, :query q-26b, :elapsed-ns 19977000, :rows (["Bank Manager" "8.2" "Inception"])}
+{:phase :warm, :query q-26c, :elapsed-ns 33187000, :rows (["'Agua' Man" "1.9" "12 Rounds"])}
+{:phase :warm, :query q-27a, :elapsed-ns 14225000, :rows (["Det Danske Filminstitut" "followed by" "Spår i mörker"])}
+{:phase :warm, :query q-27b, :elapsed-ns 15477000, :rows (["Filmlance International AB" "followed by" "Vita nätter"])}
+{:phase :warm, :query q-27c, :elapsed-ns 14747000, :rows (["Det Danske Filminstitut" "followed by" "Spår i mörker"])}
+{:phase :warm, :query q-28a, :elapsed-ns 31533000, :rows (["01 Distribuzione" "2.9" "(#1.1)"])}
+{:phase :warm, :query q-28b, :elapsed-ns 34135000, :rows (["20th Century Fox" "6.6" "(#1.1)"])}
+{:phase :warm, :query q-28c, :elapsed-ns 31798000, :rows (["01 Distribuzione" "1.9" "(#1.1)"])}
+{:phase :warm, :query q-29a, :elapsed-ns 101532000, :rows (["Andrews, Julie"])}
+{:phase :warm, :query q-29b, :elapsed-ns 74288000, :rows (["Andrews, Julie"])}
+{:phase :warm, :query q-29c, :elapsed-ns 84859000, :rows (["Lola" "Andrews, Julie" "Hoodwinked!"])}
+{:phase :warm, :query q-2a, :elapsed-ns 24044000, :rows (["'Doc'"])}
+{:phase :warm, :query q-2b, :elapsed-ns 14983000, :rows (["'Doc'"])}
+{:phase :warm, :query q-2c, :elapsed-ns 8817000, :rows ()}
+{:phase :warm, :query q-2d, :elapsed-ns 27984000, :rows (["& Teller"])}
+{:phase :warm, :query q-30a, :elapsed-ns 70422000, :rows (["Horror" "100356" "Abrams, J.J." "16 Blocks"])}
+{:phase :warm, :query q-30b, :elapsed-ns 30185000, :rows (["Horror" "194782" "Shannon, Damian" "Freddy vs. Jason"])}
+{:phase :warm, :query q-30c, :elapsed-ns 177665000, :rows (["Action" "100356" "Abernathy, Lewis" "$"])}
+{:phase :warm, :query q-31a, :elapsed-ns 180488000, :rows (["Horror" "1040" "Agnew, Jim" "2001 Maniacs"])}
+{:phase :warm, :query q-31b, :elapsed-ns 39557000, :rows (["Horror" "129755" "Bousman, Darren Lynn" "Saw"])}
+{:phase :warm, :query q-31c, :elapsed-ns 184846000, :rows (["Action" "1008" "Abraham, Brad" "11:14"])}
+{:phase :warm, :query q-32a, :elapsed-ns 4303000, :rows ()}
+{:phase :warm, :query q-32b, :elapsed-ns 4568000, :rows (["alternate language version of" "12 oz. Mouse" "'Angel': Season 2 Overview"])}
+{:phase :warm, :query q-33a, :elapsed-ns 20998000, :rows (["495 Productions" "495 Productions" "3.3" "2.7" "A Double Shot at Love" "A Shot at Love with Tila Tequila"])}
+{:phase :warm, :query q-33b, :elapsed-ns 19701000, :rows (["MTV Netherlands" "495 Productions" "3.3" "2.7" "A Double Shot at Love" "A Shot at Love with Tila Tequila"])}
+{:phase :warm, :query q-33c, :elapsed-ns 21169000, :rows (["2BE" "495 Productions" "1.3" "1.0" "A Double Shot at Love" "A Double Shot at Love"])}
+{:phase :warm, :query q-3a, :elapsed-ns 332882000, :rows (["2 Days in New York"])}
+{:phase :warm, :query q-3b, :elapsed-ns 8111000, :rows (["300: Rise of an Empire"])}
+{:phase :warm, :query q-3c, :elapsed-ns 408464000, :rows (["& Teller 2"])}
+{:phase :warm, :query q-4a, :elapsed-ns 26801000, :rows (["5.1" "& Teller 2"])}
+{:phase :warm, :query q-4b, :elapsed-ns 19058000, :rows (["9.1" "Batman: Arkham City"])}
+{:phase :warm, :query q-4c, :elapsed-ns 24701000, :rows (["2.1" "& Teller 2"])}
+{:phase :warm, :query q-5a, :elapsed-ns 8264000, :rows ()}
+{:phase :warm, :query q-5b, :elapsed-ns 7769000, :rows ()}
+{:phase :warm, :query q-5c, :elapsed-ns 102765000, :rows (["11,830,420"])}
+{:phase :warm, :query q-6a, :elapsed-ns 6987000, :rows (["Downey Jr., Robert" "Iron Man 3"])}
+{:phase :warm, :query q-6b, :elapsed-ns 16445000, :rows (["based-on-comic" "Downey Jr., Robert" "The Avengers 2"])}
+{:phase :warm, :query q-6c, :elapsed-ns 3219000, :rows (["Downey Jr., Robert" "The Avengers 2"])}
+{:phase :warm, :query q-6d, :elapsed-ns 208270000, :rows (["based-on-comic" "Downey Jr., Robert" "2008 MTV Movie Awards"])}
+{:phase :warm, :query q-6e, :elapsed-ns 5852000, :rows (["Downey Jr., Robert" "Iron Man 3"])}
+{:phase :warm, :query q-6f, :elapsed-ns 214989000, :rows (["based-on-comic" "\"Steff\", Stefanie Oxmann Mcgaha" "& Teller 2"])}
+{:phase :warm, :query q-7a, :elapsed-ns 607941000, :rows (["Antonioni, Michelangelo" "Dressed to Kill"])}
+{:phase :warm, :query q-7b, :elapsed-ns 23151000, :rows (["De Palma, Brian" "Dressed to Kill"])}
+{:phase :warm, :query q-7c, :elapsed-ns 174092000, :rows (["50 Cent" "\"Boo\" Arnold was born Earl Arnold in Hattiesburg, Mississippi in 1966. His father gave him the nickname 'Boo' early in life and it stuck through grade school, high school, and college. He is still known as \"Boo\" to family and friends.  Raised in central Texas, Arnold played baseball at Texas Tech University where he graduated with a BA in Advertising and Marketing. While at Texas Tech he was also a member of the Texas Epsilon chapter of Phi Delta Theta fraternity. After college he worked with Young Life, an outreach to high school students, in San Antonio, Texas.  While with Young Life Arnold began taking extension courses through Fuller Theological Seminary and ultimately went full-time to Gordon-Conwell Theological Seminary in Boston, Massachusetts. At Gordon-Conwell he completed a Master's Degree in Divinity studying Theology, Philosophy, Church History, Biblical Languages (Hebrew & Greek), and Exegetical Methods. Following seminary he was involved with reconciliation efforts in the former Yugoslavia shortly after the war ended there in1995.  Arnold started acting in his early thirties in Texas. After an encouraging visit to Los Angeles where he spent time with childhood friend George Eads (of CSI Las Vegas) he decided to move to Los Angeles in 2001 to pursue acting full-time. While in Los Angeles he has studied acting with Judith Weston at Judith Weston Studio for Actors and Directors.  Arnold's acting career has been one of steady development, booking co-star and guest-star roles in nighttime television. He guest-starred opposite of Jane Seymour on the night time television drama Justice. He played the lead, Michael Hollister, in the film The Seer, written and directed by Patrick Masset (Friday Night Lights).  He was nominated Best Actor in the168 Film Festival for the role of Phil Stevens in the short-film Useless. In Useless he played a US Marshal who must choose between mercy and justice as he confronts the man who murdered his father. Arnold's performance in Useless confirmed his ability to carry lead roles, and he continues to work toward solidifying himself as a male lead in film and television.  Arnold married fellow Texan Stacy Rudd of San Antonio in 2003 and they are now raising their three children in the Los Angeles area."])}
+{:phase :warm, :query q-8a, :elapsed-ns 87895000, :rows (["Chambers, Linda" ".hack//Quantum"])}
+{:phase :warm, :query q-8b, :elapsed-ns 87288000, :rows (["Chambers, Linda" "Dragon Ball Z: Shin Budokai"])}
+{:phase :warm, :query q-8c, :elapsed-ns 137677000, :rows (["\"A.J.\"" "#1 Cheerleader Camp"])}
+{:phase :warm, :query q-8d, :elapsed-ns 53776000, :rows (["\"Jenny from the Block\"" "#1 Cheerleader Camp"])}
+{:phase :warm, :query q-9a, :elapsed-ns 88436000, :rows (["AJ" "Airport Announcer" "Blue Harvest"])}
+{:phase :warm, :query q-9b, :elapsed-ns 65937000, :rows (["AJ" "Airport Announcer" "Bassett, Angela" "Blue Harvest"])}
+{:phase :warm, :query q-9c, :elapsed-ns 84696000, :rows (["'Annette'" "2nd Balladeer" "Alborg, Ana Esther" "(1975-01-20)"])}
+{:phase :warm, :query q-9d, :elapsed-ns 90959000, :rows (["!!!, Toy" "\"Cockamamie's\" Salesgirl" "Aaron, Caroline" "$15,000.00 Error"])}
+{:phase :retained-1, :query q-10a, :elapsed-ns 52145000, :rows (["Actor" "12 Rounds"])}
+{:phase :retained-1, :query q-10b, :elapsed-ns 51077000, :rows ()}
+{:phase :retained-1, :query q-10c, :elapsed-ns 159175000, :rows (["Himself" "Evil Eyes: Behind the Scenes"])}
+{:phase :retained-1, :query q-11a, :elapsed-ns 11000000, :rows (["Churchill Films" "followed by" "Batman Beyond"])}
+{:phase :retained-1, :query q-11b, :elapsed-ns 11089000, :rows (["Filmlance International AB" "follows" "The Money Man"])}
+{:phase :retained-1, :query q-11c, :elapsed-ns 14779000, :rows (["20th Century Fox Home Entertainment" "(1997-2002) (worldwide) (all media)" "24"])}
+{:phase :retained-1, :query q-11d, :elapsed-ns 14528000, :rows (["13th Street" "(1954) (UK) (TV)" "...denn sie wissen nicht, was sie tun"])}
+{:phase :retained-1, :query q-12a, :elapsed-ns 31911000, :rows (["10th Grade Reunion Films" "8.1" "3:20"])}
+{:phase :retained-1, :query q-12b, :elapsed-ns 22095000, :rows (["$10,000" "Birdemic: Shock and Terror"])}
+{:phase :retained-1, :query q-12c, :elapsed-ns 45855000, :rows (["\"Oh That Gus!\"" "7.1" "$1.11"])}
+{:phase :retained-1, :query q-13a, :elapsed-ns 87889000, :rows (["Afghanistan:24 June 2012" "1.0" "&Me"])}
+{:phase :retained-1, :query q-13b, :elapsed-ns 67979000, :rows (["501audio" "1.8" "5 Time Champion"])}
+{:phase :retained-1, :query q-13c, :elapsed-ns 65274000, :rows (["DL Sites" "1.8" "Champion"])}
+{:phase :retained-1, :query q-13d, :elapsed-ns 97042000, :rows (["\"O\" Films" "1.0" "#54 Meets #47"])}
+{:phase :retained-1, :query q-14a, :elapsed-ns 42854000, :rows (["1.0" "$lowdown"])}
+{:phase :retained-1, :query q-14b, :elapsed-ns 35744000, :rows (["6.4" "Of Dolls and Murder"])}
+{:phase :retained-1, :query q-14c, :elapsed-ns 59350000, :rows (["1.0" "$lowdown"])}
+{:phase :retained-1, :query q-15a, :elapsed-ns 34503000, :rows (["USA:1 June 2007" "Battlestar Galactica: The Resistance"])}
+{:phase :retained-1, :query q-15b, :elapsed-ns 20425000, :rows (["USA:27 April 2007" "RoboCop vs Terminator"])}
+{:phase :retained-1, :query q-15c, :elapsed-ns 35808000, :rows (["USA:1 April 2003" "24: Day Six - Debrief"])}
+{:phase :retained-1, :query q-15d, :elapsed-ns 35409000, :rows (["(Not So) Instant Photo" "06/05"])}
+{:phase :retained-1, :query q-16a, :elapsed-ns 17601000, :rows (["Adams, Stan" "Carol Burnett vs. Anthony Perkins"])}
+{:phase :retained-1, :query q-16b, :elapsed-ns 253120000, :rows (["!!!, Toy" "& Teller"])}
+{:phase :retained-1, :query q-16c, :elapsed-ns 40953000, :rows (["\"Brooklyn\" Tony Danza" "(#1.5)"])}
+{:phase :retained-1, :query q-16d, :elapsed-ns 39645000, :rows (["\"Brooklyn\" Tony Danza" "(#1.5)"])}
+{:phase :retained-1, :query q-17a, :elapsed-ns 269056000, :rows (["B, Khaz"])}
+{:phase :retained-1, :query q-17b, :elapsed-ns 261729000, :rows (["Z'Dar, Robert"])}
+{:phase :retained-1, :query q-17c, :elapsed-ns 83833000, :rows (["X'Volaitis, John"])}
+{:phase :retained-1, :query q-17d, :elapsed-ns 261432000, :rows (["Abrahamsson, Bertil"])}
+{:phase :retained-1, :query q-17e, :elapsed-ns 253956000, :rows (["$hort, Too"])}
+{:phase :retained-1, :query q-17f, :elapsed-ns 287707000, :rows (["'El Galgo PornoStar', Blanquito"])}
+{:phase :retained-1, :query q-18a, :elapsed-ns 224525000, :rows (["$1,000" "10" "40 Days and 40 Nights"])}
+{:phase :retained-1, :query q-18b, :elapsed-ns 24989000, :rows (["Horror" "8.1" "Agorable"])}
+{:phase :retained-1, :query q-18c, :elapsed-ns 274659000, :rows (["Action" "10" "#PostModem"])}
+{:phase :retained-1, :query q-19a, :elapsed-ns 254988000, :rows (["Angeline, Moriah" "Blue Harvest"])}
+{:phase :retained-1, :query q-19b, :elapsed-ns 133677000, :rows (["Jolie, Angelina" "Kung Fu Panda"])}
+{:phase :retained-1, :query q-19c, :elapsed-ns 257701000, :rows (["Alborg, Ana Esther" ".hack//Akusei heni vol. 2"])}
+{:phase :retained-1, :query q-19d, :elapsed-ns 142416000, :rows (["Aaron, Caroline" "$9.99"])}
+{:phase :retained-1, :query q-1a, :elapsed-ns 4436000, :rows (["(A Warner Bros.-First National Picture) (presents)" "A Clockwork Orange" 1934])}
+{:phase :retained-1, :query q-1b, :elapsed-ns 4272000, :rows (["(Set Decoration Rentals) (uncredited)" "Disaster Movie" 2008])}
+{:phase :retained-1, :query q-1c, :elapsed-ns 4178000, :rows (["(co-production)" "Intouchables" 2011])}
+{:phase :retained-1, :query q-1d, :elapsed-ns 4049000, :rows (["(Set Decoration Rentals) (uncredited)" "Disaster Movie" 2004])}
+{:phase :retained-1, :query q-20a, :elapsed-ns 268383000, :rows (["Disaster Movie"])}
+{:phase :retained-1, :query q-20b, :elapsed-ns 27944000, :rows (["Iron Man"])}
+{:phase :retained-1, :query q-20c, :elapsed-ns 24703000, :rows (["Abell, Alistair" "...And Then I..."])}
+{:phase :retained-1, :query q-21a, :elapsed-ns 13850000, :rows (["Det Danske Filminstitut" "followed by" "Der Serienkiller - Klinge des Todes"])}
+{:phase :retained-1, :query q-21b, :elapsed-ns 13208000, :rows (["Filmlance International AB" "followed by" "Hämndens pris"])}
+{:phase :retained-1, :query q-21c, :elapsed-ns 13554000, :rows (["Churchill Films" "followed by" "Batman Beyond"])}
+{:phase :retained-1, :query q-22a, :elapsed-ns 55733000, :rows (["01 Distribution" "2.1" "12 Rounds"])}
+{:phase :retained-1, :query q-22b, :elapsed-ns 55428000, :rows (["Boll Kino Beteiligungs GmbH & Co. KG" "3.0" "A Small Act"])}
+{:phase :retained-1, :query q-22c, :elapsed-ns 70902000, :rows (["01 Distribution" "1.9" "(#1.1)"])}
+{:phase :retained-1, :query q-22d, :elapsed-ns 69390000, :rows (["01 Distribution" "1.6" "(#1.1)"])}
+{:phase :retained-1, :query q-23a, :elapsed-ns 18428000, :rows (["movie" "The Analysts"])}
+{:phase :retained-1, :query q-23b, :elapsed-ns 19766000, :rows (["movie" "The Big Mope"])}
+{:phase :retained-1, :query q-23c, :elapsed-ns 23575000, :rows (["movie" "Dirt Merchant"])}
+{:phase :retained-1, :query q-24a, :elapsed-ns 52160000, :rows (["Additional Voices" "Baker, Andrea" "Baiohazâdo 6"])}
+{:phase :retained-1, :query q-24b, :elapsed-ns 49859000, :rows (["Tigress" "Jolie, Angelina" "Kung Fu Panda 2"])}
+{:phase :retained-1, :query q-25a, :elapsed-ns 214455000, :rows (["10" "Abdallah, Damon" "-- And Now the Screaming Starts!"])}
+{:phase :retained-1, :query q-25b, :elapsed-ns 34376000, :rows (["138" "Campbell, Jeremiah" "Vampire Boys"])}
+{:phase :retained-1, :query q-25c, :elapsed-ns 236774000, :rows (["Action" "10" "Aakeson, Kim Fupz" "$"])}
+{:phase :retained-1, :query q-26a, :elapsed-ns 27491000, :rows (["'Agua' Man" "7.1" "Acereda, Hermie" "3:10 to Yuma"])}
+{:phase :retained-1, :query q-26b, :elapsed-ns 19289000, :rows (["Bank Manager" "8.2" "Inception"])}
+{:phase :retained-1, :query q-26c, :elapsed-ns 33382000, :rows (["'Agua' Man" "1.9" "12 Rounds"])}
+{:phase :retained-1, :query q-27a, :elapsed-ns 14625000, :rows (["Det Danske Filminstitut" "followed by" "Spår i mörker"])}
+{:phase :retained-1, :query q-27b, :elapsed-ns 15176000, :rows (["Filmlance International AB" "followed by" "Vita nätter"])}
+{:phase :retained-1, :query q-27c, :elapsed-ns 14569000, :rows (["Det Danske Filminstitut" "followed by" "Spår i mörker"])}
+{:phase :retained-1, :query q-28a, :elapsed-ns 26383000, :rows (["01 Distribuzione" "2.9" "(#1.1)"])}
+{:phase :retained-1, :query q-28b, :elapsed-ns 26804000, :rows (["20th Century Fox" "6.6" "(#1.1)"])}
+{:phase :retained-1, :query q-28c, :elapsed-ns 29669000, :rows (["01 Distribuzione" "1.9" "(#1.1)"])}
+{:phase :retained-1, :query q-29a, :elapsed-ns 81239000, :rows (["Andrews, Julie"])}
+{:phase :retained-1, :query q-29b, :elapsed-ns 68555000, :rows (["Andrews, Julie"])}
+{:phase :retained-1, :query q-29c, :elapsed-ns 83839000, :rows (["Lola" "Andrews, Julie" "Hoodwinked!"])}
+{:phase :retained-1, :query q-2a, :elapsed-ns 23588000, :rows (["'Doc'"])}
+{:phase :retained-1, :query q-2b, :elapsed-ns 11662000, :rows (["'Doc'"])}
+{:phase :retained-1, :query q-2c, :elapsed-ns 8671000, :rows ()}
+{:phase :retained-1, :query q-2d, :elapsed-ns 28330000, :rows (["& Teller"])}
+{:phase :retained-1, :query q-30a, :elapsed-ns 34094000, :rows (["Horror" "100356" "Abrams, J.J." "16 Blocks"])}
+{:phase :retained-1, :query q-30b, :elapsed-ns 29367000, :rows (["Horror" "194782" "Shannon, Damian" "Freddy vs. Jason"])}
+{:phase :retained-1, :query q-30c, :elapsed-ns 178139000, :rows (["Action" "100356" "Abernathy, Lewis" "$"])}
+{:phase :retained-1, :query q-31a, :elapsed-ns 180554000, :rows (["Horror" "1040" "Agnew, Jim" "2001 Maniacs"])}
+{:phase :retained-1, :query q-31b, :elapsed-ns 38891000, :rows (["Horror" "129755" "Bousman, Darren Lynn" "Saw"])}
+{:phase :retained-1, :query q-31c, :elapsed-ns 180837000, :rows (["Action" "1008" "Abraham, Brad" "11:14"])}
+{:phase :retained-1, :query q-32a, :elapsed-ns 4188000, :rows ()}
+{:phase :retained-1, :query q-32b, :elapsed-ns 4485000, :rows (["alternate language version of" "12 oz. Mouse" "'Angel': Season 2 Overview"])}
+{:phase :retained-1, :query q-33a, :elapsed-ns 19377000, :rows (["495 Productions" "495 Productions" "3.3" "2.7" "A Double Shot at Love" "A Shot at Love with Tila Tequila"])}
+{:phase :retained-1, :query q-33b, :elapsed-ns 19575000, :rows (["MTV Netherlands" "495 Productions" "3.3" "2.7" "A Double Shot at Love" "A Shot at Love with Tila Tequila"])}
+{:phase :retained-1, :query q-33c, :elapsed-ns 20844000, :rows (["2BE" "495 Productions" "1.3" "1.0" "A Double Shot at Love" "A Double Shot at Love"])}
+{:phase :retained-1, :query q-3a, :elapsed-ns 13559000, :rows (["2 Days in New York"])}
+{:phase :retained-1, :query q-3b, :elapsed-ns 7786000, :rows (["300: Rise of an Empire"])}
+{:phase :retained-1, :query q-3c, :elapsed-ns 83951000, :rows (["& Teller 2"])}
+{:phase :retained-1, :query q-4a, :elapsed-ns 26513000, :rows (["5.1" "& Teller 2"])}
+{:phase :retained-1, :query q-4b, :elapsed-ns 18662000, :rows (["9.1" "Batman: Arkham City"])}
+{:phase :retained-1, :query q-4c, :elapsed-ns 25874000, :rows (["2.1" "& Teller 2"])}
+{:phase :retained-1, :query q-5a, :elapsed-ns 7058000, :rows ()}
+{:phase :retained-1, :query q-5b, :elapsed-ns 7906000, :rows ()}
+{:phase :retained-1, :query q-5c, :elapsed-ns 43917000, :rows (["11,830,420"])}
+{:phase :retained-1, :query q-6a, :elapsed-ns 5714000, :rows (["Downey Jr., Robert" "Iron Man 3"])}
+{:phase :retained-1, :query q-6b, :elapsed-ns 15702000, :rows (["based-on-comic" "Downey Jr., Robert" "The Avengers 2"])}
+{:phase :retained-1, :query q-6c, :elapsed-ns 3044000, :rows (["Downey Jr., Robert" "The Avengers 2"])}
+{:phase :retained-1, :query q-6d, :elapsed-ns 130259000, :rows (["based-on-comic" "Downey Jr., Robert" "2008 MTV Movie Awards"])}
+{:phase :retained-1, :query q-6e, :elapsed-ns 5778000, :rows (["Downey Jr., Robert" "Iron Man 3"])}
+{:phase :retained-1, :query q-6f, :elapsed-ns 224627000, :rows (["based-on-comic" "\"Steff\", Stefanie Oxmann Mcgaha" "& Teller 2"])}
+{:phase :retained-1, :query q-7a, :elapsed-ns 7717000, :rows (["Antonioni, Michelangelo" "Dressed to Kill"])}
+{:phase :retained-1, :query q-7b, :elapsed-ns 22370000, :rows (["De Palma, Brian" "Dressed to Kill"])}
+{:phase :retained-1, :query q-7c, :elapsed-ns 169762000, :rows (["50 Cent" "\"Boo\" Arnold was born Earl Arnold in Hattiesburg, Mississippi in 1966. His father gave him the nickname 'Boo' early in life and it stuck through grade school, high school, and college. He is still known as \"Boo\" to family and friends.  Raised in central Texas, Arnold played baseball at Texas Tech University where he graduated with a BA in Advertising and Marketing. While at Texas Tech he was also a member of the Texas Epsilon chapter of Phi Delta Theta fraternity. After college he worked with Young Life, an outreach to high school students, in San Antonio, Texas.  While with Young Life Arnold began taking extension courses through Fuller Theological Seminary and ultimately went full-time to Gordon-Conwell Theological Seminary in Boston, Massachusetts. At Gordon-Conwell he completed a Master's Degree in Divinity studying Theology, Philosophy, Church History, Biblical Languages (Hebrew & Greek), and Exegetical Methods. Following seminary he was involved with reconciliation efforts in the former Yugoslavia shortly after the war ended there in1995.  Arnold started acting in his early thirties in Texas. After an encouraging visit to Los Angeles where he spent time with childhood friend George Eads (of CSI Las Vegas) he decided to move to Los Angeles in 2001 to pursue acting full-time. While in Los Angeles he has studied acting with Judith Weston at Judith Weston Studio for Actors and Directors.  Arnold's acting career has been one of steady development, booking co-star and guest-star roles in nighttime television. He guest-starred opposite of Jane Seymour on the night time television drama Justice. He played the lead, Michael Hollister, in the film The Seer, written and directed by Patrick Masset (Friday Night Lights).  He was nominated Best Actor in the168 Film Festival for the role of Phil Stevens in the short-film Useless. In Useless he played a US Marshal who must choose between mercy and justice as he confronts the man who murdered his father. Arnold's performance in Useless confirmed his ability to carry lead roles, and he continues to work toward solidifying himself as a male lead in film and television.  Arnold married fellow Texan Stacy Rudd of San Antonio in 2003 and they are now raising their three children in the Los Angeles area."])}
+{:phase :retained-1, :query q-8a, :elapsed-ns 86797000, :rows (["Chambers, Linda" ".hack//Quantum"])}
+{:phase :retained-1, :query q-8b, :elapsed-ns 87174000, :rows (["Chambers, Linda" "Dragon Ball Z: Shin Budokai"])}
+{:phase :retained-1, :query q-8c, :elapsed-ns 137691000, :rows (["\"A.J.\"" "#1 Cheerleader Camp"])}
+{:phase :retained-1, :query q-8d, :elapsed-ns 54113000, :rows (["\"Jenny from the Block\"" "#1 Cheerleader Camp"])}
+{:phase :retained-1, :query q-9a, :elapsed-ns 81146000, :rows (["AJ" "Airport Announcer" "Blue Harvest"])}
+{:phase :retained-1, :query q-9b, :elapsed-ns 66500000, :rows (["AJ" "Airport Announcer" "Bassett, Angela" "Blue Harvest"])}
+{:phase :retained-1, :query q-9c, :elapsed-ns 85470000, :rows (["'Annette'" "2nd Balladeer" "Alborg, Ana Esther" "(1975-01-20)"])}
+{:phase :retained-1, :query q-9d, :elapsed-ns 92090000, :rows (["!!!, Toy" "\"Cockamamie's\" Salesgirl" "Aaron, Caroline" "$15,000.00 Error"])}
+{:phase :retained-2, :query q-10a, :elapsed-ns 52478000, :rows (["Actor" "12 Rounds"])}
+{:phase :retained-2, :query q-10b, :elapsed-ns 51366000, :rows ()}
+{:phase :retained-2, :query q-10c, :elapsed-ns 159657000, :rows (["Himself" "Evil Eyes: Behind the Scenes"])}
+{:phase :retained-2, :query q-11a, :elapsed-ns 12541000, :rows (["Churchill Films" "followed by" "Batman Beyond"])}
+{:phase :retained-2, :query q-11b, :elapsed-ns 10862000, :rows (["Filmlance International AB" "follows" "The Money Man"])}
+{:phase :retained-2, :query q-11c, :elapsed-ns 14763000, :rows (["20th Century Fox Home Entertainment" "(1997-2002) (worldwide) (all media)" "24"])}
+{:phase :retained-2, :query q-11d, :elapsed-ns 14815000, :rows (["13th Street" "(1954) (UK) (TV)" "...denn sie wissen nicht, was sie tun"])}
+{:phase :retained-2, :query q-12a, :elapsed-ns 32643000, :rows (["10th Grade Reunion Films" "8.1" "3:20"])}
+{:phase :retained-2, :query q-12b, :elapsed-ns 22124000, :rows (["$10,000" "Birdemic: Shock and Terror"])}
+{:phase :retained-2, :query q-12c, :elapsed-ns 45481000, :rows (["\"Oh That Gus!\"" "7.1" "$1.11"])}
+{:phase :retained-2, :query q-13a, :elapsed-ns 88924000, :rows (["Afghanistan:24 June 2012" "1.0" "&Me"])}
+{:phase :retained-2, :query q-13b, :elapsed-ns 67857000, :rows (["501audio" "1.8" "5 Time Champion"])}
+{:phase :retained-2, :query q-13c, :elapsed-ns 64997000, :rows (["DL Sites" "1.8" "Champion"])}
+{:phase :retained-2, :query q-13d, :elapsed-ns 96885000, :rows (["\"O\" Films" "1.0" "#54 Meets #47"])}
+{:phase :retained-2, :query q-14a, :elapsed-ns 42153000, :rows (["1.0" "$lowdown"])}
+{:phase :retained-2, :query q-14b, :elapsed-ns 36379000, :rows (["6.4" "Of Dolls and Murder"])}
+{:phase :retained-2, :query q-14c, :elapsed-ns 60527000, :rows (["1.0" "$lowdown"])}
+{:phase :retained-2, :query q-15a, :elapsed-ns 34466000, :rows (["USA:1 June 2007" "Battlestar Galactica: The Resistance"])}
+{:phase :retained-2, :query q-15b, :elapsed-ns 20352000, :rows (["USA:27 April 2007" "RoboCop vs Terminator"])}
+{:phase :retained-2, :query q-15c, :elapsed-ns 35824000, :rows (["USA:1 April 2003" "24: Day Six - Debrief"])}
+{:phase :retained-2, :query q-15d, :elapsed-ns 36079000, :rows (["(Not So) Instant Photo" "06/05"])}
+{:phase :retained-2, :query q-16a, :elapsed-ns 17824000, :rows (["Adams, Stan" "Carol Burnett vs. Anthony Perkins"])}
+{:phase :retained-2, :query q-16b, :elapsed-ns 257158000, :rows (["!!!, Toy" "& Teller"])}
+{:phase :retained-2, :query q-16c, :elapsed-ns 41796000, :rows (["\"Brooklyn\" Tony Danza" "(#1.5)"])}
+{:phase :retained-2, :query q-16d, :elapsed-ns 39719000, :rows (["\"Brooklyn\" Tony Danza" "(#1.5)"])}
+{:phase :retained-2, :query q-17a, :elapsed-ns 265990000, :rows (["B, Khaz"])}
+{:phase :retained-2, :query q-17b, :elapsed-ns 259976000, :rows (["Z'Dar, Robert"])}
+{:phase :retained-2, :query q-17c, :elapsed-ns 85007000, :rows (["X'Volaitis, John"])}
+{:phase :retained-2, :query q-17d, :elapsed-ns 262364000, :rows (["Abrahamsson, Bertil"])}
+{:phase :retained-2, :query q-17e, :elapsed-ns 262858000, :rows (["$hort, Too"])}
+{:phase :retained-2, :query q-17f, :elapsed-ns 292626000, :rows (["'El Galgo PornoStar', Blanquito"])}
+{:phase :retained-2, :query q-18a, :elapsed-ns 223131000, :rows (["$1,000" "10" "40 Days and 40 Nights"])}
+{:phase :retained-2, :query q-18b, :elapsed-ns 25670000, :rows (["Horror" "8.1" "Agorable"])}
+{:phase :retained-2, :query q-18c, :elapsed-ns 275474000, :rows (["Action" "10" "#PostModem"])}
+{:phase :retained-2, :query q-19a, :elapsed-ns 255176000, :rows (["Angeline, Moriah" "Blue Harvest"])}
+{:phase :retained-2, :query q-19b, :elapsed-ns 132064000, :rows (["Jolie, Angelina" "Kung Fu Panda"])}
+{:phase :retained-2, :query q-19c, :elapsed-ns 256603000, :rows (["Alborg, Ana Esther" ".hack//Akusei heni vol. 2"])}
+{:phase :retained-2, :query q-19d, :elapsed-ns 138420000, :rows (["Aaron, Caroline" "$9.99"])}
+{:phase :retained-2, :query q-1a, :elapsed-ns 4338000, :rows (["(A Warner Bros.-First National Picture) (presents)" "A Clockwork Orange" 1934])}
+{:phase :retained-2, :query q-1b, :elapsed-ns 4382000, :rows (["(Set Decoration Rentals) (uncredited)" "Disaster Movie" 2008])}
+{:phase :retained-2, :query q-1c, :elapsed-ns 4128000, :rows (["(co-production)" "Intouchables" 2011])}
+{:phase :retained-2, :query q-1d, :elapsed-ns 4066000, :rows (["(Set Decoration Rentals) (uncredited)" "Disaster Movie" 2004])}
+{:phase :retained-2, :query q-20a, :elapsed-ns 271177000, :rows (["Disaster Movie"])}
+{:phase :retained-2, :query q-20b, :elapsed-ns 27997000, :rows (["Iron Man"])}
+{:phase :retained-2, :query q-20c, :elapsed-ns 24746000, :rows (["Abell, Alistair" "...And Then I..."])}
+{:phase :retained-2, :query q-21a, :elapsed-ns 13119000, :rows (["Det Danske Filminstitut" "followed by" "Der Serienkiller - Klinge des Todes"])}
+{:phase :retained-2, :query q-21b, :elapsed-ns 13328000, :rows (["Filmlance International AB" "followed by" "Hämndens pris"])}
+{:phase :retained-2, :query q-21c, :elapsed-ns 13096000, :rows (["Churchill Films" "followed by" "Batman Beyond"])}
+{:phase :retained-2, :query q-22a, :elapsed-ns 57135000, :rows (["01 Distribution" "2.1" "12 Rounds"])}
+{:phase :retained-2, :query q-22b, :elapsed-ns 56007000, :rows (["Boll Kino Beteiligungs GmbH & Co. KG" "3.0" "A Small Act"])}
+{:phase :retained-2, :query q-22c, :elapsed-ns 69833000, :rows (["01 Distribution" "1.9" "(#1.1)"])}
+{:phase :retained-2, :query q-22d, :elapsed-ns 70016000, :rows (["01 Distribution" "1.6" "(#1.1)"])}
+{:phase :retained-2, :query q-23a, :elapsed-ns 18413000, :rows (["movie" "The Analysts"])}
+{:phase :retained-2, :query q-23b, :elapsed-ns 19171000, :rows (["movie" "The Big Mope"])}
+{:phase :retained-2, :query q-23c, :elapsed-ns 22984000, :rows (["movie" "Dirt Merchant"])}
+{:phase :retained-2, :query q-24a, :elapsed-ns 50068000, :rows (["Additional Voices" "Baker, Andrea" "Baiohazâdo 6"])}
+{:phase :retained-2, :query q-24b, :elapsed-ns 49916000, :rows (["Tigress" "Jolie, Angelina" "Kung Fu Panda 2"])}
+{:phase :retained-2, :query q-25a, :elapsed-ns 214357000, :rows (["10" "Abdallah, Damon" "-- And Now the Screaming Starts!"])}
+{:phase :retained-2, :query q-25b, :elapsed-ns 35008000, :rows (["138" "Campbell, Jeremiah" "Vampire Boys"])}
+{:phase :retained-2, :query q-25c, :elapsed-ns 236418000, :rows (["Action" "10" "Aakeson, Kim Fupz" "$"])}
+{:phase :retained-2, :query q-26a, :elapsed-ns 27574000, :rows (["'Agua' Man" "7.1" "Acereda, Hermie" "3:10 to Yuma"])}
+{:phase :retained-2, :query q-26b, :elapsed-ns 19366000, :rows (["Bank Manager" "8.2" "Inception"])}
+{:phase :retained-2, :query q-26c, :elapsed-ns 33226000, :rows (["'Agua' Man" "1.9" "12 Rounds"])}
+{:phase :retained-2, :query q-27a, :elapsed-ns 14581000, :rows (["Det Danske Filminstitut" "followed by" "Spår i mörker"])}
+{:phase :retained-2, :query q-27b, :elapsed-ns 15570000, :rows (["Filmlance International AB" "followed by" "Vita nätter"])}
+{:phase :retained-2, :query q-27c, :elapsed-ns 14566000, :rows (["Det Danske Filminstitut" "followed by" "Spår i mörker"])}
+{:phase :retained-2, :query q-28a, :elapsed-ns 26260000, :rows (["01 Distribuzione" "2.9" "(#1.1)"])}
+{:phase :retained-2, :query q-28b, :elapsed-ns 27182000, :rows (["20th Century Fox" "6.6" "(#1.1)"])}
+{:phase :retained-2, :query q-28c, :elapsed-ns 29558000, :rows (["01 Distribuzione" "1.9" "(#1.1)"])}
+{:phase :retained-2, :query q-29a, :elapsed-ns 84542000, :rows (["Andrews, Julie"])}
+{:phase :retained-2, :query q-29b, :elapsed-ns 68770000, :rows (["Andrews, Julie"])}
+{:phase :retained-2, :query q-29c, :elapsed-ns 82339000, :rows (["Lola" "Andrews, Julie" "Hoodwinked!"])}
+{:phase :retained-2, :query q-2a, :elapsed-ns 23265000, :rows (["'Doc'"])}
+{:phase :retained-2, :query q-2b, :elapsed-ns 11064000, :rows (["'Doc'"])}
+{:phase :retained-2, :query q-2c, :elapsed-ns 8294000, :rows ()}
+{:phase :retained-2, :query q-2d, :elapsed-ns 27692000, :rows (["& Teller"])}
+{:phase :retained-2, :query q-30a, :elapsed-ns 33676000, :rows (["Horror" "100356" "Abrams, J.J." "16 Blocks"])}
+{:phase :retained-2, :query q-30b, :elapsed-ns 30043000, :rows (["Horror" "194782" "Shannon, Damian" "Freddy vs. Jason"])}
+{:phase :retained-2, :query q-30c, :elapsed-ns 177789000, :rows (["Action" "100356" "Abernathy, Lewis" "$"])}
+{:phase :retained-2, :query q-31a, :elapsed-ns 182959000, :rows (["Horror" "1040" "Agnew, Jim" "2001 Maniacs"])}
+{:phase :retained-2, :query q-31b, :elapsed-ns 39703000, :rows (["Horror" "129755" "Bousman, Darren Lynn" "Saw"])}
+{:phase :retained-2, :query q-31c, :elapsed-ns 183329000, :rows (["Action" "1008" "Abraham, Brad" "11:14"])}
+{:phase :retained-2, :query q-32a, :elapsed-ns 4129000, :rows ()}
+{:phase :retained-2, :query q-32b, :elapsed-ns 4502000, :rows (["alternate language version of" "12 oz. Mouse" "'Angel': Season 2 Overview"])}
+{:phase :retained-2, :query q-33a, :elapsed-ns 19986000, :rows (["495 Productions" "495 Productions" "3.3" "2.7" "A Double Shot at Love" "A Shot at Love with Tila Tequila"])}
+{:phase :retained-2, :query q-33b, :elapsed-ns 19872000, :rows (["MTV Netherlands" "495 Productions" "3.3" "2.7" "A Double Shot at Love" "A Shot at Love with Tila Tequila"])}
+{:phase :retained-2, :query q-33c, :elapsed-ns 19841000, :rows (["2BE" "495 Productions" "1.3" "1.0" "A Double Shot at Love" "A Double Shot at Love"])}
+{:phase :retained-2, :query q-3a, :elapsed-ns 13389000, :rows (["2 Days in New York"])}
+{:phase :retained-2, :query q-3b, :elapsed-ns 7721000, :rows (["300: Rise of an Empire"])}
+{:phase :retained-2, :query q-3c, :elapsed-ns 80028000, :rows (["& Teller 2"])}
+{:phase :retained-2, :query q-4a, :elapsed-ns 26182000, :rows (["5.1" "& Teller 2"])}
+{:phase :retained-2, :query q-4b, :elapsed-ns 18517000, :rows (["9.1" "Batman: Arkham City"])}
+{:phase :retained-2, :query q-4c, :elapsed-ns 25350000, :rows (["2.1" "& Teller 2"])}
+{:phase :retained-2, :query q-5a, :elapsed-ns 7198000, :rows ()}
+{:phase :retained-2, :query q-5b, :elapsed-ns 7763000, :rows ()}
+{:phase :retained-2, :query q-5c, :elapsed-ns 44196000, :rows (["11,830,420"])}
+{:phase :retained-2, :query q-6a, :elapsed-ns 6031000, :rows (["Downey Jr., Robert" "Iron Man 3"])}
+{:phase :retained-2, :query q-6b, :elapsed-ns 15885000, :rows (["based-on-comic" "Downey Jr., Robert" "The Avengers 2"])}
+{:phase :retained-2, :query q-6c, :elapsed-ns 3155000, :rows (["Downey Jr., Robert" "The Avengers 2"])}
+{:phase :retained-2, :query q-6d, :elapsed-ns 132194000, :rows (["based-on-comic" "Downey Jr., Robert" "2008 MTV Movie Awards"])}
+{:phase :retained-2, :query q-6e, :elapsed-ns 6043000, :rows (["Downey Jr., Robert" "Iron Man 3"])}
+{:phase :retained-2, :query q-6f, :elapsed-ns 228999000, :rows (["based-on-comic" "\"Steff\", Stefanie Oxmann Mcgaha" "& Teller 2"])}
+{:phase :retained-2, :query q-7a, :elapsed-ns 7299000, :rows (["Antonioni, Michelangelo" "Dressed to Kill"])}
+{:phase :retained-2, :query q-7b, :elapsed-ns 22609000, :rows (["De Palma, Brian" "Dressed to Kill"])}
+{:phase :retained-2, :query q-7c, :elapsed-ns 173072000, :rows (["50 Cent" "\"Boo\" Arnold was born Earl Arnold in Hattiesburg, Mississippi in 1966. His father gave him the nickname 'Boo' early in life and it stuck through grade school, high school, and college. He is still known as \"Boo\" to family and friends.  Raised in central Texas, Arnold played baseball at Texas Tech University where he graduated with a BA in Advertising and Marketing. While at Texas Tech he was also a member of the Texas Epsilon chapter of Phi Delta Theta fraternity. After college he worked with Young Life, an outreach to high school students, in San Antonio, Texas.  While with Young Life Arnold began taking extension courses through Fuller Theological Seminary and ultimately went full-time to Gordon-Conwell Theological Seminary in Boston, Massachusetts. At Gordon-Conwell he completed a Master's Degree in Divinity studying Theology, Philosophy, Church History, Biblical Languages (Hebrew & Greek), and Exegetical Methods. Following seminary he was involved with reconciliation efforts in the former Yugoslavia shortly after the war ended there in1995.  Arnold started acting in his early thirties in Texas. After an encouraging visit to Los Angeles where he spent time with childhood friend George Eads (of CSI Las Vegas) he decided to move to Los Angeles in 2001 to pursue acting full-time. While in Los Angeles he has studied acting with Judith Weston at Judith Weston Studio for Actors and Directors.  Arnold's acting career has been one of steady development, booking co-star and guest-star roles in nighttime television. He guest-starred opposite of Jane Seymour on the night time television drama Justice. He played the lead, Michael Hollister, in the film The Seer, written and directed by Patrick Masset (Friday Night Lights).  He was nominated Best Actor in the168 Film Festival for the role of Phil Stevens in the short-film Useless. In Useless he played a US Marshal who must choose between mercy and justice as he confronts the man who murdered his father. Arnold's performance in Useless confirmed his ability to carry lead roles, and he continues to work toward solidifying himself as a male lead in film and television.  Arnold married fellow Texan Stacy Rudd of San Antonio in 2003 and they are now raising their three children in the Los Angeles area."])}
+{:phase :retained-2, :query q-8a, :elapsed-ns 87081000, :rows (["Chambers, Linda" ".hack//Quantum"])}
+{:phase :retained-2, :query q-8b, :elapsed-ns 86393000, :rows (["Chambers, Linda" "Dragon Ball Z: Shin Budokai"])}
+{:phase :retained-2, :query q-8c, :elapsed-ns 139321000, :rows (["\"A.J.\"" "#1 Cheerleader Camp"])}
+{:phase :retained-2, :query q-8d, :elapsed-ns 54276000, :rows (["\"Jenny from the Block\"" "#1 Cheerleader Camp"])}
+{:phase :retained-2, :query q-9a, :elapsed-ns 82302000, :rows (["AJ" "Airport Announcer" "Blue Harvest"])}
+{:phase :retained-2, :query q-9b, :elapsed-ns 66236000, :rows (["AJ" "Airport Announcer" "Bassett, Angela" "Blue Harvest"])}
+{:phase :retained-2, :query q-9c, :elapsed-ns 84821000, :rows (["'Annette'" "2nd Balladeer" "Alborg, Ana Esther" "(1975-01-20)"])}
+{:phase :retained-2, :query q-9d, :elapsed-ns 92673000, :rows (["!!!, Toy" "\"Cockamamie's\" Salesgirl" "Aaron, Caroline" "$15,000.00 Error"])}

@@ -3,7 +3,8 @@
   (:require [clojure.edn :as edn]
             [clojure.java.io :as io]
             [clojure.string :as str]
-            [datalevin.server :as server])
+            [datalevin.server :as server]
+            [ycsb-bench.server-settings :as settings])
   (:import [datalevin.server Server]
            [java.lang ProcessHandle]
            [java.net InetSocketAddress]
@@ -13,10 +14,7 @@
 
 (set! *warn-on-reflection* true)
 
-(def defaults
-  {:server-mode :process :server-heap-mb 4096
-   :server-transaction-threads 16 :server-background-threads 4
-   :server-transaction-lock-timeout-ms 1000 :server-startup-timeout-ms 120000})
+(def defaults settings/defaults)
 
 (defn server-options [root opts]
   {:root (str root "/server") :host "127.0.0.1" :port 0 :verbose false

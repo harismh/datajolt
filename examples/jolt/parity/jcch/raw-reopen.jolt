@@ -1,0 +1,25 @@
+(require '[clojure.edn :as edn]
+         '[clojure.java.io :as io]
+         '[datalevin.core :as d]
+         '[datalevin-tpch.datalevin :as bench])
+
+(let [[dir oracle-path out] *command-line-args*
+      oracle (edn/read-string (slurp oracle-path))
+      table-attribute {"region" :region/name "nation" :nation/name "part" :part/name
+                       "supplier" :supplier/name "customer" :customer/name "partsupp" :partsupp/part
+                       "orders" :orders/orderkey "lineitem" :lineitem/order}]
+  (assert (.isFile (io/file dir "data.mdb")))
+  (with-open [c (d/get-conn dir)]
+    (bench/require-reference-schema! c)
+    (d/with-db c
+      (fn [db]
+        (let [actual (into {} (map (fn [[table attr]]
+                                    [table (d/count-datoms db nil attr nil)])) table-attribute)
+              total (d/count-datoms db nil nil nil)]
+          (assert (= (get oracle :table-counts) actual))
+          (assert (= 8 (:revision db)))
+          (assert (= 123370115 total))
+          (spit out (pr-str {:jolt "bb8e7cc580ae8b82313cf9a345ae232be3c94942"
+                             :jvm (:jvm-revision oracle) :revision (:revision db)
+                             :tables actual :datoms total}))
+          (println "ORIGINAL-RAW-REOPENED" total actual))))))
