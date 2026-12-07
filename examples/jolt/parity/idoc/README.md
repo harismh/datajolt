@@ -91,3 +91,24 @@ java -cp "$IDOC_CLASSPATH" clojure.main examples/jolt/parity/idoc/compare-remote
   "$OUT/jolt" "$OUT/jvm" 336d40d18ac4eee09e81651c29fad28fb0bfd2c2 \
   fc56446e29e0384e4ce5e373c29b6c524c263255 "$OUT/checked.edn"
 ```
+
+## Saved full-workload timings
+
+Each cell measures 10,000 operations on 10,000 documents after 1,000 warmup operations at seed 42. The elapsed times below come from the retained measurement report for each cell, excluding database setup and warmup. Embedded Jolt used `c5bd90aa`, remote Jolt used `336d40d1`, and the original JVM used `fc56446e`. Both engines produced the same operation schedule and passed the original checks. The shared host was running other jobs. [Embedded captures](embedded-captures.tar.gz) · [Remote captures](remote-full-captures.tar.gz)
+
+| WAL | Workers | Workload | Embedded Jolt (s) | Embedded JVM (s) | Remote Jolt (s) | Remote JVM (s) |
+|---|---:|---|---:|---:|---:|---:|
+| relaxed | 1 | A | 33.587 | 5.945 | 173.998 | 79.073 |
+| relaxed | 1 | C | 30.835 | 5.244 | 159.043 | 60.208 |
+| relaxed | 1 | F | 42.601 | 11.062 | 158.935 | 61.817 |
+| relaxed | 4 | A | 32.772 | 3.732 | 116.218 | 11.523 |
+| relaxed | 4 | C | 24.850 | 1.244 | 106.444 | 7.066 |
+| relaxed | 4 | F | 44.077 | 6.183 | 141.946 | 30.717 |
+| strict | 1 | A | 26.592 | 6.210 | 270.823 | 167.561 |
+| strict | 1 | C | 25.222 | 3.221 | 151.172 | 68.041 |
+| strict | 1 | F | 33.622 | 6.791 | 253.640 | 98.293 |
+| strict | 4 | A | 33.026 | 2.446 | 267.231 | 26.512 |
+| strict | 4 | C | 26.395 | 1.038 | 151.349 | 15.207 |
+| strict | 4 | F | 34.731 | 6.828 | 217.731 | 32.054 |
+| **All 12 cells** | | | **388.311** | **59.947** | **2,168.531** | **658.073** |
+The sums give equal work per configuration, 120,000 measured operations per engine and deployment. The JVM completed all 12 configurations faster in each deployment. Jolt took **6.48×** as long embedded and **3.30×** as long over a separate server.

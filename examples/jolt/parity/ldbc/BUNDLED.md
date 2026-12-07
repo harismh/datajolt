@@ -34,3 +34,15 @@ The original JVM comparator at `fc56446e29e0384e4ce5e373c29b6c524c263255` indepe
 ## Single-revision original workload
 
 Native Jolt `2543a93c314b6ffd4be798ee81c5cc371e34d8b2` ran all 21 bundled queries in each of two independent original CLI processes against the same reopened SF1 graph. Both passes matched every typed result in its original order and every published digest from JVM `fc56446e29e0384e4ce5e373c29b6c524c263255`. The original JVM independent-pass checker separately accepted the resulting source manifests, schedules, results and distinct process instance IDs. The warmup process took 2,108.52 s with 2,496,610,304 bytes peak RSS. The retained process took 1,071.21 s with 2,858,745,856 bytes peak RSS on the shared host. The archive contains all 42 rows of query timing and result records, the two full-precision typed outputs and the untouched original comparator receipt. [Source-pinned full processes](bundled-2543a93c.tar.gz) · [Public CLI replay](full-cli.py) · [Optional parameter schedule and JVM memory limits](substitutions.md)
+
+## Same-host JVM query time
+
+The saved SF1 measurement at Jolt `2543a93c` and the local original JVM `fc56446e` used the same 21 bundled parameters. All 21 ordered result hashes and row counts agree. Both reopened the graph, disabled the result cache and used the original fresh-parse-and-plan protocol. The table sums the query clocks inside each separate measurement process. Shared-host contention and a single execution per query limit precision. [Jolt measurement and query clocks](bundled-2543a93c.tar.gz) · [Local JVM measurement](sf1-measurement-fc56446e.csv)
+
+| Selection | Queries | Jolt (s) | JVM (s) | Jolt / JVM elapsed |
+|---|---:|---:|---:|---:|
+| All bundled reads | 21 | 1,069.422 | 3.233 | 330.78× |
+| Complex reads | 14 | 1,069.264 | 3.172 | 337.08× |
+| Short reads | 7 | 0.159 | 0.061 | 2.61× |
+
+IC9 took 529.112 s on Jolt and 0.147 s on the JVM. IC5 took 250.723 s and 1.069 s, and IC3 took 207.690 s and 0.432 s. These three queries accounted for 92.3% of the Jolt total. Jolt was faster on six of seven short reads. IS2 accounted for 149.704 ms of Jolt’s 158.820 ms short-read total. [Per-query clocks and original result digests](sf1-measurement-fc56446e.csv)

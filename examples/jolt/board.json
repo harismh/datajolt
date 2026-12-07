@@ -3055,7 +3055,7 @@
       "id": "JOLT-115",
       "parent": "JOLT-112",
       "role": "luna",
-      "state": "ready",
+      "state": "active",
       "requires": [
         "JOLT-116"
       ],
@@ -3065,7 +3065,8 @@
         "examples/jolt/full/test*",
         "examples/jolt/test/*"
       ],
-      "accept": "Queued follow-up for the bounded candidate store. Compare batching with existing row-at-a-time stdio calls for narrow and wide rows, random lookup, sequential iteration, in-place compaction, retry and cleanup. Evaluate at 1 MiB against default across varied datasets and row counts, including total query time, memory, logical I/O and unchanged results."
+      "accept": "Queued follow-up for the bounded candidate store. Compare batching with existing row-at-a-time stdio calls for narrow and wide rows, random lookup, sequential iteration, in-place compaction, retry and cleanup. Evaluate at 1 MiB against default across varied datasets and row counts, including total query time, memory, logical I/O and unchanged results.",
+      "claim": "6a2d4e33fbc441a28b1880dfa7b65f8d"
     },
     {
       "id": "JOLT-116",
@@ -3108,6 +3109,42 @@
         "result": "b4480dfc answered 113 JOB queries in 6.346 s versus 6.856 s at 20dff38b and 49.081 s on saved JVM. Outside the four diagnostic families (100 queries) 5.155 to 4.976 s. Fresh-process DSB medians 4.208 to 4.203 s. JOLT-115 is available."
       },
       "verification": "Verified all 113 forms, the predeclared exclusions, reordered workloads, independent data, memory caps, component builds, archived JVM/SQL columns and every capture checksum. Five charts were rendered and verified."
+    },
+    {
+      "id": "JOLT-117",
+      "parent": "JOLT-38",
+      "role": "sol",
+      "state": "active",
+      "requires": [
+        "JOLT-61"
+      ],
+      "title": "Optimize general graph reads on reopened LDBC SF1",
+      "paths": [
+        "src/datalevin/jolt/**",
+        "src/datalevin/core.jolt",
+        "examples/jolt/parity/ldbc/**",
+        "examples/jolt/test/*"
+      ],
+      "accept": "Use the public Jolt REPL to isolate a general graph-access or join cost implicated by slow complex reads. Preserve exact typed/order semantics, duplicate/tie behavior, snapshots and fallback. Measure before and after on matched data at two scales or on multiple graph queries including a held-out shape, with the bundled SF1 JVM oracle. Record commit SHAs and the scope of all measurements.",
+      "claim": "80c6bca217d54cb889b34b1537548a40"
+    },
+    {
+      "id": "JOLT-118",
+      "parent": "JOLT-41",
+      "role": "sol",
+      "state": "active",
+      "requires": [
+        "JOLT-41"
+      ],
+      "title": "Optimize general indexed-document operations in embedded and server workloads",
+      "paths": [
+        "src/datalevin/jolt/**",
+        "src/datalevin/core.jolt",
+        "examples/jolt/parity/idoc/**",
+        "examples/jolt/test/*"
+      ],
+      "accept": "Use a public Jolt REPL seeded from the IDoc driver to profile and improve general document operations. Cover retrieval, mutation/index consistency, reopen, wildcard or array shapes, strict and relaxed durability where applicable; retain independent controls. Measure matched original IDoc cells including read-heavy C and mixed A or F. Check which improvements apply to a separate native server. Identify execution boundaries, SHAs, elapsed time and unchanged result checks.",
+      "claim": "adec4487d8c2479e9119c4f05970ca27"
     }
   ]
 }
