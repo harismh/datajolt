@@ -3208,6 +3208,48 @@
         "result": "e7383d47 to 6d778444: 81.612 to 22.036 s on isolated original IC3, exact typed JVM rows and identical result CSV. Held-out company grouping 80.299 to 13.072 ms and 1,575 to 79 full entity reads."
       },
       "verification": "Coordinator reran both full original SF1 processes at integrated 61940806, checked exact ordered JVM rows and per-query digests, and reran the complete Jolt suite including finite_graph and mixed graph plus IDoc snapshot checks. Matched source-pinned held-out aggregation and standalone IC3 counts are in the SF1 captures."
+    },
+    {
+      "id": "JOLT-120",
+      "parent": "JOLT-119",
+      "role": "sol",
+      "state": "active",
+      "requires": [
+        "JOLT-119"
+      ],
+      "title": "Reduce grouped graph-join work on LDBC IC5",
+      "paths": [
+        "src/datalevin/core.jolt",
+        "src/datalevin/jolt/**",
+        "examples/jolt/test/**",
+        "examples/jolt/parity/ldbc/**",
+        "script/test-jolt"
+      ],
+      "accept": "Profile the public original SF1 IC5 in a Jolt REPL. Identify general join or aggregate work, preserve exact typed/ordered results, multiplicities and snapshot semantics, and demonstrate the effect on a distinct graph workload. Record fresh pinned Jolt controls and verify all 21 bundled results against the saved JVM.",
+      "claim": "7e711da71d7b43c79855f4aee8f33063"
+    },
+    {
+      "id": "JOLT-121",
+      "parent": "JOLT-118",
+      "role": "sol",
+      "state": "active",
+      "requires": [
+        "JOLT-118"
+      ],
+      "title": "Improve four-worker remote IDoc throughput",
+      "paths": [
+        "src/datalevin/core.jolt",
+        "src/datalevin/server.jolt",
+        "src/datalevin/remote.jolt",
+        "src/datalevin/jolt/**",
+        "src/datalevin/jolt_dlmdb/**",
+        "examples/jolt/test/**",
+        "examples/jolt/parity/idoc/**",
+        "examples/jolt/parity/remote/**",
+        "script/test-jolt"
+      ],
+      "accept": "Profile the real Jolt client/server with four independent workers using the original document workload. Preserve isolation, snapshot consistency, concurrent request association, WAL, rollback, close/reopen and public protocol behavior. Measure matched one- and four-worker operations across reads and mutations and validate the original embedded and remote matrices against the saved JVM.",
+      "claim": "937bd5adf5464a7aa3f4fe6570719c67"
     }
   ]
 }
