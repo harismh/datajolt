@@ -71,28 +71,78 @@
         nil)
       nil)))
 
+(defn- check-leaves [matches-posting? leaves]
+  (boolean (some (fn [[path value]] (matches-posting? path value)) leaves)))
+
+(defn- literal-matcher [matches-posting?]
+  ;; A scan has one literal. Many entities have identical matching leaf sets,
+  ;; which are independent of the entity ID. Bound both the number and size
+  ;; of retained sets for literals occurring at many different paths or offsets.
+  (let [memo (volatile! {})]
+    (fn [^String raw eid-end]
+      (let [start (inc eid-end)
+            end (dec (.length raw))]
+        (if (<= (- end start) 1024)
+          (let [leaves (.substring raw start end)]
+            (if-some [match? (get @memo leaves)]
+              match?
+              (let [match? (check-leaves matches-posting? (edn/read-string leaves))]
+                (when (< (count @memo) 256) (vswap! memo assoc leaves match?))
+                match?)))
+          (check-leaves matches-posting? (second (edn/read-string raw))))))))
+
+(defn- qualified-range-matcher [matches-number?]
+  (fn [^String raw _]
+    ;; A qualified key already fixes the path (ignoring array offsets). Its
+    ;; value is [eid #{[path number] ...}], so the final number is immediately
+    ;; before ]}]. One matching number is sufficient. If it does not match,
+    ;; another leaf sharing the sortable key can have a different exact value
+    ;; or numeric type and must also be checked.
+    (let [number-text (.substring raw (inc (.lastIndexOf raw " ")) (- (.length raw) 3))
+          value (if (or (<= 0 (.indexOf number-text "."))
+                        (<= 0 (.indexOf number-text "E"))
+                        (<= 0 (.indexOf number-text "e")))
+                  (Double/parseDouble number-text)
+                  (Long/parseLong number-text))]
+      (or (matches-number? value)
+          (some (fn [[_ value]] (matches-number? value)) (second (edn/read-string raw)))))))
+
+(defn- scan-matches [txn low high matches? consume]
+  (when (and (neg? (compare low high)) (<= (count low) (nth txn 2)))
+    (lmdb/reduce-entries txn low high
+      (fn [_ _ ^String raw]
+        (let [eid-end (.indexOf raw " ")]
+          (when (and (matches? raw eid-end)
+                     (not (consume (Long/parseLong (.substring raw 1 eid-end)))))
+            (reduced nil))))
+      nil)))
+
 (defn candidates
   "Use indexed postings to prove matches and report documents requiring verification."
-  [txn attr {:keys [literal? literal range range-path matches-posting?]}]
+  [txn attr {:keys [literal? literal range range-path matches-posting? matches-number?]}]
   (let [path (attribute-key attr)
         overflow (str path "x!")]
     (when (and (attribute-indexable? path (nth txn 2)) (or literal? range))
       (let [qualified (when range-path (numeric-path path range-path))
-            range-prefix (if (and qualified (<= (+ (count qualified) 38) (nth txn 2)))
-                           qualified path)
+            qualified? (and qualified (<= (+ (count qualified) 38) (nth txn 2)))
+            range-prefix (if qualified? qualified path)
             [low high] (if range
                          (mapv #(str range-prefix (numeric-key %)) range)
                          (let [k (str path (value-key literal))] [k k]))
-            matched (volatile! #{})
-            recheck (volatile! #{})]
-        (add-postings txn low (ave/upper-bound high)
-                      (fn [e leaves]
-                        (if matches-posting?
-                          (when (some (fn [[p v]] (matches-posting? p v)) leaves)
-                            (vswap! matched conj e))
-                          (vswap! recheck conj e))))
-        (add-postings txn overflow (ave/upper-bound overflow) (fn [e _] (vswap! recheck conj e)))
-        {:matched @matched :recheck @recheck}))))
+            matched (volatile! (transient #{}))
+            recheck (volatile! (transient #{}))
+            upper (ave/upper-bound high)]
+        (if matches-posting?
+          (scan-matches txn low upper
+                        (cond
+                          literal? (literal-matcher matches-posting?)
+                          qualified? (qualified-range-matcher matches-number?)
+                          :else (fn [raw _]
+                                  (check-leaves matches-posting? (second (edn/read-string raw)))))
+                        #(vswap! matched conj! %))
+          (add-postings txn low upper (fn [e _] (vswap! recheck conj! e))))
+        (add-postings txn overflow (ave/upper-bound overflow) (fn [e _] (vswap! recheck conj! e)))
+        {:matched (persistent! @matched) :recheck (persistent! @recheck)}))))
 
 (defn posting-bounds [txn attr {:keys [literal? literal matches-posting?]}]
   (let [path (attribute-key attr)
@@ -109,12 +159,5 @@
    nil if an unindexed or overflow posting would require a document scan."
   [txn attr {:keys [matches-posting?] :as plan} consume]
   (when-let [[low high] (posting-bounds txn attr plan)]
-    (lmdb/reduce-entries
-      txn low high
-      (fn [_ _ raw]
-        (let [[e leaves] (edn/read-string raw)]
-          (when (and (some (fn [[p v]] (matches-posting? p v)) leaves)
-                     (not (consume e)))
-            (reduced nil))))
-      nil)
+    (scan-matches txn low high (literal-matcher matches-posting?) consume)
     true))

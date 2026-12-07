@@ -269,6 +269,26 @@
       (keep #(match-row row outputs %) tuples))
     (when-let [bound (expression-row probe row clause)] [bound]))))
 
+(defn- direct-document-results [parsed rows patterns expressions columns]
+  (let [{:keys [op inputs outputs]} (:relation (first expressions))]
+    (when (and (= 'idoc-match op) *document-query* (= 1 (count rows))
+               (empty? patterns) (= 1 (count expressions)) (empty? (:qwith parsed))
+               ;; The bounded access path can stop the scan early.
+               (nil? (:qlimit parsed)))
+      (let [row (first rows)
+            bindings (into {} (keep-indexed (fn [i [kind variable]]
+                                              (when (= :var kind) [variable i])))
+                           outputs)
+            indexes (mapv bindings columns)]
+        ;; Repeated bindings and variables already present in the input row
+        ;; require equality checks by the normal relational source evaluator.
+        (when (and (= (count bindings) (count (filter #(= :var (first %)) outputs)))
+                   (not-any? #(contains? row %) (keys bindings))
+                   (every? some? indexes))
+          (let [[attr spec options] (mapv #(value-of row %) inputs)
+                tuples (*document-query* attr spec options (not= :any (first (nth outputs 2))))]
+            (into #{} (map (fn [tuple] (mapv tuple indexes))) tuples)))))))
+
 (def ^:dynamic *posting-join* nil)
 (def ^:dynamic *posting-bridge* nil)
 (def ^:dynamic *bridge-plans* nil)
@@ -735,6 +755,7 @@
                            (when-let [plan (choose-access compiled rows)]
                              (adaptive-results plan (first rows) clauses probe estimate columns
                                                (window/order-comparator parsed) nested bridges)))
+                         (direct-document-results parsed rows patterns expressions columns)
                          (collect (fn [out row] (conj out (mapv row columns))) #{}))))]
       (cond
         (instance? datalevin.parser.FindRel qfind) (if select-window (select-window result) result)
