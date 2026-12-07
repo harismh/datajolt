@@ -82,7 +82,20 @@
           (wait-file external-done)
           (d/transact! writer [(patch 65 "before")])
           (check-query! ids old #{[1]} 64)
-          (check-query! ids @reader #{[65]} 0))))
+          (check-query! ids @reader #{[65]} 0)))
+
+      (let [expected (if ready #{[65]} #{[1]})
+            before-schema @reader]
+        (d/transact! writer [[:db/add 4 :other/value 0]])
+        (d/transact! writer [(patch 4 "after schema change")])
+        (check-query! ids before-schema expected 64)
+        (let [older-than-journal @reader]
+          (dotimes [i 33] (d/transact! writer [[:db/add 4 :other/value (inc i)]]))
+          (check-query! ids older-than-journal expected 64))
+        (let [before-bulk @reader]
+          (d/transact! writer (mapv (fn [eid] {:db/id eid :doc/value {:tag "bulk"}}) (range 66 323)))
+          (d/transact! writer [(patch 4 "after bulk")])
+          (check-query! ids before-bulk expected 64))))
 
     (with-open [reader (d/get-conn uri)]
       (check-query! ids @reader (if ready #{[65]} #{[1]}) 0))
