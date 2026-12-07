@@ -440,6 +440,56 @@ Test compile(const Store &db, const ResolveField &resolve, const Expr &e) {
     return {[v](auto) { return v; }};
   }
   const auto &op = e.text;
+  if (op == "and" || op == "or") {
+    using StringTest = std::function<bool(std::string_view)>;
+    std::optional<std::string> shared_variable;
+    auto compile_like_tree = [&](auto &&self,
+                                 const Expr &node) -> std::optional<StringTest> {
+      if (node.type != 'c')
+        return std::nullopt;
+      if (node.text == "like" || node.text == "not-like") {
+        if (node.args.size() != 2 || node.args[0].type != 'v' ||
+            node.args[1].type != 's')
+          return std::nullopt;
+        const auto &variable = node.args[0].text;
+        if (shared_variable && *shared_variable != variable)
+          return std::nullopt;
+        shared_variable = variable;
+        auto matches = compile_like(node.args[1].text);
+        const bool neg = node.text == "not-like";
+        return StringTest([matches = std::move(matches), neg](auto text) {
+          return matches(text) != neg;
+        });
+      }
+      if ((node.text != "and" && node.text != "or") || node.args.empty())
+        return std::nullopt;
+      std::vector<StringTest> children;
+      children.reserve(node.args.size());
+      for (const auto &arg : node.args) {
+        auto child = self(self, arg);
+        if (!child)
+          return std::nullopt;
+        children.push_back(std::move(*child));
+      }
+      const bool both = node.text == "and";
+      return StringTest([children = std::move(children), both](auto text) {
+        for (const auto &child : children)
+          if (child(text) != both)
+            return !both;
+        return both;
+      });
+    };
+    auto matches = compile_like_tree(compile_like_tree, e);
+    if (matches) {
+      auto field = resolve(*shared_variable);
+      return {[field, matches = std::move(*matches)](auto id) {
+        const auto value = field.f(id);
+        if (value.k != String)
+          throw std::runtime_error("LIKE requires a string input");
+        return boolean(matches(value.s));
+      }};
+    }
+  }
   if (op == "missing?") {
     require(e.args.size() == 3 && e.args[0].type == '$' &&
                 e.args[2].type == 'k',
@@ -455,6 +505,27 @@ Test compile(const Store &db, const ResolveField &resolve, const Expr &e) {
     std::vector<Val> values;
     for (auto &a : e.args[1].args)
       values.push_back(constant(a));
+    const bool string_values = values.size() >= 4 &&
+                               std::all_of(values.begin(), values.end(),
+                                           [](Val v) { return v.k == String; });
+    if (string_values) {
+      std::sort(values.begin(), values.end(),
+                [](Val a, Val b) { return a.s < b.s; });
+      return {[x, values = std::move(values), neg = op == "not-in"](auto id) {
+        const auto value = x.f(id);
+        const auto found = value.k == String
+                               ? std::lower_bound(
+                                     values.begin(), values.end(), value,
+                                     [](Val candidate, Val key) {
+                                       return candidate.s < key.s;
+                                     })
+                               : values.end();
+        const bool matched = found != values.end() && found->s == value.s;
+        if (neg)
+          return boolean(!matched);
+        return matched ? *found : Val{};
+      }};
+    }
     return {[x, values, neg = op == "not-in"](auto id) {
       Val v = x.f(id);
       for (auto y : values)
