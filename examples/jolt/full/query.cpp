@@ -27,6 +27,11 @@
 #endif
 using namespace bulk;
 namespace {
+std::string snapshot_column_identity(bool stable, std::string_view snapshot,
+                                    std::string_view prefix) {
+  return stable ? std::string(snapshot) + "|" + std::string(prefix) : std::string{};
+}
+
 struct Store {
   const size_t candidate_bytes = candidate_budget();
   RefAccess references;
@@ -1853,7 +1858,7 @@ extern "C" void *dtlv_bulk_open_txn_snapshot(MDB_txn *txn, MDB_dbi dbi,
         require(rc == 0, "Cannot borrow column " + std::string(name) + ": " +
                              mdb_strerror(rc));
         return std::string_view(static_cast<const char *>(v.mv_data), v.mv_size);
-      }, snapshot + "|" + prefix));
+      }, snapshot_column_identity(stable_environment, snapshot, prefix)));
     };
     if (!*groups)
       add_group("column/");
