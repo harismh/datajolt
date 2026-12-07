@@ -143,7 +143,8 @@ def run(args):
         importer = root / "import"
         library = root / ("libdtlv_columns.dylib" if sys.platform == "darwin" else "libdtlv_columns.so")
         compiler = shlex.split(args.cxx)
-        for test in ("test_domain", "test_job_ref"):
+        for test in ("test_domain", "test_job_ref", "test_job_plan",
+                     "test_job_predicates", "test_job_sparse_ref"):
             executable = root / test
             subprocess.run([*compiler, "-std=c++17", "-O2", FULL / (test + ".cpp"), "-o", executable],
                            check=True, timeout=90)

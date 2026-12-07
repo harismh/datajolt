@@ -211,6 +211,11 @@ All answers matched the saved JOB fixtures. PostgreSQL ran the supplied SQL in
 a separate warm pass using `EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON)`.
 Times exclude client startup and connection overhead. [Raw timings by phase](job_warm_2026-12-04.csv)
 
+A December 7 run on an Apple M4 Pro timed the original queries through six Jolt
+builds and JVM Datalevin. The charts also show the archived PostgreSQL 18.6 and
+SQLite 3.51.1 measurements from the same host, with each series dated.
+[Four-engine charts and measurements](results/2026-12-07-job-followup/README.md)
+
 PostgreSQL was faster on 5c in both passes (76 ms versus 84 and 86 ms for
 Datalevin). Its other three wins on average, 12b, 27b and 32a, changed winner
 between passes. The largest absolute saving was on 16b, which took 0.91 s in

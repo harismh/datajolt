@@ -1,5 +1,7 @@
 # IMDb JOB after the reference-scan and semijoin changes
 
+The subsequent run measured join ordering, string predicates and sparse reference scans across six Jolt builds and reran original JVM Datalevin. The chart includes the earlier PostgreSQL 18.6 and SQLite runs from this host. [Subsequent JOB measurements and charts](../2026-12-07-job-followup/README.md)
+
 Across all 113 original queries on reopened transactional IMDb, Jolt Datalevin `f803c0fa` took **8.90 s**, down from **11.25 s** at `e3d9cc19` (**1.26×**, **20.9% less time**). Original JVM Datalevin `fc56446e` took **50.19 s** on the same host, a **5.64×** time ratio. All four Jolt builds matched every answer, including the five empty relations. [Per-query medians](per-query.csv) · [All observations](captures.tar.gz)
 
 Sol and Luna changed two C++ operators in the Jolt port. The Jolt compiler stayed at v0.8.33 throughout. A separate experiment measured a **9.51×** improvement from compiling the same Jolt loop as a native region on preloaded IMDb arrays. In production, 99.11% of warm public query time elapsed inside C++. Giving Jolt and JDK 25 the same native binary and the same 113 plans produced **7.629 s** and **7.606 s**, respectively, on the immutable snapshot. [Compiler report and timeline](../2026-12-06-four-engines/jolt-jvm-design.md) · [Matched filter](compiler/README.md) · [Matched Jolt and JDK calls](compiler/host-ffi/README.md)
