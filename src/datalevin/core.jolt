@@ -90,7 +90,7 @@
 (def ^:private connections (atom {}))
 
 (declare db close entid snapshot-data with-snapshot-txn lookup-entity sparse-update! sparse-forms? ava-scan logical-header)
-(deftype Connection [path env cached scopes members closed writes]
+(deftype Connection [path env cached scopes members closed writes idoc-journal]
   clojure.lang.IDeref
   (deref [this] (db this))
   java.io.Closeable
@@ -362,8 +362,8 @@
       (throw (ex-info "Unsupported database options" {:options options})))
     (dissoc options :client-opts)))
 
-(defn- attach-connection [path env cached scopes members]
-  (let [conn (Connection. path env cached scopes members (atom false) (atom (writer/create)))]
+(defn- attach-connection [path env cached scopes members idoc-journal]
+  (let [conn (Connection. path env cached scopes members (atom false) (atom (writer/create)) idoc-journal)]
     (swap! members conj conn)
     conn))
 
@@ -390,7 +390,7 @@
                   (try
                     (let [active (wal/attach handle path (merge kv-options (select-keys options wal-options))
                                              #(initialize! % schema options))]
-                      (attach-connection path (atom active) (atom nil) (atom #{}) (atom #{})))
+                      (attach-connection path (atom active) (atom nil) (atom #{}) (atom #{}) (atom nil)))
                     (catch Throwable e (lmdb/close-env handle) (throw e)))))]
     (if memory?
       (open!)
@@ -406,7 +406,7 @@
                 (throw (ex-info "Cannot change options on a reused connection" {:options options})))
               (if reuse? existing
                   (attach-connection path (.-env existing) (.-cached existing)
-                                     (.-scopes existing) (.-members existing))))
+                                     (.-scopes existing) (.-members existing) (.-idoc-journal existing))))
           (do
             (when-not (or (.isDirectory file) (.mkdirs file) (.isDirectory file))
               (throw (ex-info "Cannot create database directory" {:path path})))
@@ -501,6 +501,7 @@
                 (finally
                   (reset! (.-env conn) nil)
                   (reset! (.-cached conn) nil)
+                  (reset! (.-idoc-journal conn) nil)
                   (when path (swap! connections dissoc path))
                   (try (wal/close! handle) (finally (lmdb/close-env handle)))))))))))
   nil)
@@ -756,6 +757,17 @@
       :else
       (write-materialized-forms! source-conn txn h prior forms revision))))
 
+(defn- record-idoc-revision! [^Connection conn {:keys [db-before db-after tx-data]}]
+  (let [journal (.-idoc-journal conn)
+        schema (:schema db-after)]
+    (when (and (not (disk-versioned? db-after))
+               (or @journal (and (<= (count tx-data) 256)
+                                  (some #(= :db.type/idoc (get-in schema [(:a %) :db/valueType])) tx-data))))
+      (reset! journal
+              (when (= schema (:schema db-before))
+                (idoc-index/record-revision @journal (:revision db-before) (:revision db-after)
+                                            tx-data schema))))))
+
 (defn- transact-now! [conn tx-data]
   (let [forms (tx-forms tx-data)]
     (if (instance? WriteConnection conn)
@@ -775,6 +787,7 @@
           (let [result (wal/transact-growing
                          env #(empty? @(.-scopes ^Connection conn))
                          #(write-forms! conn % (:view @(.-cached ^Connection conn)) forms))]
+            (record-idoc-revision! conn result)
             (reset! (.-cached ^Connection conn) {:view (:db-after result)})
             result))))))
 
@@ -1191,6 +1204,25 @@
         (when (:transactional-base h)
           ((transactional-column :entity) txn (get-in h [:transactional-base :groups]) eid))))))))
 
+(defn- historical-document-candidates [^Database database attr plan]
+  (when-let [^Connection conn (.-conn database)]
+    (let [journal (.-idoc-journal conn)
+          revision (.-revision database)]
+      (when (and @journal (or (:literal? plan) (:range plan))
+                 (not (neg? revision)) (nil? (.-scope database))
+                 @(.-materialized database) (not (disk-versioned? database)))
+        (locking (.-env conn)
+          (when-let [env @(.-env conn)]
+            (lmdb/transact env false
+              (fn [txn]
+                (let [h (header txn)]
+                  (when (and (= 2 (:datalevin.jolt/format h)) (= (.-schema database) (:schema h))
+                             (not (or (:remote-history h) (:sparse-base h) (:transactional-base h))))
+                    (when-some [changed (idoc-index/changed-since @journal revision (:revision h) attr)]
+                      (when-let [{:keys [matched recheck]} (idoc-index/candidates txn attr plan)]
+                        {:matched (reduce disj matched changed)
+                         :recheck (into recheck changed)}))))))))))))
+
 (defn- document-tuples [txn database attr form options document-value?]
   (when-not (= :db.type/idoc (get-in database [:schema attr :db/valueType]))
     (throw (ex-info "idoc-match requires an Idoc attribute" {:attribute attr})))
@@ -1199,8 +1231,10 @@
   (let [trace idoc/*trace*
         start (when trace (System/nanoTime))
         {:keys [matches?] :as plan} (idoc/compile-match form)
-        indexed (when txn (idoc-index/candidates txn attr plan))
-        get-doc #(first (get (lookup-entity txn %) attr))
+        indexed (if txn (idoc-index/candidates txn attr plan) (historical-document-candidates database attr plan))
+        get-doc (if txn
+                  #(first (get (lookup-entity txn %) attr))
+                  #(first (get-in (:entities (snapshot-data database)) [% attr])))
         known (:matched indexed)
         verify-ids (when indexed (remove known (:recheck indexed)))
         facts (when-not indexed (query/facts (snapshot-data database) nil attr nil))

@@ -61,6 +61,31 @@
                 :when (or (not (contains? previous k)) (not= leaves (get previous k)))]
           (lmdb/store! txn k (encode [entity leaves])))))))
 
+(defn record-revision [journal before after changes schema]
+  ;; Any unrecorded commit, oversized batch or schema change breaks the chain.
+  ;; Keep only IDs and their attributes, never documents or reader handles.
+  (when (and (= (inc before) after) (<= (count changes) 256))
+    (let [by-attribute (reduce (fn [out {:keys [e a]}]
+                                 (if (= :db.type/idoc (get-in schema [a :db/valueType]))
+                                   (update out a (fnil conj #{}) e)
+                                   out))
+                               {} changes)]
+      (when (or (seq by-attribute) journal)
+        (let [entries (if (= before (:through journal)) (:entries journal) (sorted-map))
+              entries (if (= 32 (count entries)) (dissoc entries (ffirst entries)) entries)]
+          {:through after :entries (assoc entries after by-attribute)})))))
+
+(defn changed-since [journal revision head attr]
+  (let [entries (:entries journal)]
+    (when (and (= head (:through journal)) (< revision head)
+               (<= (ffirst entries) (inc revision)))
+      (reduce-kv (fn [ids at delta]
+                   (if (<= at revision)
+                     ids
+                     (let [changed (into ids (get delta attr))]
+                       (if (<= (count changed) 256) changed (reduced nil)))))
+                 #{} entries))))
+
 (defn- add-postings [txn low high matches]
   (when (and (neg? (compare low high)) (<= (count low) (nth txn 2)))
     (lmdb/reduce-entries
