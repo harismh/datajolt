@@ -3213,7 +3213,7 @@
       "id": "JOLT-120",
       "parent": "JOLT-119",
       "role": "sol",
-      "state": "active",
+      "state": "done",
       "requires": [
         "JOLT-119"
       ],
@@ -3226,7 +3226,19 @@
         "script/test-jolt"
       ],
       "accept": "Profile the public original SF1 IC5 in a Jolt REPL. Identify general join or aggregate work, preserve exact typed/ordered results, multiplicities and snapshot semantics, and demonstrate the effect on a distinct graph workload. Record fresh pinned Jolt controls and verify all 21 bundled results against the saved JVM.",
-      "claim": "7e711da71d7b43c79855f4aee8f33063"
+      "evidence": {
+        "paths": [
+          "src/datalevin/jolt/lmdb.jolt",
+          "src/datalevin/jolt/sparse.jolt",
+          "src/datalevin/jolt/posting_join.jolt",
+          "examples/jolt/test/sparse_bridge_reads.clj",
+          "script/test-jolt",
+          "examples/jolt/parity/ldbc/results/2026-12-07-ic5/README.md"
+        ],
+        "check": "Public REPL with two SF1 revisions and matched source clocks, independent forum/message aggregate, multiplicity, ties, posting caps, pinned views and complete embedded suite.",
+        "result": "40972f3c to 88c1300c isolated IC5 54.446 to 37.709 s. Independent warmed query 101.442 to 64.766 ms on twelve identical ordered aggregate rows."
+      },
+      "verification": "At 61940806 and integrated 885f1481, two measured full SF1 REPL processes each plus an independent warmup at 885f1481 matched every saved JVM fc56446e ordered typed result, count and digest. Median IC5 36.561 to 18.527 s. All 21 summed to 100.214 to 72.681 s. Combined snapshot probe and script/test-jolt passed. See examples/jolt/parity/ldbc/results/2026-12-07-ic5."
     },
     {
       "id": "JOLT-121",
