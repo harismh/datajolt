@@ -1202,11 +1202,34 @@ struct Plan {
       }
       return true;
     };
+    // Only an unbound direct downstream key needs a complete projection.
+    // Leave bound domains on the existing short-circuiting projection path.
+    const std::string *fused_var = nullptr;
+    const Column *fused_column = nullptr;
+    if (first) {
+      for (const auto &[var, f] : g.joins) {
+        if (domains.contains(var) || !direct_reference(g, f))
+          continue;
+        if (fused_var) {
+          fused_var = nullptr;
+          fused_column = nullptr;
+          break;
+        }
+        fused_var = &var;
+        fused_column = f.col;
+      }
+    }
+    Bits fused;
+    auto append = [&](uint64_t id) {
+      g.candidates.add(id);
+      if (fused_column)
+        fused.add(fused_column->raw(id));
+    };
     size_t old = g.candidates.size();
     if (first) {
       auto visit = [&](uint64_t id) {
         if (keep(id))
-          g.candidates.add(id);
+          append(id);
       };
       const Bits *entity = nullptr;
       const Constraint *sparse_reference = nullptr;
@@ -1232,7 +1255,7 @@ struct Plan {
       }
       auto emit_proven = [&](uint64_t id, const Constraint &proven) {
         if (keep(id, &proven))
-          g.candidates.add(id);
+          append(id);
       };
       if (entity) {
         entity->visit(g.lo, g.hi, visit);
@@ -1256,7 +1279,7 @@ struct Plan {
               reinterpret_cast<const unsigned char *>(column.present.data);
           auto matched = [&](uint64_t id) {
             if (keep(id, sparse_reference))
-              g.candidates.add(id);
+              append(id);
           };
           // Zone ranges and directory buckets can contain nonmembers. Check
           // the packed anchor before running the generic checks for the row.
@@ -1314,7 +1337,7 @@ struct Plan {
           uint32_t value;
           std::memcpy(&value, values + i * sizeof(value), sizeof(value));
           if (keys->has_narrow_bitmap(value) && keep(g.lo + i, dense_reference))
-            g.candidates.add(g.lo + i);
+            append(g.lo + i);
         }
       } else {
         for (auto id = g.lo; id <= g.hi; ++id)
@@ -1341,7 +1364,9 @@ struct Plan {
         } else
           g.candidates.each([&](auto id) { next.add(value(id)); });
       };
-      if (f.entity())
+      if (&var == fused_var)
+        next = std::move(fused);
+      else if (f.entity())
         project([](auto id) { return id; });
       else if (direct_reference(g, f))
         project([&reference = f](auto id) { return reference.col->raw(id); });
