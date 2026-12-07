@@ -1094,8 +1094,7 @@ struct Plan {
           g.candidates.add(id);
       };
       const Bits *entity = nullptr;
-      const Bits *domain = nullptr;
-      const Column *ref = nullptr;
+      const Constraint *sparse_reference = nullptr;
       const Constraint *dense_reference = nullptr;
       const auto width = g.hi >= g.lo ? g.hi - g.lo + 1 : 0;
       for (const auto &constraint : constraints) {
@@ -1103,11 +1102,10 @@ struct Plan {
         if (field.entity() &&
             (bits->count <= Bits::sparse_limit || bits->count <= width / 8))
           entity = bits;
-        else if (!ref && field.col && field.col->type == 'r' &&
+        else if (!sparse_reference && field.col && field.col->type == 'r' &&
                  !field.optional && !field.shift && bits->narrow() && bits->count &&
                  bits->count <= Bits::sparse_limit) {
-          domain = bits;
-          ref = field.col;
+          sparse_reference = &constraint;
         } else if (!dense_reference && field.col && field.col->type == 'r' &&
                    field.col->value_bytes == 4 && field.col->sparse_values.empty() &&
                    !field.optional && !field.shift && !field.computed &&
@@ -1119,9 +1117,38 @@ struct Plan {
       }
       if (entity) {
         entity->visit(g.lo, g.hi, visit);
-      } else if (ref && g.hi <= UINT32_MAX && ref->value_bytes == 4 &&
-                 g.hi >= g.lo && g.hi - g.lo >= 32 * zone_size) {
-        db.references.visit(*ref, g.lo, g.hi, domain->keys, visit);
+      } else if (sparse_reference && g.hi <= UINT32_MAX &&
+                 sparse_reference->second.col->value_bytes == 4 &&
+                 width > 32 * zone_size) {
+        const auto *keys = sparse_reference->first;
+        const auto &field = sparse_reference->second;
+        const auto &column = *field.col;
+        // Very small domains are cheap to check in the generic loop; their
+        // range fallback can also be dense when the key is frequent.
+        constexpr size_t min_prefilter_keys = 5;
+        if (keys->count < min_prefilter_keys || field.computed ||
+            field.relation_type || !column.sparse_values.empty()) {
+          db.references.visit(column, g.lo, g.hi, keys->keys, visit);
+        } else {
+          const auto *present =
+              reinterpret_cast<const unsigned char *>(column.present.data);
+          auto matched = [&](uint64_t id) {
+            if (keep(id, sparse_reference))
+              g.candidates.add(id);
+          };
+          // Zone ranges and directory buckets can contain nonmembers. Check
+          // the packed anchor before running the generic checks for the row.
+          auto prefilter = [&](uint64_t id) {
+            const auto row = id - column.lo;
+            if ((present[row >> 3] & (1u << (row & 7))) == 0)
+              return;
+            uint32_t value;
+            std::memcpy(&value, column.values.data + row * sizeof(value), sizeof(value));
+            if (keys->has(value))
+              matched(id);
+          };
+          db.references.visit(column, g.lo, g.hi, keys->keys, prefilter, matched);
+        }
       } else if (dense_reference) {
         // The anchor proves its column presence and domain membership before
         // entering the generic residual checks for this row.

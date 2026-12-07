@@ -317,6 +317,12 @@ public:
   template <class F>
   void visit(const Column &ref, uint64_t lo, uint64_t hi,
              std::vector<uint32_t> keys, F emit) {
+    visit(ref, lo, hi, std::move(keys), emit, emit);
+  }
+
+  template <class F, class Exact>
+  void visit(const Column &ref, uint64_t lo, uint64_t hi,
+             std::vector<uint32_t> keys, F emit, Exact emit_exact) {
     if (keys.empty() || !ref.count)
       return;
     lo = std::max(lo, ref.lo);
@@ -330,7 +336,7 @@ public:
     if (exact_candidates(ref, lo, hi, keys, exact_rows)) {
       std::sort(exact_rows.begin(), exact_rows.end());
       for (auto offset : exact_rows)
-        emit(ref.lo + offset);
+        emit_exact(ref.lo + offset);
       return;
     }
     if (keys.size() > ExactRefLimits::max_keys) {
