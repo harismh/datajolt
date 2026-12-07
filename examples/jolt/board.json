@@ -3123,7 +3123,8 @@
         "src/datalevin/jolt/**",
         "src/datalevin/core.jolt",
         "examples/jolt/parity/ldbc/**",
-        "examples/jolt/test/*"
+        "examples/jolt/test/*",
+        "script/test-jolt"
       ],
       "accept": "Use the public Jolt REPL to isolate a general graph-access or join cost implicated by slow complex reads. Preserve exact typed/order semantics, duplicate/tie behavior, snapshots and fallback. Measure before and after on matched data at two scales or on multiple graph queries including a held-out shape, with the bundled SF1 JVM oracle. Record commit SHAs and the scope of all measurements.",
       "claim": "80c6bca217d54cb889b34b1537548a40"
@@ -3145,6 +3146,25 @@
       ],
       "accept": "Use a public Jolt REPL seeded from the IDoc driver to profile and improve general document operations. Cover retrieval, mutation/index consistency, reopen, wildcard or array shapes, strict and relaxed durability where applicable; retain independent controls. Measure matched original IDoc cells including read-heavy C and mixed A or F. Check which improvements apply to a separate native server. Identify execution boundaries, SHAs, elapsed time and unchanged result checks.",
       "claim": "adec4487d8c2479e9119c4f05970ca27"
+    },
+    {
+      "id": "JOLT-119",
+      "parent": "JOLT-117",
+      "role": "sol",
+      "state": "active",
+      "requires": [
+        "JOLT-61"
+      ],
+      "title": "Use finite disjunctions to restrict indexed graph joins",
+      "paths": [
+        "src/datalevin/jolt/**",
+        "src/datalevin/core.jolt",
+        "examples/jolt/parity/ldbc/**",
+        "examples/jolt/test/*",
+        "script/test-jolt"
+      ],
+      "accept": "Use a public REPL to profile the cost of already-bound alternatives before broad graph expansions. Evaluate a general implementation versus the prechange source on IC3 and an independently shaped query. Preserve duplicate/coercion, scope, aggregation, empty and old-snapshot semantics. Retain a change only with evidence of a net benefit.",
+      "claim": "0a778a728e4f4b27aac7c8be7d1e13d1"
     }
   ]
 }
