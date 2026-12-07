@@ -120,6 +120,13 @@
       :ave (:ave (snapshot-data this))
       not-found)))
 
+(defn- transactional-column-snapshot-id [^Database database groups]
+  (let [^Connection conn (.-conn database)
+        path (or (.-path conn)
+                 (str "memory-" (System/identityHashCode conn)))]
+    (str path "|revision=" (.-revision database) "|groups="
+         (str/join "," groups))))
+
 (deftype Datom [e a v tx added]
   Object
   (equals [_ other]
@@ -574,7 +581,9 @@
         database (Database. conn (:schema h) (database-options h) (:revision h) (:high-id h) (atom nil) scope)]
     (try
       (if (:transactional-base h)
-        ((transactional-column :with-reader) txn (get-in h [:transactional-base :groups]) #(f database))
+        (let [groups (get-in h [:transactional-base :groups])]
+          ((transactional-column :with-reader) txn groups
+           (transactional-column-snapshot-id database groups) #(f database)))
         (f database))
       (finally
         (locking scope
@@ -1508,7 +1517,9 @@
                               base (:transactional-base h)
                               result (when (and base form (= (:revision h) (:revision base)))
                                        ((transactional-column :with-columns)
-                                        txn (:groups base) (fn [handle] ((transactional-column :execute) handle form args))))]
+                                        txn (:groups base)
+                                        (transactional-column-snapshot-id database (:groups base))
+                                        (fn [handle] ((transactional-column :execute) handle form args))))]
                           (or result
                               (let [run (fn []
                                           [(query/execute-with
@@ -1520,7 +1531,8 @@
                                                 (partial sparse-probe-cost (:fact-counts h))
                                                 native-probe-cost)))])]
                                 (if base
-                                  ((transactional-column :with-reader) txn (:groups base) run)
+                                  ((transactional-column :with-reader) txn (:groups base)
+                                   (transactional-column-snapshot-id database (:groups base)) run)
                                   (run))))))))]
     (first result)
     (binding [query/*document-query* (partial document-tuples nil database)
@@ -1620,6 +1632,7 @@
                   (get-in h [:transactional-base :facts]))
               (:transactional-base h)
               ((transactional-column :with-reader) txn (get-in h [:transactional-base :groups])
+               (transactional-column-snapshot-id database (get-in h [:transactional-base :groups]))
                #(count (column-facts txn h (:schema database) (volatile! {}) a v)))
               :else
               (let [start (if a (ave/attribute-prefix a) ave/prefix)

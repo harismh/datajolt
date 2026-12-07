@@ -20,6 +20,7 @@
 #include <vector>
 #include <set>
 #include <sstream>
+#include <sys/stat.h>
 #include <unordered_map>
 #ifdef DTLV_TRANSACTIONAL
 #include "dlmdb.h"
@@ -1722,11 +1723,43 @@ extern "C" const char *dtlv_bulk_query(void *ptr, const char *wire) {
 
 #ifdef DTLV_TRANSACTIONAL
 #include "transactional_count.hpp"
-extern "C" void *dtlv_bulk_open_txn(MDB_txn *txn, MDB_dbi dbi, const char *groups) {
+extern "C" void *dtlv_bulk_open_txn_snapshot(MDB_txn *txn, MDB_dbi dbi,
+                                               const char *groups,
+                                               const char *snapshot_identity) {
   try {
     auto store = std::make_unique<Store>();
     std::istringstream ids(groups);
     std::string group;
+    std::ostringstream identity;
+    identity << (snapshot_identity ? snapshot_identity : "")
+             << "|dbi=" << static_cast<uint32_t>(dbi)
+             << "|txn=" << static_cast<uint64_t>(mdb_txn_id(txn));
+    bool stable_environment = false;
+    const char *env_path = nullptr;
+    auto *env = mdb_txn_env(txn);
+    bool has_path = env && mdb_env_get_path(env, &env_path) == 0 && env_path;
+    if (has_path)
+      identity << "|env=" << env_path;
+    mdb_filehandle_t env_fd;
+    if (env && mdb_env_get_fd(env, &env_fd) == 0) {
+      struct stat info{};
+      if (::fstat(env_fd, &info) == 0) {
+        stable_environment = has_path;
+#if defined(__APPLE__)
+        const auto mtime_sec = info.st_mtimespec.tv_sec;
+        const auto mtime_nsec = info.st_mtimespec.tv_nsec;
+#else
+        const auto mtime_sec = info.st_mtim.tv_sec;
+        const auto mtime_nsec = info.st_mtim.tv_nsec;
+#endif
+        identity << "|file=" << static_cast<uint64_t>(info.st_dev) << ':'
+                 << static_cast<uint64_t>(info.st_ino) << ':'
+                 << static_cast<uint64_t>(info.st_size) << ':'
+                 << static_cast<int64_t>(mtime_sec) << ':'
+                 << static_cast<int64_t>(mtime_nsec);
+    }
+    }
+    const std::string snapshot = stable_environment ? identity.str() : "";
     auto add_group = [&](const std::string &prefix) {
       store->add(BlobSource([txn, dbi, prefix](std::string_view name) {
         std::string key = prefix + std::string(name);
@@ -1735,7 +1768,7 @@ extern "C" void *dtlv_bulk_open_txn(MDB_txn *txn, MDB_dbi dbi, const char *group
         require(rc == 0, "Cannot borrow column " + std::string(name) + ": " +
                              mdb_strerror(rc));
         return std::string_view(static_cast<const char *>(v.mv_data), v.mv_size);
-      }));
+      }, snapshot + "|" + prefix));
     };
     if (!*groups)
       add_group("column/");
@@ -1749,6 +1782,11 @@ extern "C" void *dtlv_bulk_open_txn(MDB_txn *txn, MDB_dbi dbi, const char *group
     result = e.what();
     return nullptr;
   }
+}
+// Preserve the original native ABI for existing callers.
+extern "C" void *dtlv_bulk_open_txn(MDB_txn *txn, MDB_dbi dbi,
+                                      const char *groups) {
+  return dtlv_bulk_open_txn_snapshot(txn, dbi, groups, "");
 }
 
 extern "C" const char *dtlv_bulk_summary(void *ptr) {

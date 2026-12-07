@@ -94,6 +94,22 @@ In a Jolt REPL started from `examples/jolt`, query the immutable snapshot direct
 ;; (["distributors"])
 ```
 
+### Optional persistent reference directories
+
+The reference-to-row bucket directories can be kept in a separate sidecar directory. Set `DATALEVIN_JOLT_REF_INDEX_DIR` before starting Jolt. The query path creates an index only when a reference semijoin selects one; the source columns and DLMDB files remain read-only. The sidecar includes the column dimensions, snapshot identity, aligned payload bounds, and per-tile checksums. It is written through a temporary file and atomic rename. On reopen, Jolt maps and validates the matching tiles. A stale or damaged sidecar falls back to the ordinary range scan, and concurrent readers keep their own read-only mappings.
+
+For an immutable columns directory, prepare the eligible indexes explicitly:
+
+```sh
+examples/jolt/full/prepare-ref-index "$WORK/imdb-columns" "$WORK/imdb-ref-index"
+DATALEVIN_JOLT_REF_INDEX_DIR="$WORK/imdb-ref-index" \
+  "$JOLT" repl
+```
+
+For transactional databases, run the normal checked public `d/q` warm pass once with `DATALEVIN_JOLT_REF_INDEX_DIR` set. Indexes are created lazily for the attributes selected by the actual query workload. A later process on the same database and revision reuses those files; a new revision or a replaced database receives a distinct identity and builds its own sidecars when needed. Keeping the sidecar path stable is necessary for reuse. Remove old revision files when no readers need them. To explore a memory-oriented candidate-buffer setting without changing the default, set `DATALEVIN_JOLT_CANDIDATE_BYTES=1048576` alongside the index directory.
+
+If `DATALEVIN_JOLT_REF_INDEX_DIR` is unset, the existing in-memory accelerator and scan fallback are unchanged.
+
 Run `python3 examples/jolt/full/test_bulk.py` for a small independent cross-check. It rebuilds the native code and compares 21 queries against the ordinary Jolt DLMDB evaluator, including a cycle whose pairwise support admits a false witness, disconnected joins, UTF-16 minima, duplicate input rejection, malformed storage, and close/reopen ownership. A second 385,345-fact fixture checks 20 reordered public queries over clustered and scattered references, hash-bucket collisions, holes and tile boundaries.
 
 ## Jolt native regions for fact decoding and candidate filtering

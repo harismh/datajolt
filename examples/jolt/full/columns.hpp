@@ -25,17 +25,26 @@ inline void require(bool ok, const std::string &msg) {
 
 struct BlobSource {
   fs::path directory;
+  std::string snapshot_identity;
   std::function<std::string_view(std::string_view)> borrow;
 
   explicit BlobSource(fs::path directory) : directory(std::move(directory)) {}
-  explicit BlobSource(std::function<std::string_view(std::string_view)> borrow)
-      : borrow(std::move(borrow)) {}
+  explicit BlobSource(std::function<std::string_view(std::string_view)> borrow,
+                      std::string snapshot_identity = {})
+      : snapshot_identity(std::move(snapshot_identity)), borrow(std::move(borrow)) {}
+};
+
+struct FileIdentity {
+  uint64_t device = 0, inode = 0, size = 0;
+  int64_t mtime_sec = 0, mtime_nsec = 0, ctime_sec = 0, ctime_nsec = 0;
+  bool valid = false;
 };
 
 struct Mapping {
   int fd = -1;
   const char *data = nullptr;
   size_t size = 0;
+  FileIdentity identity;
   Mapping() = default;
   explicit Mapping(const fs::path &file) { open(file); }
   Mapping(const BlobSource &source, const std::string &name) {
@@ -58,6 +67,21 @@ private:
       throw std::runtime_error("Cannot stat " + file.string());
     }
     size = size_t(s.st_size);
+    identity.device = static_cast<uint64_t>(s.st_dev);
+    identity.inode = static_cast<uint64_t>(s.st_ino);
+    identity.size = static_cast<uint64_t>(s.st_size);
+#if defined(__APPLE__)
+    identity.mtime_sec = s.st_mtimespec.tv_sec;
+    identity.mtime_nsec = s.st_mtimespec.tv_nsec;
+    identity.ctime_sec = s.st_ctimespec.tv_sec;
+    identity.ctime_nsec = s.st_ctimespec.tv_nsec;
+#else
+    identity.mtime_sec = s.st_mtim.tv_sec;
+    identity.mtime_nsec = s.st_mtim.tv_nsec;
+    identity.ctime_sec = s.st_ctim.tv_sec;
+    identity.ctime_nsec = s.st_ctim.tv_nsec;
+#endif
+    identity.valid = true;
     if (size) {
       void *p = mmap(nullptr, size, PROT_READ, MAP_PRIVATE, fd, 0);
       if (p == MAP_FAILED) {
@@ -88,6 +112,7 @@ struct Column {
   Mapping values, present;
   std::vector<std::pair<uint64_t, uint64_t>> sparse_values;
   const Mapping *strings = nullptr;
+  std::string snapshot_identity;
   Column(std::string n, char t, std::vector<std::pair<uint64_t, uint64_t>> rows)
       : name(std::move(n)), type(t), value_bytes(8), lo(rows.empty() ? 0 : rows.front().first),
         hi(rows.empty() ? 0 : rows.back().first), count(rows.size()), sparse_values(std::move(rows)) {}
@@ -101,7 +126,8 @@ struct Column {
          uint64_t l, uint64_t h, uint64_t c)
       : name(std::move(n)), type(t), value_bytes(bytes), lo(l), hi(h), count(c),
         values(source, std::to_string(a) + ".v"),
-        present(source, std::to_string(a) + ".b") {
+        present(source, std::to_string(a) + ".b"),
+        snapshot_identity(source.snapshot_identity) {
     require(valid_value_width(type, value_bytes), "Invalid value width in " + name);
     require(hi >= lo && (!count || hi - lo < UINT64_MAX),
             "Invalid entity domain in " + name);
