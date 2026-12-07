@@ -853,6 +853,16 @@ public:
   template <class F, class Exact>
   void visit(const Column &ref, uint64_t lo, uint64_t hi,
              std::vector<uint32_t> keys, F emit, Exact emit_exact) {
+    visit(ref, lo, hi, std::move(keys), emit, emit_exact,
+          [&](uint64_t begin, uint64_t end) {
+            for (auto id = begin; id < end; ++id)
+              emit(id);
+          });
+  }
+
+  template <class F, class Exact, class Scan>
+  void visit(const Column &ref, uint64_t lo, uint64_t hi,
+             std::vector<uint32_t> keys, F emit, Exact emit_exact, Scan scan) {
     if (keys.empty() || !ref.count)
       return;
     lo = std::max(lo, ref.lo);
@@ -865,8 +875,7 @@ public:
     if (this->emit_exact(ref, lo, hi, keys, emit_exact))
       return;
     if (keys.size() > ExactRefLimits::max_keys) {
-      for (uint64_t id = lo; id <= hi; id++)
-        emit(id);
+      scan(lo, hi + 1);
       return;
     }
 
@@ -896,13 +905,11 @@ public:
       } catch (const RefDirectory::Corrupt &) {
         // An invalid mapped accelerator is never allowed to lose candidates.
         for (auto [start, end] : ranges)
-          for (auto id = start; id < end; id++)
-            emit(id);
+          scan(start, end);
       }
     } else {
       for (auto [start, end] : ranges)
-        for (auto id = start; id < end; id++)
-          emit(id);
+        scan(start, end);
     }
   }
 };

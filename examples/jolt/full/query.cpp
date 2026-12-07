@@ -5,6 +5,8 @@
 #include "join_domain.hpp"
 #include "ref_access.hpp"
 #include <algorithm>
+#include <thread>
+#include <atomic>
 #include <bit>
 #include <cmath>
 #include <cstring>
@@ -1168,6 +1170,73 @@ struct Plan {
     return false;
   }
 
+  template <class Matches, class Emit>
+  void scan_packed(Group &g, uint64_t begin, uint64_t end,
+                   Matches matches, Emit emit) {
+    constexpr size_t minimum_rows = 1u << 20;
+    if (end - begin < minimum_rows || !g.candidates.empty() ||
+        db.candidate_bytes < (1u << 20)) {
+      for (auto id = begin; id < end; ++id)
+        if (matches(id))
+          emit(id);
+      return;
+    }
+
+    const auto middle = begin + (end - begin) / 2;
+    const auto worker_budget = db.candidate_bytes / 2;
+    CandidateRows later;
+    later.set_extent(middle, end - 1, worker_budget);
+    std::atomic<bool> cancelled{false};
+    std::exception_ptr error;
+    // The worker uses only the immutable packed anchor and domain. The
+    // caller keeps the LMDB snapshot, and all residual checks, on its thread.
+    std::jthread worker;
+    try {
+      worker = std::jthread([&] {
+        try {
+          constexpr size_t cancellation_stride = 4096;
+          for (auto block = middle; block < end; block += cancellation_stride) {
+            if (cancelled.load(std::memory_order_relaxed))
+              break;
+            const auto limit = std::min(end, block + cancellation_stride);
+            for (auto id = block; id < limit; ++id)
+              if (matches(id))
+                later.add(id);
+          }
+        } catch (...) {
+          error = std::current_exception();
+          cancelled.store(true, std::memory_order_relaxed);
+        }
+      });
+    } catch (const std::system_error &) {
+      for (auto id = begin; id < end; ++id)
+        if (matches(id))
+          emit(id);
+      return;
+    }
+
+    g.candidates.set_budget(db.candidate_bytes - worker_budget);
+    try {
+      constexpr size_t cancellation_stride = 4096;
+      for (auto block = begin; block < middle; block += cancellation_stride) {
+        if (cancelled.load(std::memory_order_relaxed))
+          break;
+        const auto limit = std::min(middle, block + cancellation_stride);
+        for (auto id = block; id < limit; ++id)
+          if (matches(id))
+            emit(id);
+      }
+      worker.join();
+      if (error)
+        std::rethrow_exception(error);
+      later.each(emit);
+    } catch (...) {
+      cancelled.store(true, std::memory_order_relaxed);
+      throw;
+    }
+    g.candidates.set_budget(db.candidate_bytes);
+  }
+
   std::vector<std::string> filter(Group &g, Domains &domains, bool first) {
     std::vector<Constraint> constraints;
     for (auto &[var, f] : g.joins)
@@ -1262,36 +1331,39 @@ struct Plan {
           // the packed anchor before running the generic checks for the row.
           if (keys->count == 1) {
             const auto key = keys->keys.front();
-            db.references.visit(column, g.lo, g.hi, keys->keys, [&](uint64_t id) {
+            auto matches = [&](uint64_t id) {
               const auto row = id - column.lo;
               uint32_t value;
               std::memcpy(&value, column.values.data + row * sizeof(value), sizeof(value));
-              if (value == key && (present[row >> 3] & (1u << (row & 7))))
-                matched(id);
-            }, matched);
+              return value == key && (present[row >> 3] & (1u << (row & 7)));
+            };
+            db.references.visit(column, g.lo, g.hi, keys->keys,
+                [&](uint64_t id) { if (matches(id)) matched(id); }, matched,
+                [&](uint64_t begin, uint64_t end) {
+                  scan_packed(g, begin, end, matches, matched);
+                });
           } else {
             // Prefer presence first for hole-heavy columns. On mostly
             // populated columns a narrow domain usually rejects more rows.
             auto scan = [&](auto presence_first) {
-              db.references.visit(
-                  column, g.lo, g.hi, keys->keys,
-                  [&](uint64_t id) {
-                    const auto row = id - column.lo;
-                    auto occupied = [&] {
-                      return (present[row >> 3] & (1u << (row & 7))) != 0;
-                    };
-                    if constexpr (decltype(presence_first)::value) {
-                      if (!occupied())
-                        return;
-                    }
-                    uint32_t value;
-                    std::memcpy(&value, column.values.data + row * sizeof(value),
-                                sizeof(value));
-                    if (keys->has_narrow_bitmap(value) &&
-                        (decltype(presence_first)::value || occupied()))
-                      matched(id);
-                  },
-                  matched);
+              auto matches = [&](uint64_t id) {
+                const auto row = id - column.lo;
+                auto occupied = [&] {
+                  return (present[row >> 3] & (1u << (row & 7))) != 0;
+                };
+                if constexpr (decltype(presence_first)::value)
+                  if (!occupied())
+                    return false;
+                uint32_t value;
+                std::memcpy(&value, column.values.data + row * sizeof(value), sizeof(value));
+                return keys->has_narrow_bitmap(value) &&
+                       (decltype(presence_first)::value || occupied());
+              };
+              db.references.visit(column, g.lo, g.hi, keys->keys,
+                  [&](uint64_t id) { if (matches(id)) matched(id); }, matched,
+                  [&](uint64_t begin, uint64_t end) {
+                    scan_packed(g, begin, end, matches, matched);
+                  });
             };
             if (column.count < (column.hi - column.lo + 1) / 2)
               scan(std::true_type{});
@@ -1307,15 +1379,19 @@ struct Plan {
         const auto offset = g.lo - column.lo;
         const char *values = column.values.data + offset * sizeof(uint32_t);
         const auto *present = reinterpret_cast<const unsigned char *>(column.present.data);
-        for (uint64_t i = 0; i < width; ++i) {
+        auto matches = [&](uint64_t id) {
+          const auto i = id - g.lo;
           const auto row = offset + i;
           if ((present[row >> 3] & (1u << (row & 7))) == 0)
-            continue;
+            return false;
           uint32_t value;
           std::memcpy(&value, values + i * sizeof(value), sizeof(value));
-          if (keys->has_narrow_bitmap(value) && keep(g.lo + i, dense_reference))
-            g.candidates.add(g.lo + i);
-        }
+          return keys->has_narrow_bitmap(value);
+        };
+        scan_packed(g, g.lo, g.hi + 1, matches, [&](uint64_t id) {
+          if (keep(id, dense_reference))
+            g.candidates.add(id);
+        });
       } else {
         for (auto id = g.lo; id <= g.hi; ++id)
           visit(id);

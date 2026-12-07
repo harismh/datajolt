@@ -247,6 +247,7 @@ public:
     wide = hi > lo && hi - lo > UINT32_MAX;
     budget = bytes;
   }
+  void set_budget(size_t bytes) { budget = bytes; }
   bool spilled() const { return bool(file); }
 #ifdef DATALEVIN_JOLT_SPILL_TESTS
   size_t spill_write_calls_for_testing() const { return spill_write_calls; }
