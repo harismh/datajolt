@@ -18,9 +18,11 @@ int main(int argc, char **argv) {
         }
       }
     uint64_t disk_bytes = 0;
-    for (const auto &entry : fs::directory_iterator(argv[2]))
-      if (entry.is_regular_file() && entry.path().extension() == ".rdi")
+    for (const auto &entry : fs::directory_iterator(argv[2])) {
+      const auto extension = entry.path().extension();
+      if (entry.is_regular_file() && (extension == ".rdi" || extension == ".rdi2"))
         disk_bytes += entry.file_size();
+    }
     std::cout << "prepared " << indexed << " directories; resident budget "
               << bytes << " bytes; mapped index files " << disk_bytes << " bytes\n";
     return 0;
