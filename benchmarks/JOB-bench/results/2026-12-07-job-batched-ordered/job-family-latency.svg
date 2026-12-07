@@ -1173,7 +1173,7 @@ L 316.892198 318.978
 L 316.892198 130.035615
 L 311.301788 130.035615
 z
-" clip-path="url(#p4a734314e6)" style="fill: url(#h8038d51d14); stroke: #39204e; stroke-width: 0.4; stroke-linejoin: miter"/>
+" clip-path="url(#p4a734314e6)" style="fill: #76549b"/>
    </g>
    <g id="patch_110">
     <path d="M 342.832584 318.978
@@ -1189,7 +1189,7 @@ L 379.953789 318.978
 L 379.953789 141.46616
 L 374.363379 141.46616
 z
-" clip-path="url(#p4a734314e6)" style="fill: url(#h8038d51d14); stroke: #39204e; stroke-width: 0.4; stroke-linejoin: miter"/>
+" clip-path="url(#p4a734314e6)" style="fill: #76549b"/>
    </g>
    <g id="patch_112">
     <path d="M 405.894174 318.978
@@ -1229,7 +1229,7 @@ L 537.607765 318.978
 L 537.607765 130.104702
 L 532.017355 130.104702
 z
-" clip-path="url(#p4a734314e6)" style="fill: url(#h8038d51d14); stroke: #39204e; stroke-width: 0.4; stroke-linejoin: miter"/>
+" clip-path="url(#p4a734314e6)" style="fill: #76549b"/>
    </g>
    <g id="patch_117">
     <path d="M 563.54815 318.978
@@ -1293,7 +1293,7 @@ L 789.854126 318.978
 L 789.854126 123.876008
 L 784.263716 123.876008
 z
-" clip-path="url(#p4a734314e6)" style="fill: url(#h8038d51d14); stroke: #39204e; stroke-width: 0.4; stroke-linejoin: miter"/>
+" clip-path="url(#p4a734314e6)" style="fill: #76549b"/>
    </g>
    <g id="patch_125">
     <path d="M 815.794511 318.978
@@ -1333,7 +1333,7 @@ L 947.508102 318.978
 L 947.508102 141.152197
 L 941.917692 141.152197
 z
-" clip-path="url(#p4a734314e6)" style="fill: url(#h8038d51d14); stroke: #39204e; stroke-width: 0.4; stroke-linejoin: miter"/>
+" clip-path="url(#p4a734314e6)" style="fill: #76549b"/>
    </g>
    <g id="patch_130">
     <path d="M 973.448487 318.978
@@ -1381,69 +1381,30 @@ L 1111.968 318.978
 " style="fill: none; stroke: #d4dade; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
    </g>
    <g id="line2d_48">
-    <path d="M 345.627789 135.605849
-" clip-path="url(#p4a734314e6)" style="fill: none; stroke: #1f77b4; stroke-width: 1.5; stroke-linecap: square"/>
-    <defs>
-     <path id="m72079ebeb7" d="M 0 1.8
-C 0.477366 1.8 0.935244 1.610341 1.272792 1.272792
-C 1.610341 0.935244 1.8 0.477366 1.8 0
-C 1.8 -0.477366 1.610341 -0.935244 1.272792 -1.272792
-C 0.935244 -1.610341 0.477366 -1.8 0 -1.8
-C -0.477366 -1.8 -0.935244 -1.610341 -1.272792 -1.272792
-C -1.610341 -0.935244 -1.8 -0.477366 -1.8 0
-C -1.8 0.477366 -1.610341 0.935244 -1.272792 1.272792
-C -0.935244 1.610341 -0.477366 1.8 0 1.8
+    <path d="M 65.1456 141.589135
+L 1111.968 141.589135
+" clip-path="url(#p4a734314e6)" style="fill: none; stroke-dasharray: 5.25,3.15; stroke-dashoffset: 0; stroke: #475762; stroke-width: 1.05"/>
+   </g>
+   <g id="text_42">
+    <g id="patch_136">
+     <path d="M 980.526242 139.363135
+L 1108.55471 139.363135
+L 1108.55471 129.214463
+L 980.526242 129.214463
 z
-" style="stroke: #39204e; stroke-width: 0.9"/>
-    </defs>
-    <g clip-path="url(#p4a734314e6)">
-     <use xlink:href="#m72079ebeb7" x="345.627789" y="135.605849" style="fill: #ffffff; stroke: #39204e; stroke-width: 0.9"/>
+" style="fill: #ffffff"/>
     </g>
+    <text style="font-size: 8.6px; font-family: 'DejaVu Sans'; text-anchor: end; fill: #475762" x="1107.78071" y="136.523119" transform="rotate(-0 1107.78071 136.523119)">SQLite cutoff · 60 s per query</text>
    </g>
-   <g id="line2d_49">
-    <path d="M 471.750969 180.325201
-" clip-path="url(#p4a734314e6)" style="fill: none; stroke: #ff7f0e; stroke-width: 1.5; stroke-linecap: square"/>
-    <g clip-path="url(#p4a734314e6)">
-     <use xlink:href="#m72079ebeb7" x="471.750969" y="180.325201" style="fill: #ffffff; stroke: #39204e; stroke-width: 0.9"/>
-    </g>
-   </g>
-   <g id="line2d_50">
-    <path d="M 597.87415 156.418773
-" clip-path="url(#p4a734314e6)" style="fill: none; stroke: #2ca02c; stroke-width: 1.5; stroke-linecap: square"/>
-    <g clip-path="url(#p4a734314e6)">
-     <use xlink:href="#m72079ebeb7" x="597.87415" y="156.418773" style="fill: #ffffff; stroke: #39204e; stroke-width: 0.9"/>
-    </g>
-   </g>
-   <g id="line2d_51">
-    <path d="M 660.93574 146.71581
-" clip-path="url(#p4a734314e6)" style="fill: none; stroke: #d62728; stroke-width: 1.5; stroke-linecap: square"/>
-    <g clip-path="url(#p4a734314e6)">
-     <use xlink:href="#m72079ebeb7" x="660.93574" y="146.71581" style="fill: #ffffff; stroke: #39204e; stroke-width: 0.9"/>
-    </g>
-   </g>
-   <g id="line2d_52">
-    <path d="M 818.589716 176.498992
-" clip-path="url(#p4a734314e6)" style="fill: none; stroke: #9467bd; stroke-width: 1.5; stroke-linecap: square"/>
-    <g clip-path="url(#p4a734314e6)">
-     <use xlink:href="#m72079ebeb7" x="818.589716" y="176.498992" style="fill: #ffffff; stroke: #39204e; stroke-width: 0.9"/>
-    </g>
-   </g>
-   <g id="line2d_53">
-    <path d="M 976.243692 222.153914
-" clip-path="url(#p4a734314e6)" style="fill: none; stroke: #8c564b; stroke-width: 1.5; stroke-linecap: square"/>
-    <g clip-path="url(#p4a734314e6)">
-     <use xlink:href="#m72079ebeb7" x="976.243692" y="222.153914" style="fill: #ffffff; stroke: #39204e; stroke-width: 0.9"/>
-    </g>
-   </g>
-  </g>
-  <g id="text_42">
-   <text style="font-weight: 700; font-size: 19px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #202a31" x="26.9568" y="24.2352" transform="rotate(-0 26.9568 24.2352)">IMDb JOB latency by query family</text>
   </g>
   <g id="text_43">
+   <text style="font-weight: 700; font-size: 19px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #202a31" x="26.9568" y="24.2352" transform="rotate(-0 26.9568 24.2352)">IMDb JOB latency by query family</text>
+  </g>
+  <g id="text_44">
    <text style="font-size: 10.5px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #475762" x="28.08" y="45.2628" transform="rotate(-0 28.08 45.2628)">113 queries  ·  33 families  ·  Sum of per-query times on a logarithmic scale</text>
   </g>
   <g id="legend_1">
-   <g id="patch_136">
+   <g id="patch_137">
     <path d="M 30.6368 72.684162
 L 40.5728 72.684162
 L 40.5728 66.244162
@@ -1451,10 +1412,10 @@ L 30.6368 66.244162
 z
 " style="fill: #ff7f0e"/>
    </g>
-   <g id="text_44">
+   <g id="text_45">
     <text style="font-size: 9.2px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #202a31" x="45.3568" y="72.684162" transform="rotate(-0 45.3568 72.684162)">Jolt Datalevin  4fce7e4c</text>
    </g>
-   <g id="patch_137">
+   <g id="patch_138">
     <path d="M 170.987112 72.684162
 L 180.923113 72.684162
 L 180.923113 66.244162
@@ -1462,10 +1423,10 @@ L 170.987112 66.244162
 z
 " style="fill: #2ca02c"/>
    </g>
-   <g id="text_45">
+   <g id="text_46">
     <text style="font-size: 9.2px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #202a31" x="185.707112" y="72.684162" transform="rotate(-0 185.707112 72.684162)">JVM Datalevin  fc56446e</text>
    </g>
-   <g id="patch_138">
+   <g id="patch_139">
     <path d="M 314.764425 72.684162
 L 324.700425 72.684162
 L 324.700425 66.244162
@@ -1473,10 +1434,10 @@ L 314.764425 66.244162
 z
 " style="fill: #1f77b4"/>
    </g>
-   <g id="text_46">
+   <g id="text_47">
     <text style="font-size: 9.2px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #202a31" x="329.484425" y="72.684162" transform="rotate(-0 329.484425 72.684162)">PostgreSQL  18.6</text>
    </g>
-   <g id="patch_139">
+   <g id="patch_140">
     <path d="M 424.4543 72.684162
 L 434.3903 72.684162
 L 434.3903 66.244162
@@ -1484,40 +1445,8 @@ L 424.4543 66.244162
 z
 " style="fill: #76549b"/>
    </g>
-   <g id="text_47">
-    <text style="font-size: 9.2px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #202a31" x="439.1743" y="72.684162" transform="rotate(-0 439.1743 72.684162)">SQLite  3.51.1</text>
-   </g>
-   <g id="patch_140">
-    <path d="M 520.41605 72.684162
-L 530.35205 72.684162
-L 530.35205 66.244162
-L 520.41605 66.244162
-z
-" style="fill: url(#h8038d51d14); stroke: #39204e; stroke-linejoin: miter"/>
-   </g>
    <g id="text_48">
-    <text style="font-size: 9.2px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #202a31" x="535.13605" y="72.684162" transform="rotate(-0 535.13605 72.684162)">SQLite timeout (≥60 s)</text>
-   </g>
-   <g id="line2d_54">
-    <defs>
-     <path id="m12e22a4326" d="M 0 2.5
-C 0.663008 2.5 1.29895 2.236584 1.767767 1.767767
-C 2.236584 1.29895 2.5 0.663008 2.5 0
-C 2.5 -0.663008 2.236584 -1.29895 1.767767 -1.767767
-C 1.29895 -2.236584 0.663008 -2.5 0 -2.5
-C -0.663008 -2.5 -1.29895 -2.236584 -1.767767 -1.767767
-C -2.236584 -1.29895 -2.5 -0.663008 -2.5 0
-C -2.5 0.663008 -2.236584 1.29895 -1.767767 1.767767
-C -1.29895 2.236584 -0.663008 2.5 0 2.5
-z
-" style="stroke: #39204e"/>
-    </defs>
-    <g>
-     <use xlink:href="#m12e22a4326" x="662.246987" y="69.464162" style="fill: #ffffff; stroke: #39204e"/>
-    </g>
-   </g>
-   <g id="text_49">
-    <text style="font-size: 9.2px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #202a31" x="671.998987" y="72.684162" transform="rotate(-0 671.998987 72.684162)">SQLite answer differs</text>
+    <text style="font-size: 9.2px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #202a31" x="439.1743" y="72.684162" transform="rotate(-0 439.1743 72.684162)">SQLite  3.51.1</text>
    </g>
   </g>
  </g>
@@ -1525,61 +1454,5 @@ z
   <clipPath id="p4a734314e6">
    <rect x="65.1456" y="96.228" width="1046.8224" height="222.75"/>
   </clipPath>
- </defs>
- <defs>
-  <pattern id="h8038d51d14" patternUnits="userSpaceOnUse" x="0" y="0" width="72" height="72">
-   <rect x="0" y="0" width="73" height="73" fill="#76549b"/>
-   <path d="M -36 36
-L 36 -36
-M -33 39
-L 39 -33
-M -30 42
-L 42 -30
-M -27 45
-L 45 -27
-M -24 48
-L 48 -24
-M -21 51
-L 51 -21
-M -18 54
-L 54 -18
-M -15 57
-L 57 -15
-M -12 60
-L 60 -12
-M -9 63
-L 63 -9
-M -6 66
-L 66 -6
-M -3 69
-L 69 -3
-M 0 72
-L 72 0
-M 3 75
-L 75 3
-M 6 78
-L 78 6
-M 9 81
-L 81 9
-M 12 84
-L 84 12
-M 15 87
-L 87 15
-M 18 90
-L 90 18
-M 21 93
-L 93 21
-M 24 96
-L 96 24
-M 27 99
-L 99 27
-M 30 102
-L 102 30
-M 33 105
-L 105 33
-M 36 108
-L 108 36
-" style="fill: #39204e; stroke: #39204e; stroke-width: 0.65; stroke-linecap: butt; stroke-linejoin: miter"/>
-  </pattern>
  </defs>
 </svg>

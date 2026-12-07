@@ -9,25 +9,25 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 from matplotlib.ticker import FixedLocator, FuncFormatter, NullLocator
 
 COLORS = {"jolt": "#ff7f0e", "jvm": "#2ca02c", "postgres": "#1f77b4", "sqlite": "#76549b"}
 INK, MUTED, GRID = "#202a31", "#475762", "#d4dade"
-SQLITE_EDGE = "#39204e"
 
 
-def duration(milliseconds, _):
+def duration(milliseconds, _=None):
     return f"{milliseconds / 1000:g} s" if milliseconds >= 1000 else f"{milliseconds:g} ms"
 
 
-def limits(values):
+def limits(values, cutoff_ms):
+    values = [cutoff_ms, *values]
     return (10 ** math.floor(math.log10(min(values)) - .08),
             10 ** math.ceil(math.log10(max(values)) + .04))
 
 
-def panel(axis, groups, fields, low, high):
+def panel(axis, groups, fields, bounds, cutoff_ms):
+    low, high = bounds
     axis.set_yscale("log")
     axis.set_ylim(low, high)
     axis.yaxis.set_major_locator(FixedLocator([10.0**i for i in range(-3, 8) if low <= 10.0**i <= high]))
@@ -43,26 +43,20 @@ def panel(axis, groups, fields, low, high):
     for index, (engine, color) in enumerate(COLORS.items()):
         for position, group in enumerate(groups):
             height = sum(float(row[fields[engine]]) for row in group)
-            timeout = engine == "sqlite" and any(row["sqlite_status"] == "timeout" for row in group)
-            different = engine == "sqlite" and any(row["sqlite_status"] == "different" for row in group)
             x = position + (index - 1.5) * width
-            axis.bar(x, height - low, bottom=low, color=color, width=width * .9,
-                     hatch="////" if timeout else None, edgecolor=SQLITE_EDGE if timeout else color,
-                     linewidth=.4 if timeout else 0, zorder=2)
-            if different:
-                axis.plot(x, height, marker="o", ms=3.6, mew=.9, mfc="white", mec=SQLITE_EDGE, zorder=3)
+            axis.bar(x, height - low, bottom=low, color=color, width=width * .9, linewidth=0, zorder=2)
     axis.set_xlim(-.6, len(groups) - .4)
+    axis.axhline(cutoff_ms, color=MUTED, linewidth=1.05, linestyle=(0, (5, 3)), zorder=3)
+    axis.annotate(f"SQLite cutoff · {duration(cutoff_ms)} per query",
+                  xy=(.996, cutoff_ms), xycoords=axis.get_yaxis_transform(),
+                  xytext=(0, 3), textcoords="offset points", ha="right", va="bottom",
+                  color=MUTED, fontsize=8.6, bbox=dict(facecolor="white", edgecolor="none", pad=.8),
+                  zorder=4)
 
 
-def legend(figure, y, labels, cutoff, statuses):
+def legend(figure, y, labels):
     handles = [Patch(facecolor=color, edgecolor="none", label=labels[engine])
                for engine, color in COLORS.items()]
-    if "timeout" in statuses:
-        handles.append(Patch(facecolor=COLORS["sqlite"], edgecolor=SQLITE_EDGE, hatch="////",
-                             label=f"SQLite timeout (≥{cutoff} s)"))
-    if "different" in statuses:
-        handles.append(Line2D([], [], marker="o", markersize=5, markerfacecolor="white",
-                              markeredgecolor=SQLITE_EDGE, ls="none", label="SQLite answer differs"))
     figure.legend(handles=handles, loc="upper left", bbox_to_anchor=(.024, y), ncol=len(handles),
                   frameon=False, borderaxespad=0, fontsize=9.2, labelcolor=INK,
                   handlelength=1.08, handletextpad=.52, columnspacing=1.75)
@@ -90,19 +84,19 @@ def draw(output):
               "sqlite": "SQLite  " + controls["sqlite"]["version"]}
     groups = [[r for r in rows if int(r["family"]) == i] for i in range(1, 34)]
     assert len(rows) == len({r["query"] for r in rows}) == 113 and all(groups)
-    statuses = {r["sqlite_status"] for r in rows}
-    cutoff = controls["sqlite"]["timeout_seconds"]
+    cutoff_ms = controls["sqlite"]["timeout_seconds"] * 1000
     date = controls["date"]
     plt.rcParams.update({"font.family": "DejaVu Sans", "svg.fonttype": "none", "svg.hashsalt": "datalevin-job-controls-20261207",
-                         "axes.unicode_minus": False, "hatch.linewidth": .65})
+                         "axes.unicode_minus": False})
 
     figure, axis = plt.subplots(figsize=(15.6, 4.95))
     figure.subplots_adjust(left=.058, right=.99, top=.73, bottom=.105)
     figure.text(.024, .932, "IMDb JOB latency by query family", color=INK, fontsize=19, weight="bold")
     figure.text(.025, .873, "113 queries  ·  33 families  ·  Sum of per-query times on a logarithmic scale",
                 color=MUTED, fontsize=10.5)
-    legend(figure, .826, labels, cutoff, statuses)
-    panel(axis, groups, fields, *limits([sum(float(r[f]) for r in g) for g in groups for f in fields.values()]))
+    legend(figure, .826, labels)
+    family_times = [sum(float(r[f]) for r in group) for group in groups for f in fields.values()]
+    panel(axis, groups, fields, limits(family_times, cutoff_ms), cutoff_ms)
     axis.set_xticks(range(33), labels=range(1, 34))
     axis.set_xlabel("Query family", fontsize=10, color=INK, labelpad=8)
     save(figure, output, "job-family-latency", date)
@@ -112,11 +106,11 @@ def draw(output):
     figure.text(.024, .955, "IMDb JOB latency for all 113 queries", color=INK, fontsize=19, weight="bold")
     figure.text(.025, .918, "Original query variants in numeric family order  ·  All three panels share a logarithmic scale",
                 color=MUTED, fontsize=10.3)
-    legend(figure, .886, labels, cutoff, statuses)
-    bound = limits([float(row[f]) for row in rows for f in fields.values()])
+    legend(figure, .886, labels)
+    bounds = limits([float(row[f]) for row in rows for f in fields.values()], cutoff_ms)
     for axis, first in zip(axes, (1, 12, 23)):
         block = [r for r in rows if first <= int(r["family"]) < first + 11]
-        panel(axis, [[r] for r in block], fields, *bound)
+        panel(axis, [[r] for r in block], fields, bounds, cutoff_ms)
         axis.set_xticks(range(len(block)), labels=[r["query"] for r in block], rotation=45, ha="right")
         axis.set_title(f"Families {first}–{first + 10}", loc="left", fontsize=10.6, color=INK, pad=7, weight="bold")
     save(figure, output, "job-query-latency", date)

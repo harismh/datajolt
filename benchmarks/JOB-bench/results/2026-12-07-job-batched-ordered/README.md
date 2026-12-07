@@ -4,7 +4,7 @@ Jolt `4fce7e4c` ran all 113 original IMDb JOB queries in **4.568 s** with the 32
 
 With the optional ordered indexes at **1 MiB** per candidate group, the eight-run medians were **4.725 s** and **239.5 MiB**. The JVM took **10.81×** the time and used **10.47×** the memory. **8/8** Jolt runs met both 10× targets against the JVM medians. Preparing the optional indexes took 5.976 s and added 695.3 MiB on disk. [Individual times and peaks](summary.json)
 
-![Four-engine IMDb JOB latency by query family. Jolt is orange and JVM Datalevin is green.](job-family-latency.svg)
+![Four-engine IMDb JOB latency by query family with a dashed line at SQLite’s 60-second per-query cutoff.](job-family-latency.svg)
 
 ## Four engines on December 7
 
@@ -43,7 +43,7 @@ The initial sweep used four fresh Jolt processes per setting, with queries in th
 
 We ran four additional fresh processes for each 1 and 2 MiB setting. With reference indexes alone at 2 MiB, **8/8** processes met both thresholds of **5.107 s** and **250.8 MiB**. The eight-run medians were **4.901 s** and **245.3 MiB**. [Individual repetitions](processes.csv)
 
-The charts plot Jolt’s 32 MiB setting with the reference indexes alone. Family bars sum the per-query times. For Jolt and the JVM those times are medians across processes, whereas suite totals use the median of each process’s sum. A hatched SQLite bar includes a timeout. An open circle marks a query or family with a different SQLite answer. [All 113 queries](job-query-latency.svg) · [Family chart](job-family-latency.svg)
+The charts plot Jolt’s 32 MiB setting with the reference indexes alone. The dashed line marks SQLite’s 60 s timeout for a single query. Each timed-out query contributes 60 s to its family and suite totals. A family bar can exceed the line even when every query finishes. For Jolt and the JVM the family bars sum per-query medians, and the suite totals use the median of each process’s sum. [All 113 queries](job-query-latency.svg) · [Family chart](job-family-latency.svg)
 
 ## What each Sol experiment changed
 
