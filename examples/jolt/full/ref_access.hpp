@@ -2,8 +2,12 @@
 #include "columns.hpp"
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <memory>
 #include <mutex>
+#include <cstdlib>
+#include <cstdio>
+#include <sstream>
 
 namespace bulk {
 // Value ranges over immutable reference columns let a selective semijoin bypass
@@ -18,16 +22,239 @@ inline constexpr uint64_t zone_size = 1024;
 // only add work. No query-specific values or result rows enter the directory.
 struct RefDirectory {
   static constexpr uint32_t tile_rows = 1u << 16, buckets = 1u << 12;
+  struct Header {
+    char magic[8];
+    uint32_t version, header_bytes, snapshot_identity_size, reserved;
+    uint64_t name_hash, snapshot_hash, lo, hi, count, width, offsets_count, rows_count;
+    uint64_t payload_offset, rows_offset, checksums_offset;
+    FileIdentity values, presence;
+  };
   std::vector<uint32_t> offsets;
   std::vector<uint16_t> rows;
+  std::vector<uint64_t> checksums;
+  std::unique_ptr<Mapping> mapped;
+  const uint32_t *read_offsets = nullptr;
+  const uint16_t *read_rows = nullptr;
+  const uint64_t *read_checksums = nullptr;
+  size_t read_row_count = 0;
+  std::unique_ptr<std::atomic<uint8_t>[]> validated;
+  size_t validated_count = 0;
+  mutable std::mutex validation_lock;
+  fs::path index_path;
+  bool persistent = false;
+  static uint64_t align_up(uint64_t value, uint64_t alignment) {
+    return (value + alignment - 1) & ~(alignment - 1);
+  }
   static size_t bytes(uint64_t width) {
     auto tiles = (width + tile_rows - 1) / tile_rows;
     return width * sizeof(uint16_t) + tiles * (buckets + 1) * sizeof(uint32_t);
   }
-  explicit RefDirectory(const Column &c) {
+  static uint64_t hash_name(std::string_view name) {
+    uint64_t hash = 1469598103934665603ull;
+    for (unsigned char ch : name) {
+      hash ^= ch;
+      hash *= 1099511628211ull;
+    }
+    return hash;
+  }
+  static uint64_t hash_snapshot(const Column &c) {
+    uint64_t hash = 1469598103934665603ull;
+    auto add = [&](uint64_t value) {
+      for (unsigned i = 0; i < 8; ++i) {
+        hash ^= static_cast<uint8_t>(value >> (i * 8));
+        hash *= 1099511628211ull;
+      }
+    };
+    if (!c.snapshot_identity.empty()) {
+      for (unsigned char ch : c.snapshot_identity) {
+        hash ^= ch;
+        hash *= 1099511628211ull;
+      }
+    } else {
+      for (const auto *identity : {&c.values.identity, &c.present.identity}) {
+        add(identity->device); add(identity->inode); add(identity->size);
+        add(static_cast<uint64_t>(identity->mtime_sec)); add(identity->mtime_nsec);
+        add(static_cast<uint64_t>(identity->ctime_sec)); add(identity->ctime_nsec);
+      }
+    }
+    return hash;
+  }
+  static uint64_t checksum(const uint32_t *offset, size_t n_offsets,
+                           const uint16_t *row, size_t n_rows) {
+    uint64_t hash = 1469598103934665603ull;
+    auto mix = [&](const unsigned char *p, size_t n) {
+      for (size_t i = 0; i < n; ++i) {
+        hash ^= p[i];
+        hash *= 1099511628211ull;
+      }
+    };
+    mix(reinterpret_cast<const unsigned char *>(offset), n_offsets * sizeof(uint32_t));
+    mix(reinterpret_cast<const unsigned char *>(row), n_rows * sizeof(uint16_t));
+    return hash;
+  }
+  static std::string encoded_name(std::string_view name) {
+    constexpr char hex[] = "0123456789abcdef";
+    std::string encoded;
+    for (unsigned char ch : name) {
+      encoded.push_back(hex[ch >> 4]);
+      encoded.push_back(hex[ch & 15]);
+    }
+    return encoded;
+  }
+  static bool same_identity(const FileIdentity &a, const FileIdentity &b) {
+    return a.valid && b.valid && a.device == b.device && a.inode == b.inode &&
+        a.size == b.size && a.mtime_sec == b.mtime_sec &&
+        a.mtime_nsec == b.mtime_nsec && a.ctime_sec == b.ctime_sec &&
+        a.ctime_nsec == b.ctime_nsec;
+  }
+  bool load(const Column &c, const fs::path &path, size_t n_offsets,
+            size_t tiles) {
+    auto candidate = std::make_unique<Mapping>(path);
+    if (candidate->size < sizeof(Header))
+      return false;
+    Header header{};
+    std::memcpy(&header, candidate->data, sizeof(header));
+    const char magic[8] = {'D', 'L', 'V', 'R', 'D', 'I', '1', '\0'};
+    const auto width = c.hi - c.lo + 1;
+    const auto expected_identity_size = c.snapshot_identity.size();
+    const auto expected_payload = align_up(sizeof(Header) + expected_identity_size, 8);
+    const auto expected_rows = expected_payload + n_offsets * sizeof(uint32_t);
+    const auto expected_checksums = align_up(expected_rows + width * sizeof(uint16_t), 8);
+    const auto expected_size = expected_checksums + tiles * sizeof(uint64_t);
+    if (std::memcmp(header.magic, magic, sizeof(magic)) || header.version != 1 ||
+        header.header_bytes != sizeof(Header) || header.name_hash != hash_name(c.name) ||
+        header.snapshot_hash != hash_snapshot(c) ||
+        header.lo != c.lo || header.hi != c.hi || header.count != c.count ||
+        header.width != width || header.offsets_count != n_offsets ||
+        header.rows_count != width ||
+        header.snapshot_identity_size != expected_identity_size ||
+        header.payload_offset != expected_payload || header.rows_offset != expected_rows ||
+        header.checksums_offset != expected_checksums || candidate->size != expected_size ||
+        candidate->size < sizeof(Header) + expected_identity_size ||
+        header.snapshot_identity_size != c.snapshot_identity.size() ||
+        (c.snapshot_identity.size() &&
+         std::memcmp(candidate->data + sizeof(Header), c.snapshot_identity.data(),
+                     c.snapshot_identity.size())) ||
+        (c.snapshot_identity.empty() &&
+         (!same_identity(header.values, c.values.identity) ||
+          !same_identity(header.presence, c.present.identity))))
+      return false;
+    mapped = std::move(candidate);
+    auto *payload = reinterpret_cast<const unsigned char *>(mapped->data + expected_payload);
+    read_offsets = reinterpret_cast<const uint32_t *>(payload);
+    read_rows = reinterpret_cast<const uint16_t *>(mapped->data + expected_rows);
+    read_checksums = reinterpret_cast<const uint64_t *>(mapped->data + expected_checksums);
+    read_row_count = width;
+    validated_count = tiles;
+    validated = std::make_unique<std::atomic<uint8_t>[]>(tiles);
+    for (size_t t = 0; t < tiles; ++t)
+      validated[t].store(0, std::memory_order_relaxed);
+    return true;
+  }
+  void persist(const Column &c, size_t n_offsets) {
+    if (index_path.empty() || (c.snapshot_identity.empty() &&
+        (!c.values.identity.valid || !c.present.identity.valid)))
+      return;
+    try {
+      fs::create_directories(index_path.parent_path());
+      Header header{};
+      const char magic[8] = {'D', 'L', 'V', 'R', 'D', 'I', '1', '\0'};
+      std::memcpy(header.magic, magic, sizeof(magic));
+      header.version = 1;
+      header.header_bytes = sizeof(Header);
+      require(c.snapshot_identity.size() <= UINT32_MAX,
+              "Reference snapshot identity is too long");
+      header.snapshot_identity_size = static_cast<uint32_t>(c.snapshot_identity.size());
+      header.name_hash = hash_name(c.name);
+      header.snapshot_hash = hash_snapshot(c);
+      header.lo = c.lo;
+      header.hi = c.hi;
+      header.count = c.count;
+      header.width = c.hi - c.lo + 1;
+      header.offsets_count = n_offsets;
+      header.rows_count = rows.size();
+      header.payload_offset = align_up(sizeof(Header) + c.snapshot_identity.size(), 8);
+      header.rows_offset = header.payload_offset + n_offsets * sizeof(uint32_t);
+      header.checksums_offset = align_up(header.rows_offset + rows.size() * sizeof(uint16_t), 8);
+      header.values = c.values.identity;
+      header.presence = c.present.identity;
+      static std::atomic<uint64_t> sequence{0};
+      auto temp = index_path;
+      temp += ".tmp-" + std::to_string(::getpid()) + "-" +
+          std::to_string(sequence.fetch_add(1, std::memory_order_relaxed));
+      int fd = ::open(temp.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0600);
+      if (fd < 0)
+        return;
+      auto write_all = [&](const char *data, size_t size) {
+        while (size) {
+          const auto written = ::write(fd, data, size);
+          if (written <= 0)
+            return false;
+          data += written;
+          size -= static_cast<size_t>(written);
+        }
+        return true;
+      };
+      std::array<char, 8> padding{};
+      auto written = sizeof(Header) + c.snapshot_identity.size();
+      bool ok = write_all(reinterpret_cast<const char *>(&header), sizeof(header)) &&
+          write_all(c.snapshot_identity.data(), c.snapshot_identity.size());
+      if (ok && header.payload_offset > written)
+        ok = write_all(padding.data(), header.payload_offset - written);
+      if (ok)
+        ok = write_all(reinterpret_cast<const char *>(offsets.data()),
+                       offsets.size() * sizeof(uint32_t));
+      if (ok)
+        ok = write_all(reinterpret_cast<const char *>(rows.data()),
+                       rows.size() * sizeof(uint16_t));
+      written = header.rows_offset + rows.size() * sizeof(uint16_t);
+      if (ok && header.checksums_offset > written)
+        ok = write_all(padding.data(), header.checksums_offset - written);
+      if (ok)
+        ok = write_all(reinterpret_cast<const char *>(checksums.data()),
+                       checksums.size() * sizeof(uint64_t));
+      if (ok && ::fsync(fd) != 0)
+        ok = false;
+      if (::close(fd) != 0)
+        ok = false;
+      if (!ok) {
+        fs::remove(temp);
+        return;
+      }
+      std::error_code error;
+      fs::rename(temp, index_path, error);
+      if (error) {
+        fs::remove(temp);
+        return;
+      }
+    } catch (...) {
+      // The mapped accelerator is optional; keep the complete in-memory index.
+    }
+  }
+  explicit RefDirectory(const Column &c, const fs::path &workspace = {}) {
     auto width = c.hi - c.lo + 1;
     auto tiles = (width + tile_rows - 1) / tile_rows;
-    offsets.resize(tiles * (buckets + 1));
+    std::ostringstream snapshot;
+    snapshot << std::hex << hash_snapshot(c);
+    index_path = workspace.empty() ? fs::path{} :
+        workspace / (encoded_name(c.name) + "-" + snapshot.str() + ".rdi");
+    persistent = !index_path.empty() && (!c.snapshot_identity.empty() ||
+        (c.values.identity.valid && c.present.identity.valid));
+    if (!persistent)
+      index_path.clear();
+    const size_t n_offsets = tiles * (buckets + 1);
+    if (persistent) {
+      try {
+        if (load(c, index_path, n_offsets, tiles))
+          return;
+      } catch (...) {
+        mapped.reset();
+        read_offsets = nullptr;
+        read_rows = nullptr;
+        read_checksums = nullptr;
+      }
+    }
+    offsets.resize(n_offsets);
     rows.reserve(width);
     for (size_t t = 0; t < tiles; t++) {
       auto start = t * tile_rows;
@@ -45,6 +272,62 @@ struct RefDirectory {
       for (size_t i = 0; i < n; i++)
         rows[cursor[bucket(i)]++] = static_cast<uint16_t>(i);
     }
+    if (persistent) {
+      checksums.resize(tiles);
+      for (size_t t = 0; t < tiles; ++t) {
+        auto first_row = offsets[t * (buckets + 1)];
+        auto last_row = offsets[(t + 1) * (buckets + 1) - 1];
+        checksums[t] = checksum(offsets.data() + t * (buckets + 1), buckets + 1,
+                                rows.data() + first_row, last_row - first_row);
+      }
+      persist(c, offsets.size());
+    }
+    read_offsets = offsets.data();
+    read_rows = rows.data();
+    read_checksums = checksums.empty() ? nullptr : checksums.data();
+    read_row_count = rows.size();
+    if (persistent) {
+      validated_count = tiles;
+      validated = std::make_unique<std::atomic<uint8_t>[]>(tiles);
+      for (size_t t = 0; t < tiles; ++t)
+        validated[t].store(1, std::memory_order_relaxed);
+    }
+  }
+
+  struct Corrupt : std::runtime_error { using std::runtime_error::runtime_error; };
+  bool mapped_file() const { return bool(mapped); }
+  void validate(size_t tile, size_t tiles) const {
+    if (!persistent)
+      return;
+    if (validated[tile].load(std::memory_order_acquire))
+      return;
+    std::lock_guard<std::mutex> guard(validation_lock);
+    if (validated[tile].load(std::memory_order_relaxed))
+      return;
+    const auto *block = read_offsets + tile * (buckets + 1);
+    const auto first = block[0], last = block[buckets];
+    const auto start = uint64_t(tile) * tile_rows;
+    const auto width = start < read_row_count
+        ? std::min<uint64_t>(tile_rows, read_row_count - start) : 0;
+    bool valid = tile < tiles && first <= last && last <= read_row_count &&
+        checksum(block, buckets + 1, read_rows + first, last - first) == read_checksums[tile];
+    if (valid)
+      for (uint32_t b = 0; b < buckets; ++b) {
+        if (block[b] > block[b + 1] || block[b + 1] > last) {
+          valid = false;
+          break;
+        }
+        for (uint32_t i = block[b]; i < block[b + 1]; ++i)
+          if (read_rows[i] >= width) {
+            valid = false;
+            break;
+          }
+        if (!valid)
+          break;
+      }
+    if (!valid)
+      throw Corrupt("Invalid mapped reference directory");
+    validated[tile].store(1, std::memory_order_release);
   }
   template <class F>
   void visit(const Column &c, uint64_t lo, uint64_t hi,
@@ -56,12 +339,14 @@ struct RefDirectory {
     selected.erase(std::unique(selected.begin(), selected.end()),
                    selected.end());
     size_t first = (lo - c.lo) / tile_rows, last = (hi - c.lo) / tile_rows;
+    for (size_t t = first; t <= last; ++t)
+      validate(t, validated_count);
     for (size_t t = first; t <= last; t++) {
       auto origin = c.lo + t * tile_rows;
-      auto counts = offsets.data() + t * (buckets + 1);
+      auto counts = read_offsets + t * (buckets + 1);
       for (auto b : selected)
         for (size_t i = counts[b]; i < counts[b + 1]; i++) {
-          auto id = origin + rows[i];
+          auto id = origin + read_rows[i];
           if (id >= lo && id <= hi)
             emit(id);
         }
@@ -262,7 +547,12 @@ class RefAccess {
   }
 
   size_t directory_bytes = 0;
+  size_t mapped_directory_bytes = 0, built_directory_bytes = 0;
   std::map<const Column *, std::unique_ptr<RefDirectory>> directories;
+  fs::path index_workspace() const {
+    const char *path = std::getenv("DATALEVIN_JOLT_REF_INDEX_DIR");
+    return path && *path ? fs::path(path) : fs::path{};
+  }
   const RefDirectory *directory(const Column &c,
                                 const std::vector<uint32_t> &keys) {
     std::lock_guard<std::mutex> guard(lock);
@@ -288,12 +578,20 @@ class RefAccess {
     // the immutable column available for a range scan.
     std::unique_ptr<RefDirectory> built;
     try {
-      built = std::make_unique<RefDirectory>(c);
+      built = std::make_unique<RefDirectory>(c, index_workspace());
     } catch (const std::bad_alloc &) {
       return nullptr;
     }
     auto inserted = directories.emplace(&c, std::move(built));
-    directory_bytes += RefDirectory::bytes(width);
+    const auto bytes = RefDirectory::bytes(width);
+    directory_bytes += bytes;
+    if (inserted.first->second->mapped_file())
+      mapped_directory_bytes += bytes;
+    else
+      built_directory_bytes += bytes;
+    if (std::getenv("DATALEVIN_JOLT_REF_INDEX_TRACE"))
+      std::fprintf(stderr, "JOLT-REF-INDEX %s %s %zu\n", c.name.c_str(),
+                   inserted.first->second->mapped_file() ? "mapped" : "built", bytes);
     return inserted.first->second.get();
   }
   std::map<const Column *, std::vector<Zone>> summaries;
@@ -357,6 +655,18 @@ public:
     return this->emit_exact(ref, lo, hi, keys, emit, max_build_rows, true);
   }
 
+  // Prebuild every eligible reference directory before timed queries. With a
+  // configured workspace, this also atomically publishes reusable mappings.
+  size_t prepare(const Column &column) {
+    if (column.type != 'r' || !column.count || !column.sparse_values.empty())
+      return 0;
+    const auto before = directory_bytes;
+    (void)directory(column, {});
+    return directory_bytes - before;
+  }
+  size_t mapped_bytes() const { return mapped_directory_bytes; }
+  size_t built_bytes() const { return built_directory_bytes; }
+
   // Exact postings emit only matching present references in row order.
   // Scan and legacy bucket fallbacks may emit extra candidates. The caller
   // still checks the datom's presence and all remaining constraints.
@@ -407,7 +717,14 @@ public:
     if (keys.size() <= 32 && examined > (hi - lo + 1) / 8)
       index = directory(ref, keys);
     if (index) {
-      index->visit(ref, lo, hi, keys, emit);
+      try {
+        index->visit(ref, lo, hi, keys, emit);
+      } catch (const RefDirectory::Corrupt &) {
+        // An invalid mapped accelerator is never allowed to lose candidates.
+        for (auto [start, end] : ranges)
+          for (auto id = start; id < end; id++)
+            emit(id);
+      }
     } else {
       for (auto [start, end] : ranges)
         for (auto id = start; id < end; id++)
