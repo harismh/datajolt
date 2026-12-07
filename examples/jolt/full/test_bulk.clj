@@ -103,6 +103,27 @@
    [:trailing-escape-and-repeated-percent
     '[:find (min ?e) :where [?e :node/name ?s] [(like ?s "Z%%u%!")]]
     '([51])]
+   [:string-membership-unicode-order
+    '[:find (min ?title)
+      :where [?p :part/title ?title]
+             [(in ?title ["\ue000" "𐀀" "missing" "" "Zulu"])]]
+    '(["𐀀"])]
+   [:mixed-in-filter-fallback
+    '[:find (min ?title)
+      :where [?e :movie/title ?title]
+             [(in ?title ["Zulu" nil false 7])]]
+    '(["Zulu"])]
+   [:mixed-not-in-fallback
+    '[:find (min ?title)
+      :where [?e :movie/title ?title]
+             [(not-in ?title [nil false "Able"])]]
+    '(["Bce"])]
+   [:same-field-like-boolean-tree
+    '[:find (min ?title)
+      :where [?e :movie/title ?title]
+             [(and (or (like ?title "A%") (like ?title "Z%"))
+                   (like ?title "%le"))]]
+    '(["Able"])]
    [:empty-string-is-a-value
     '[:find (min ?text) :where [?p :text/payload ?text]]
     '([""])]])
