@@ -468,7 +468,7 @@
                                             :primary-index (when order-key 2)
                                             :direction direction :order-key order-key
                                             :lower lower :value (if order-key upper (second value)))
-                          graph (assoc :graph-join graph)))))))
+                          graph (assoc :graph-join (assoc graph :plain-access? (not logical?)))))))))
               clauses)]
         (or (some #(when (not= :ave (:method %)) %) alternatives)
             (first alternatives))))))
@@ -476,6 +476,11 @@
 (defn access-plan [query args]
   (let [compiled (if (instance? PreparedQuery query) query (prepare query))]
     (choose-access compiled (:rows (inputs/prepare (get-in compiled [:parsed :qin]) args)))))
+
+(defn access-alternatives [plan]
+  (when plan
+    (cond-> [plan]
+      (get-in plan [:graph-join :plain-access?]) (conj (dissoc plan :graph-join)))))
 
 (defn- entity-projection [plan row patterns expressions]
   (when (and *entity-access* (= :ave (:method plan)) (seq patterns))
@@ -732,10 +737,11 @@
                      (:existence-only? compiled) (existence-result collect)
                      direct-rule-results? (:tuples (first patterns))
                      :else (or (when *access-source*
-                           (when-let [plan (choose-access compiled rows)]
-                             (adaptive-results plan (first rows) clauses probe estimate columns
-                                               (window/order-comparator parsed) nested bridges)))
-                         (collect (fn [out row] (conj out (mapv row columns))) #{}))))]
+                                 (let [comparator (window/order-comparator parsed)]
+                                   (some #(adaptive-results % (first rows) clauses probe estimate columns
+                                                            comparator nested bridges)
+                                         (access-alternatives (choose-access compiled rows)))))
+                               (collect (fn [out row] (conj out (mapv row columns))) #{}))))]
       (cond
         (instance? datalevin.parser.FindRel qfind) (if select-window (select-window result) result)
         (instance? datalevin.parser.FindTuple qfind) (first result)
