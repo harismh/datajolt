@@ -3,6 +3,7 @@
   (:require [datalevin.jolt.expressions :as expr]
             [datalevin.jolt.query.rules :as rule-engine]
             [datalevin.jolt.query.branches :as branches]
+            [datalevin.jolt.query.ordered-join :as ordered-join]
             [datalevin.jolt.query.posting-bridge :as bridge]
             [datalevin.jolt.query.bound-rules :as bound-rules]
             [datalevin.jolt.query.projection :as projected]
@@ -400,30 +401,34 @@
 (def ^:dynamic *access-observer* nil)
 (def ^:dynamic *entity-access* nil)
 
-(defn- rank-bound [parsed row rank operators]
+(defn- rank-bound [parsed row rank direct reversed]
   (some (fn [clause]
           (when (and (instance? datalevin.parser.Predicate clause)
-                     (contains? operators (get-in clause [:fn :symbol]))
                      (= 2 (count (:args clause))))
-            (let [[left right] (:args clause)]
-              (when (and (instance? datalevin.parser.Variable left)
-                         (= rank (:symbol left)))
+            (let [op (get-in clause [:fn :symbol])
+                  [left right] (:args clause)
+                  [term bound] (cond (direct op) [left right] (reversed op) [right left])]
+              (when (and (instance? datalevin.parser.Variable term) (= rank (:symbol term)))
                 (cond
-                  (instance? datalevin.parser.Constant right) (:value right)
-                  (instance? datalevin.parser.Variable right) (get row (:symbol right)))))))
+                  (instance? datalevin.parser.Constant bound) (:value bound)
+                  (instance? datalevin.parser.Variable bound) (get row (:symbol bound)))))))
         (:qwhere parsed)))
 
 (defn- choose-access [{:keys [parsed clauses]} rows]
   (let [{:keys [qfind qlimit qoffset qorder qwith]} parsed
-        order-key (first qorder)
+        primary (first qorder)
+        order-key (if (integer? primary) (:symbol (nth (p/find-elements qfind) primary nil)) primary)
         direction (second qorder)
         row (first rows)
+        logical? (some :logical clauses)
+        lower (when order-key (rank-bound parsed row order-key #{'>= '>} #{'<= '<}))
+        upper (when order-key (rank-bound parsed row order-key #{'<= '<} #{'>= '>}))
         qlimit (if (symbol? qlimit) (get row qlimit) qlimit)
         qoffset (if (symbol? qoffset) (get row qoffset) qoffset)]
     (when (and (= 1 (count rows)) (instance? datalevin.parser.FindRel qfind)
                (empty? qwith) (not-any? p/aggregate? (p/find-elements qfind))
                (pos-int? qlimit) (or (nil? qoffset) (= 0 qoffset))
-               (not-any? #(or (= :rule (:kind %)) (:logical %)) clauses)
+               (not-any? #(= :rule (:kind %)) clauses)
                (<= (count (filter :relation clauses)) 1))
       (let [alternatives
             (keep-indexed
@@ -432,16 +437,16 @@
                       [e a] (mapv #(value-of row %) [entity attribute])
                       op (:op relation)
                       outputs (:outputs relation)
-                      primary (nth outputs 3 nil)
+                      primary-output (nth outputs 3 nil)
                       method (case op idoc-match :idoc fulltext :fulltext
                                    vec-neighbors :vector nil)
                       base {:clause-index index :limit qlimit}]
                   (cond
-                    (and method (contains? *access-methods* method)
+                    (and (not logical?) method (contains? *access-methods* method)
                          (every? #(contains? row %) vars)
                          (if (= method :idoc)
-                           (nil? order-key)
-                           (and (= [:var order-key] primary)
+                           (nil? primary)
+                           (and (= [:var order-key] primary-output)
                                 (= direction (if (= method :vector) :asc :desc)))))
                     (assoc base :method method :mode (if order-key :adaptive-top-k :adaptive-limit)
                            :op op :inputs (mapv #(value-of row %) (:inputs relation))
@@ -450,15 +455,20 @@
 
                     (and (contains? *access-methods* :ave) (= kind :pattern)
                          (nil? e) (keyword? a)
-                         (or (and (nil? order-key) (= :constant (first value))
+                         (or (and (nil? primary) (= :constant (first value))
                                   (not-any? :relation clauses))
                              (and (= [:var order-key] value) (#{:asc :desc} direction)
                                   (not (contains? row order-key)))))
-                    (assoc base :method :ave :mode (if order-key :adaptive-top-k :adaptive-limit)
-                           :attribute a :terms terms
-                           :primary-index (when order-key 2) :direction direction :order-key order-key
-                           :lower (when order-key (rank-bound parsed row order-key #{'>= '>}))
-                           :value (if order-key (rank-bound parsed row order-key #{'<= '<}) (second value))))))
+                    (let [graph (when (and order-key (or (some? lower) (some? upper))
+                                           (not-any? :relation clauses))
+                                  (ordered-join/plan clauses row index))]
+                      (when (or graph (not logical?))
+                        (cond-> (assoc base :method :ave :mode (if order-key :adaptive-top-k :adaptive-limit)
+                                            :attribute a :terms terms
+                                            :primary-index (when order-key 2)
+                                            :direction direction :order-key order-key
+                                            :lower lower :value (if order-key upper (second value)))
+                          graph (assoc :graph-join graph)))))))
               clauses)]
         (or (some #(when (not= :ave (:method %)) %) alternatives)
             (first alternatives))))))
@@ -493,13 +503,61 @@
                           (reduced nil)))
                       bindings fields))))))))
 
-(defn- adaptive-results [plan row clauses probe estimate columns]
-  (let [{:keys [clause-index terms primary-index limit order-key direction]} plan
-        remaining (into (subvec clauses 0 clause-index) (subvec clauses (inc clause-index)))
+(def ^:private ordered-join-budget 4096)
+(def ^:private ordered-join-work-budget 65536)
+
+(defn- ordered-domain [clauses row variable probe estimate abandon]
+  (let [patterns (filterv #(= :pattern (:kind %)) clauses)
+        expressions (filterv #(= :expression (:kind %)) clauses)]
+    (first
+      (join-results probe estimate
+                    (fn [[out n] bindings]
+                      (when (= n ordered-join-budget) (throw abandon))
+                      [(update out (bindings variable) (fnil conj []) bindings) (inc n)])
+                    [{} 0] row patterns expressions))))
+
+(defn- complete-order-ties? [rows comparator]
+  (some (fn [[left right]] (zero? (comparator left right)))
+        (partition 2 1 (sort comparator rows))))
+
+(defn- adaptive-results [plan row clauses probe estimate columns comparator nested bridges]
+  (let [{:keys [clause-index terms primary-index limit order-key direction graph-join]} plan
+        {:keys [connector-index domain-indexes variable]} graph-join
+        abandon (when graph-join (ex-info "Adaptive ordered join budget" {}))
+        work (volatile! 0)
+        spend (fn [] (when (> (vswap! work inc) ordered-join-work-budget) (throw abandon)))
+        probe (if graph-join
+                (let [source probe]
+                  (fn [e a v]
+                    (spend)
+                    (eduction (map (fn [fact] (spend) fact)) (source e a v))))
+                probe)
+        remaining (into [] (keep-indexed (fn [i clause]
+                                           (when-not (or (= i clause-index) (= i connector-index)
+                                                         (contains? domain-indexes i))
+                                             clause))) clauses)
         patterns (filterv #(= :pattern (:kind %)) remaining)
         expressions (filterv #(= :expression (:kind %)) remaining)
-        project-entity (entity-projection plan row patterns expressions)
-        add (fn [out bindings] (conj out (mapv bindings columns)))
+        connector (when graph-join (nth clauses connector-index))
+        domain (when graph-join
+                 (delay
+                   (ordered-domain (into [] (keep-indexed (fn [i clause]
+                                                           (when (contains? domain-indexes i) clause)))
+                                         clauses)
+                                   row variable probe estimate abandon)))
+        project-entity (when-not graph-join (entity-projection plan row patterns expressions))
+        add (fn [out bindings]
+              (when graph-join (spend))
+              (conj out (mapv bindings columns)))
+        collect (fn [out bindings]
+                  (join-results probe estimate add out bindings patterns expressions))
+        collect-graph (fn [out bound]
+                        (reduce (fn [out fact]
+                                  (if-some [bindings (match-row bound (:terms connector) fact)]
+                                    (reduce (fn [out member] (collect out (merge member bindings)))
+                                            out (get @domain (bindings variable)))
+                                    out))
+                                out (pattern-candidates probe bound connector)))
         result (volatile! #{})
         visited (volatile! 0)
         column (when order-key (.indexOf columns order-key))
@@ -514,21 +572,34 @@
                   ([tuple] (consume tuple (when primary-index (nth tuple primary-index))))
                   ([tuple frontier]
                    (let [boundary (when (some? frontier) (cutoff))]
-                     (if (and (some? boundary) (better? boundary frontier))
-                       false
+                     (cond
+                       (and (some? boundary) (better? boundary frontier)) false
+                       (and graph-join (= ordered-join-budget @visited)) (throw abandon)
+                       (and graph-join (empty? @domain)) false
+                       :else
                        (do
                          (vswap! visited inc)
                          (when-let [bound (match-row row terms tuple)]
-                           (if project-entity
-                             (when-let [projected (project-entity bound probe)]
-                               (vswap! result add projected))
-                             (vswap! result
-                                     #(join-results probe estimate add % bound patterns expressions))))
+                           (cond
+                             graph-join (vswap! result collect-graph bound)
+                             project-entity (when-let [projected (project-entity bound probe)]
+                                              (vswap! result add projected))
+                             :else (vswap! result collect bound)))
                          (or primary-index (< (count @result) limit)))))))]
-    (when (*access-source* plan consume)
-      (when *access-observer*
-        (*access-observer* (assoc plan :visited @visited)))
-      @result)))
+    (try
+      (binding [*nested-evaluator* (partial nested probe)
+                *posting-join* (when-not graph-join *posting-join*)
+                *posting-bridge* (when-not graph-join *posting-bridge*)
+                *bridge-plans* (when-not graph-join bridges)]
+        (when (*access-source* plan consume)
+          ;; If every explicit sort key ties, the ordinary executor determines row order.
+          (when-not (and graph-join (complete-order-ties? @result comparator))
+            (when *access-observer*
+              (*access-observer* (cond-> (assoc plan :visited @visited)
+                                   (and domain (realized? domain)) (assoc :domain-size (count @domain)))))
+            @result)))
+      (catch clojure.lang.ExceptionInfo e
+        (when-not (identical? abandon e) (throw e))))))
 
 (defn- existence-result [collect]
   ;; A nested negation needs only the first complete witness across all joins.
@@ -548,6 +619,18 @@
                    members)) #{})
       (catch clojure.lang.ExceptionInfo e
         (if (identical? full e) :too-many (throw e))))))
+
+(defn- scope-clauses [clauses variables]
+  (second
+    (reduce (fn [[bound out] clause]
+              (if (= :expression (:kind clause))
+                (let [clause (branches/scope clause bound)]
+                  [(into bound (cond-> (:bindings clause #{})
+                                 (:binding clause) (conj (:binding clause))))
+                   (conj out clause)])
+                [(into bound (keep (fn [[kind x]] (when (= :var kind) x))) (:terms clause))
+                 (conj out clause)]))
+            [variables []] clauses)))
 
 (defn execute-with [query args probe estimate]
   (let [restricted *unindexed-attrs*
@@ -593,6 +676,7 @@
                                                  (into #{} (map :name) compiled-rule-calls)
                                                  rule-goals))
           [kind columns] (projection qfind (mapv :symbol (:qwith parsed)) (:qhaving parsed) scalars)
+          clauses (scope-clauses clauses variables)
           direct-terms (:terms (first clauses))
           direct-rule-results? (and (= kind :variables)
                                     (instance? datalevin.parser.FindRel qfind)
@@ -617,29 +701,19 @@
                                                  (:terms clause)))
                                          patterns))
           available (into pattern-vars variables)
-          expressions (:expressions
-                       (reduce (fn [{:keys [bound] :as state} clause]
-                                 (if (= :expression (:kind clause))
-                                   (let [clause (branches/scope clause bound)]
-                                     (-> state
-                                         (update :bound into (cond-> (:bindings clause #{})
-                                                               (:binding clause) (conj (:binding clause))))
-                                         (update :expressions conj clause)))
-                                   (update state :bound into
-                                           (keep (fn [[kind x]] (when (= :var kind) x)) (:terms clause)))))
-                               {:bound variables :expressions []} clauses))
+          expressions (filterv #(= :expression (:kind %)) clauses)
           _ (check-expression-vars available expressions)
           branch-results (volatile! {})
           anti-cache (volatile! {})
-          nested (fn [clause row]
-                   (let [execute (fn [q params] (execute-with q params probe estimate))]
+          nested (fn [active-probe clause row]
+                   (let [execute (fn [q params] (execute-with q params active-probe estimate))]
                      (if (:bound-rule clause)
-                       (bound-rules/rows clause row prepare execute match-row probe restricted)
-                       (or (bound-rules/score-rows clause row probe restricted scalars)
+                       (bound-rules/rows clause row prepare execute match-row active-probe restricted)
+                       (or (bound-rules/score-rows clause row active-probe restricted scalars)
                            (branches/rows clause row scalars rules prepare execute branch-results anti-cache)))))
           bridges (when *posting-bridge* (bridge/plans patterns))
           collect (fn [accumulate initial]
-                    (binding [*nested-evaluator* nested *bridge-plans* bridges]
+                    (binding [*nested-evaluator* (partial nested probe) *bridge-plans* bridges]
                       (reduce (fn [out row]
                               (join-results probe estimate accumulate out row patterns expressions))
                             initial rows)))
@@ -659,7 +733,8 @@
                      direct-rule-results? (:tuples (first patterns))
                      :else (or (when *access-source*
                            (when-let [plan (choose-access compiled rows)]
-                             (adaptive-results plan (first rows) clauses probe estimate columns)))
+                             (adaptive-results plan (first rows) clauses probe estimate columns
+                                               (window/order-comparator parsed) nested bridges)))
                          (collect (fn [out row] (conj out (mapv row columns))) #{}))))]
       (cond
         (instance? datalevin.parser.FindRel qfind) (if select-window (select-window result) result)

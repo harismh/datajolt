@@ -1415,20 +1415,25 @@
   (when (and (some? value) (or (not= type :db.type/string) (ascii-string? value)))
     (ave/value-key type value)))
 
-(defn- ave-bounds [type {:keys [attribute direction value lower]}]
+(defn- ave-bounds [type {:keys [attribute direction value lower graph-join]}]
   (let [prefix (ave/attribute-prefix attribute)
+        lower-key (when direction (ordered-ave-key type lower))
         key (if direction (ordered-ave-key type value)
                 (when (some? value) (ave/value-key type value)))]
-    (when (or direction key)
-      [(str prefix (if direction (ordered-ave-key type lower) key))
-       (ave/upper-bound (str prefix key))])))
+    (when (if graph-join
+            (and (or (nil? lower) lower-key) (or (nil? value) key))
+            (or direction key))
+      [(str prefix (if direction lower-key key)) (ave/upper-bound (str prefix key))])))
 
-(defn- access-eligible? [txn h database {:keys [method attribute direction inputs] :as plan}]
+(defn- access-eligible? [txn h database {:keys [method attribute direction inputs graph-join] :as plan}]
   (case method
     :ave (let [type (get-in database [:schema attribute :db/valueType])
                bounds (ave-bounds type plan)]
            (and txn bounds (not (get-in database [:schema attribute :db/noindex]))
-                (or (nil? direction) (contains? #{:db.type/long :db.type/double :db.type/string} type))
+                (if graph-join
+                  (and (:sparse-base h) (contains? #{:db.type/long :db.type/instant} type)
+                       (= :db.type/ref (get-in database [:schema (:attribute graph-join) :db/valueType])))
+                  (or (nil? direction) (contains? #{:db.type/long :db.type/double :db.type/string} type)))
                 (every? #(native-ave-range? txn h attribute %) bounds)))
     :idoc (let [[attr form options] inputs]
             (and txn (= :db.type/idoc (get-in database [:schema attr :db/valueType]))
