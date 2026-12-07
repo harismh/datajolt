@@ -76,16 +76,20 @@
 
 (defn- literal-matcher [matches-posting?]
   ;; A scan has one literal. Many entities have identical matching leaf sets,
-  ;; which are independent of the entity ID. Bound the per-scan memo for high
-  ;; cardinality path sets, such as literals found at different array offsets.
+  ;; which are independent of the entity ID. Bound both the number and size
+  ;; of retained sets for literals occurring at many different paths or offsets.
   (let [memo (volatile! {})]
     (fn [^String raw eid-end]
-      (let [leaves (.substring raw (inc eid-end) (dec (.length raw)))]
-        (if-some [match? (get @memo leaves)]
-          match?
-          (let [match? (check-leaves matches-posting? (edn/read-string leaves))]
-            (when (< (count @memo) 256) (vswap! memo assoc leaves match?))
-            match?))))))
+      (let [start (inc eid-end)
+            end (dec (.length raw))]
+        (if (<= (- end start) 1024)
+          (let [leaves (.substring raw start end)]
+            (if-some [match? (get @memo leaves)]
+              match?
+              (let [match? (check-leaves matches-posting? (edn/read-string leaves))]
+                (when (< (count @memo) 256) (vswap! memo assoc leaves match?))
+                match?)))
+          (check-leaves matches-posting? (second (edn/read-string raw))))))))
 
 (defn- qualified-range-matcher [matches-number?]
   (fn [^String raw _]

@@ -60,7 +60,9 @@
     (check! #{[5]}
             (d/q '[:find ?e :in $ ?q ?e :where [(idoc-match $ :mem/doc ?q) [[?e _ _]]]]
                  @conn (query-for rounded) 5)
-            :input-source-binding)))
+            :input-source-binding)
+    (d/transact! conn [{:db/id 7 :mem/doc {:many-offsets (vec (repeat 128 "same"))}}])
+    (check! #{7} (ids @conn {:many-offsets "same"}) :large-leaf-set)))
 
 (let [[dir] *command-line-args*
       doc (clojure.edn/read-string (slurp (System/getenv "IDOC_PARITY_FIXTURE")))
