@@ -15,5 +15,5 @@ case "$(uname -s)" in
 esac
 compiler=${CXX:-c++}
 "$compiler" -std=c++17 -O3 -Wall -Wextra -Werror "$src/import.cpp" -o "$out/import"
-"$compiler" -std=c++17 -O3 -Wall -Wextra -Werror -fPIC "$shared" "$src/query.cpp" -o "$out/$library"
+"$compiler" -std=c++17 -O3 -Wall -Wextra -Werror -pthread -fPIC "$shared" "$src/query.cpp" -o "$out/$library"
 echo "$out/$library"

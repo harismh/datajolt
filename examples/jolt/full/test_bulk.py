@@ -147,15 +147,15 @@ def run(args):
                      "test_job_predicates", "test_job_sparse_ref",
                      "test_job_frequent_ref", "test_job_publication",
                      "test_ref_index", "test_zone_summary",
-                     "test_candidate_spill"):
+                     "test_candidate_spill", "test_job_parallel_scan"):
             executable = root / test
-            subprocess.run([*compiler, "-std=c++17", "-O2", FULL / (test + ".cpp"), "-o", executable],
+            subprocess.run([*compiler, "-std=c++17", "-O2", "-pthread", FULL / (test + ".cpp"), "-o", executable],
                            check=True, timeout=90)
             subprocess.run([executable], check=True, timeout=20)
         subprocess.run([*compiler, "-std=c++17", "-O2", "-o", importer, FULL / "import.cpp"],
                        check=True, timeout=90)
         dynamic = ["-dynamiclib"] if sys.platform == "darwin" else ["-shared", "-fPIC"]
-        subprocess.run([*compiler, "-std=c++17", "-O2", *dynamic, "-o", library, FULL / "query.cpp"],
+        subprocess.run([*compiler, "-std=c++17", "-O2", "-pthread", *dynamic, "-o", library, FULL / "query.cpp"],
                        check=True, timeout=90)
 
         schema = root / "schema.tsv"
