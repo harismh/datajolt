@@ -22,6 +22,11 @@ inline constexpr uint64_t zone_size = 1024;
 // only add work. No query-specific values or result rows enter the directory.
 struct RefDirectory {
   static constexpr uint32_t tile_rows = 1u << 16, buckets = 1u << 12;
+  static constexpr uint32_t buckets_per_check = 64;
+  static constexpr uint32_t rows_per_check = 2048;
+  static constexpr size_t offset_checks = buckets / buckets_per_check;
+  static constexpr size_t row_checks = tile_rows / rows_per_check;
+  static constexpr size_t checks_per_tile = offset_checks + row_checks;
   struct Header {
     char magic[8];
     uint32_t version, header_bytes, snapshot_identity_size, reserved;
@@ -42,12 +47,14 @@ struct RefDirectory {
   mutable std::mutex validation_lock;
   fs::path index_path;
   bool persistent = false;
+  bool page_format = true;
   static uint64_t align_up(uint64_t value, uint64_t alignment) {
     return (value + alignment - 1) & ~(alignment - 1);
   }
   static size_t bytes(uint64_t width) {
     auto tiles = (width + tile_rows - 1) / tile_rows;
-    return width * sizeof(uint16_t) + tiles * (buckets + 1) * sizeof(uint32_t);
+    return width * sizeof(uint16_t) + tiles * ((buckets + 1) * sizeof(uint32_t) +
+        checks_per_tile * (sizeof(uint64_t) + sizeof(std::atomic<uint8_t>)));
   }
   static uint64_t hash_name(std::string_view name) {
     uint64_t hash = 1469598103934665603ull;
@@ -108,20 +115,21 @@ struct RefDirectory {
         a.ctime_nsec == b.ctime_nsec;
   }
   bool load(const Column &c, const fs::path &path, size_t n_offsets,
-            size_t tiles) {
+            size_t tiles, bool pages) {
     auto candidate = std::make_unique<Mapping>(path);
     if (candidate->size < sizeof(Header))
       return false;
     Header header{};
     std::memcpy(&header, candidate->data, sizeof(header));
-    const char magic[8] = {'D', 'L', 'V', 'R', 'D', 'I', '1', '\0'};
+    const char magic[8] = {'D', 'L', 'V', 'R', 'D', 'I', pages ? '2' : '1', '\0'};
     const auto width = c.hi - c.lo + 1;
     const auto expected_identity_size = c.snapshot_identity.size();
     const auto expected_payload = align_up(sizeof(Header) + expected_identity_size, 8);
     const auto expected_rows = expected_payload + n_offsets * sizeof(uint32_t);
     const auto expected_checksums = align_up(expected_rows + width * sizeof(uint16_t), 8);
-    const auto expected_size = expected_checksums + tiles * sizeof(uint64_t);
-    if (std::memcmp(header.magic, magic, sizeof(magic)) || header.version != 1 ||
+    const auto n_checks = tiles * (pages ? checks_per_tile : 1);
+    const auto expected_size = expected_checksums + n_checks * sizeof(uint64_t);
+    if (std::memcmp(header.magic, magic, sizeof(magic)) || header.version != (pages ? 2u : 1u) ||
         header.header_bytes != sizeof(Header) || header.name_hash != hash_name(c.name) ||
         header.snapshot_hash != hash_snapshot(c) ||
         header.lo != c.lo || header.hi != c.hi || header.count != c.count ||
@@ -139,6 +147,9 @@ struct RefDirectory {
          (!same_identity(header.values, c.values.identity) ||
           !same_identity(header.presence, c.present.identity))))
       return false;
+    auto states = std::make_unique<std::atomic<uint8_t>[]>(n_checks);
+    for (size_t i = 0; i < n_checks; ++i)
+      states[i].store(0, std::memory_order_relaxed);
     mapped = std::move(candidate);
     auto *payload = reinterpret_cast<const unsigned char *>(mapped->data + expected_payload);
     read_offsets = reinterpret_cast<const uint32_t *>(payload);
@@ -146,9 +157,8 @@ struct RefDirectory {
     read_checksums = reinterpret_cast<const uint64_t *>(mapped->data + expected_checksums);
     read_row_count = width;
     validated_count = tiles;
-    validated = std::make_unique<std::atomic<uint8_t>[]>(tiles);
-    for (size_t t = 0; t < tiles; ++t)
-      validated[t].store(0, std::memory_order_relaxed);
+    validated = std::move(states);
+    page_format = pages;
     return true;
   }
   void persist(const Column &c, size_t n_offsets) {
@@ -158,9 +168,9 @@ struct RefDirectory {
     try {
       fs::create_directories(index_path.parent_path());
       Header header{};
-      const char magic[8] = {'D', 'L', 'V', 'R', 'D', 'I', '1', '\0'};
+      const char magic[8] = {'D', 'L', 'V', 'R', 'D', 'I', '2', '\0'};
       std::memcpy(header.magic, magic, sizeof(magic));
-      header.version = 1;
+      header.version = 2;
       header.header_bytes = sizeof(Header);
       require(c.snapshot_identity.size() <= UINT32_MAX,
               "Reference snapshot identity is too long");
@@ -237,21 +247,27 @@ struct RefDirectory {
     std::ostringstream snapshot;
     snapshot << std::hex << hash_snapshot(c);
     index_path = workspace.empty() ? fs::path{} :
-        workspace / (encoded_name(c.name) + "-" + snapshot.str() + ".rdi");
+        workspace / (encoded_name(c.name) + "-" + snapshot.str() + ".rdi2");
     persistent = !index_path.empty() && (!c.snapshot_identity.empty() ||
         (c.values.identity.valid && c.present.identity.valid));
     if (!persistent)
       index_path.clear();
     const size_t n_offsets = tiles * (buckets + 1);
     if (persistent) {
+      // Use a distinct filename so both formats can coexist for this snapshot.
       try {
-        if (load(c, index_path, n_offsets, tiles))
+        if (load(c, index_path, n_offsets, tiles, true))
           return;
-      } catch (...) {
-        mapped.reset();
-        read_offsets = nullptr;
-        read_rows = nullptr;
-        read_checksums = nullptr;
+      } catch (const std::exception &) {
+        // A missing or unusable accelerator is optional.
+      }
+      auto legacy = index_path;
+      legacy.replace_extension(".rdi");
+      try {
+        if (load(c, legacy, n_offsets, tiles, false))
+          return;
+      } catch (const std::exception &) {
+        // Rebuild below.
       }
     }
     offsets.resize(n_offsets);
@@ -273,12 +289,21 @@ struct RefDirectory {
         rows[cursor[bucket(i)]++] = static_cast<uint16_t>(i);
     }
     if (persistent) {
-      checksums.resize(tiles);
+      checksums.resize(tiles * checks_per_tile);
       for (size_t t = 0; t < tiles; ++t) {
-        auto first_row = offsets[t * (buckets + 1)];
-        auto last_row = offsets[(t + 1) * (buckets + 1) - 1];
-        checksums[t] = checksum(offsets.data() + t * (buckets + 1), buckets + 1,
-                                rows.data() + first_row, last_row - first_row);
+        const auto *block = offsets.data() + t * (buckets + 1);
+        const size_t start = t * tile_rows;
+        const auto width = std::min<size_t>(tile_rows, rows.size() - start);
+        auto *checks = checksums.data() + t * checks_per_tile;
+        for (size_t part = 0; part < offset_checks; ++part)
+          checks[part] = checksum(block + part * buckets_per_check,
+                                  buckets_per_check + 1, nullptr, 0);
+        for (size_t page = 0; page * rows_per_check < width; ++page) {
+          const auto at = page * rows_per_check;
+          checks[offset_checks + page] = checksum(
+              nullptr, 0, rows.data() + start + at,
+              std::min<size_t>(rows_per_check, width - at));
+        }
       }
       persist(c, offsets.size());
     }
@@ -286,19 +311,11 @@ struct RefDirectory {
     read_rows = rows.data();
     read_checksums = checksums.empty() ? nullptr : checksums.data();
     read_row_count = rows.size();
-    if (persistent) {
-      validated_count = tiles;
-      validated = std::make_unique<std::atomic<uint8_t>[]>(tiles);
-      for (size_t t = 0; t < tiles; ++t)
-        validated[t].store(1, std::memory_order_relaxed);
-    }
   }
 
   struct Corrupt : std::runtime_error { using std::runtime_error::runtime_error; };
   bool mapped_file() const { return bool(mapped); }
-  void validate(size_t tile, size_t tiles) const {
-    if (!persistent)
-      return;
+  void validate_legacy(size_t tile) const {
     if (validated[tile].load(std::memory_order_acquire))
       return;
     std::lock_guard<std::mutex> guard(validation_lock);
@@ -309,7 +326,7 @@ struct RefDirectory {
     const auto start = uint64_t(tile) * tile_rows;
     const auto width = start < read_row_count
         ? std::min<uint64_t>(tile_rows, read_row_count - start) : 0;
-    bool valid = tile < tiles && first <= last && last <= read_row_count &&
+    bool valid = tile < validated_count && first <= last && last <= read_row_count &&
         checksum(block, buckets + 1, read_rows + first, last - first) == read_checksums[tile];
     if (valid)
       for (uint32_t b = 0; b < buckets; ++b) {
@@ -329,6 +346,54 @@ struct RefDirectory {
       throw Corrupt("Invalid mapped reference directory");
     validated[tile].store(1, std::memory_order_release);
   }
+  template <class Verify>
+  void validate_part(size_t position, Verify verify) const {
+    auto state = validated[position].load(std::memory_order_acquire);
+    if (state == 1)
+      return;
+    if (!state) {
+      std::lock_guard<std::mutex> guard(validation_lock);
+      state = validated[position].load(std::memory_order_relaxed);
+      if (!state) {
+        state = verify() ? 1 : 2;
+        validated[position].store(state, std::memory_order_release);
+      }
+    }
+    if (state == 2)
+      throw Corrupt("Invalid mapped reference directory page");
+  }
+
+  void validate_pages(size_t tile, const std::vector<uint32_t> &selected) const {
+    const auto start = tile * tile_rows;
+    const auto width = std::min<size_t>(tile_rows, read_row_count - start);
+    const auto base = tile * checks_per_tile;
+    const auto *block = read_offsets + tile * (buckets + 1);
+    for (auto bucket : selected) {
+      const auto part = bucket / buckets_per_check;
+      validate_part(base + part, [&] {
+        const auto *slice = block + part * buckets_per_check;
+        return slice[0] >= start && slice[buckets_per_check] <= start + width &&
+            std::is_sorted(slice, slice + buckets_per_check + 1) &&
+            checksum(slice, buckets_per_check + 1, nullptr, 0) ==
+                read_checksums[base + part];
+      });
+      if (block[bucket] == block[bucket + 1])
+        continue;
+      const auto first = (block[bucket] - start) / rows_per_check;
+      const auto last = (block[bucket + 1] - 1 - start) / rows_per_check;
+      for (auto page = first; page <= last; ++page) {
+        const auto position = base + offset_checks + page;
+        validate_part(position, [&] {
+          const auto at = page * rows_per_check;
+          const auto *data = read_rows + start + at;
+          const auto n = std::min<size_t>(rows_per_check, width - at);
+          return checksum(nullptr, 0, data, n) == read_checksums[position] &&
+              std::all_of(data, data + n, [&](auto row) { return row < width; });
+        });
+      }
+    }
+  }
+
   template <class F>
   void visit(const Column &c, uint64_t lo, uint64_t hi,
              const std::vector<uint32_t> &keys, F emit) const {
@@ -339,8 +404,16 @@ struct RefDirectory {
     selected.erase(std::unique(selected.begin(), selected.end()),
                    selected.end());
     size_t first = (lo - c.lo) / tile_rows, last = (hi - c.lo) / tile_rows;
-    for (size_t t = first; t <= last; ++t)
-      validate(t, validated_count);
+    // Preflight every selected slice across all tiles before emitting any
+    // rows, so a damaged late page falls back without duplicate candidates.
+    if (mapped_file()) {
+      for (size_t t = first; t <= last; ++t) {
+        if (page_format)
+          validate_pages(t, selected);
+        else
+          validate_legacy(t);
+      }
+    }
     for (size_t t = first; t <= last; t++) {
       auto origin = c.lo + t * tile_rows;
       auto counts = read_offsets + t * (buckets + 1);

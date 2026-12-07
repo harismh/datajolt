@@ -45,7 +45,7 @@ int main() {
   }
   size_t sidecars = 0;
   for (const auto &entry : fs::directory_iterator(sidecar))
-    sidecars += entry.path().extension() == ".rdi";
+    sidecars += entry.path().extension() == ".rdi2";
   assert(sidecars == 1);
   {
     Column column(source, 0, ":test/ref", 'r', 4, 100, 107, 8);
@@ -56,10 +56,10 @@ int main() {
   }
   assert((visit(source, {5, 9}) == std::vector<uint64_t>{101, 102, 103, 105, 107}));
 
-  // Corrupt a sidecar payload. The per-tile checksum must reject it before
+  // Corrupt a sidecar payload. The page checksum must reject it before
   // emitting candidates, then preserve results through the scan fallback.
   for (const auto &entry : fs::directory_iterator(sidecar))
-    if (entry.path().extension() == ".rdi") {
+    if (entry.path().extension() == ".rdi2") {
       std::fstream file(entry.path(), std::ios::binary | std::ios::in | std::ios::out);
       const auto offset = sizeof(RefDirectory::Header) +
           (RefDirectory::buckets + 1) * sizeof(uint32_t);
@@ -72,6 +72,105 @@ int main() {
     }
   assert((visit(source, {5, 9}) == std::vector<uint64_t>{101, 102, 103, 105, 107}));
 
+  // Reopen a multi-tile sidecar with independent checksums for selected rows.
+  const auto large = root / "large";
+  const auto paged = root / "paged";
+  fs::create_directories(large);
+  const auto width = 2 * RefDirectory::tile_rows + 193;
+  std::vector<uint32_t> rows(width);
+  for (size_t i = 0; i < rows.size(); ++i)
+    rows[i] = i % 2 ? 1 : 128;
+  for (auto i : {size_t(17), size_t(RefDirectory::tile_rows) + 77, rows.size() - 8})
+    rows[i] = 127;
+  write_column(large, rows);
+  Column column(large, 0, ":large/ref", 'r', 4, 1, width, width);
+  RefDirectory initial(column, paged);
+  RefDirectory clean(column, paged);
+  assert(clean.mapped_file() && clean.page_format);
+  auto collect = [&](const RefDirectory &directory, const std::vector<uint32_t> &keys) {
+    std::vector<uint64_t> found;
+    directory.visit(column, 1, width, keys, [&](uint64_t id) { found.push_back(id); });
+    std::sort(found.begin(), found.end());
+    return found;
+  };
+  const auto sparse = std::vector<uint64_t>{18, RefDirectory::tile_rows + 78, width - 7};
+  std::vector<uint32_t> all{1, 127, 128};
+  std::vector<uint64_t> dense(width);
+  std::iota(dense.begin(), dense.end(), 1);
+  // Independent readers race to validate shared pages and then revisit them.
+  std::vector<uint64_t> other;
+  std::thread reader([&] { other = collect(clean, all); });
+  assert(collect(clean, {127}) == sparse);
+  reader.join();
+  assert(other == dense && collect(clean, all) == dense);
+
+  auto read_header = [](std::fstream &file) {
+    RefDirectory::Header header{};
+    file.read(reinterpret_cast<char *>(&header), sizeof(header));
+    assert(file);
+    return header;
+  };
+  // Construct a genuine legacy file from the same packed payload.
+  const auto old_dir = root / "legacy";
+  fs::create_directories(old_dir);
+  auto old_file = old_dir / initial.index_path.filename();
+  old_file.replace_extension(".rdi");
+  {
+    std::fstream file(initial.index_path, std::ios::binary | std::ios::in);
+    auto header = read_header(file);
+    std::vector<char> payload(header.checksums_offset - sizeof(header));
+    file.read(payload.data(), payload.size());
+    assert(file);
+    header.magic[6] = '1';
+    header.version = 1;
+    std::ofstream legacy(old_file, std::ios::binary);
+    legacy.write(reinterpret_cast<const char *>(&header), sizeof(header));
+    legacy.write(payload.data(), payload.size());
+    for (size_t t = 0; t < 3; ++t) {
+      const auto *counts = initial.read_offsets + t * (RefDirectory::buckets + 1);
+      const auto check = RefDirectory::checksum(counts, RefDirectory::buckets + 1,
+          initial.read_rows + counts[0], counts[RefDirectory::buckets] - counts[0]);
+      legacy.write(reinterpret_cast<const char *>(&check), sizeof(check));
+    }
+    assert(legacy);
+  }
+  RefDirectory legacy(column, old_dir);
+  assert(legacy.mapped_file() && !legacy.page_format);
+  assert(collect(legacy, {127}) == sparse);
+  assert(collect(legacy, all) == dense);
+  assert(std::distance(fs::directory_iterator(old_dir), fs::directory_iterator{}) == 1);
+
+  // Damage the selected posting page in the final, short tile. Earlier
+  // tiles must not emit anything before the whole access is preflighted.
+  {
+    std::fstream file(initial.index_path, std::ios::binary | std::ios::in | std::ios::out);
+    const auto header = read_header(file);
+    const auto posting = initial.read_offsets[2 * (RefDirectory::buckets + 1) + 127];
+    file.seekp(header.rows_offset + posting * sizeof(uint16_t));
+    const uint16_t damaged = 65535;
+    file.write(reinterpret_cast<const char *>(&damaged), sizeof(damaged));
+    assert(file);
+  }
+  RefDirectory damaged(column, paged);
+  size_t emitted = 0;
+  for (int iteration = 0; iteration < 2; ++iteration) {
+    try {
+      damaged.visit(column, 1, width, {127}, [&](uint64_t) { ++emitted; });
+      assert(false);
+    } catch (const RefDirectory::Corrupt &) {
+      assert(emitted == 0);
+    }
+  }
+  ::setenv("DATALEVIN_JOLT_REF_INDEX_DIR", paged.c_str(), 1);
+  RefAccess fallback;
+  std::vector<uint64_t> recovered;
+  fallback.visit(column, 1, width, {127}, [&](uint64_t id) {
+    if (column.raw(id) == 127)
+      recovered.push_back(id);
+  });
+  assert(recovered == sparse);
+
+  ::setenv("DATALEVIN_JOLT_REF_INDEX_DIR", sidecar.c_str(), 1);
   // Same path and dimensions, different contents: file identity invalidates
   // the old sidecar and the reopened reader returns only new matches.
   values = {2, 2, 5, 2, 2, 2, 2, 2};
