@@ -1293,8 +1293,21 @@ struct Plan {
         group.hi <= field.col->hi;
   }
 
+  static bool simple_string_membership(const Group &group, const Expr &expr) {
+    if (expr.type != 'c' || expr.text != "in" || expr.args.size() != 2 ||
+        expr.args[0].type != 'v' || expr.args[1].type != 'l')
+      return false;
+    const auto found = group.vars.find(expr.args[0].text);
+    if (found == group.vars.end())
+      return false;
+    const auto &field = found->second;
+    return field.col && field.col->type == 's' && !field.optional &&
+           !field.shift && !field.computed && !field.relation_type;
+  }
+
   static bool small_reference_output(const Group &group, const Domains &domains,
-                                     uint64_t text_width, size_t &sample_budget) {
+                                     uint64_t leaf_width, size_t &sample_budget,
+                                     bool sample_membership = false) {
     const Bits *keys = nullptr;
     const Column *column = nullptr;
     for (const auto &[var, field] : group.joins)
@@ -1307,18 +1320,32 @@ struct Plan {
     constexpr uint64_t sample_size = 512;
     constexpr uint64_t margin = 4;
     const uint64_t width = group.hi - group.lo + 1;
-    if (!keys || width < sample_size || width / 16 > text_width ||
+    if (!keys || width < sample_size || width / 16 > leaf_width ||
         !sample_budget)
       return false;
     --sample_budget;
-    // A matching row may contribute at most one entity to the text leaf.
+    // A matching row may contribute at most one entity to the leaf.
     // Require a wide margin before paying for the producer ahead of the leaf.
     const auto step = width / sample_size;
-    const auto limit = text_width / 4 / step;
+    const auto limit = leaf_width / 4 / step;
     uint64_t hits = margin;
     for (uint64_t i = 0; i < sample_size && hits < limit; ++i) {
       const auto id = group.lo + i * step + step / 2;
-      hits += column->has(id) && keys->has(column->raw(id));
+      if (!column->has(id) || !keys->has(column->raw(id)))
+        continue;
+      if (sample_membership) {
+        if (!std::all_of(group.required.begin(), group.required.end(),
+                         [&](const Column *required) { return required->has(id); }))
+          continue;
+        try {
+          if (!std::all_of(group.compiled.begin(), group.compiled.end(),
+                           [&](const Test &test) { return truth(test.f(id)); }))
+            continue;
+        } catch (const std::exception &) {
+          return false;
+        }
+      }
+      ++hits;
     }
     return hits < limit;
   }
@@ -1366,16 +1393,30 @@ struct Plan {
             return cost(groups[a]) < cost(groups[b]);
           });
       const auto &leaf = groups[*chosen];
-      if (sample_budget && leaf.expensive_text && !domains.count(leaf.entity)) {
+      const bool literal_leaf = leaf.hi >= leaf.lo &&
+          leaf.hi - leaf.lo + 1 >= 32 * zone_size &&
+          leaf.joins.size() == 1 && leaf.joins.begin()->second.entity() &&
+          leaf.filters.empty() && leaf.repeated.empty() && leaf.literals.size() == 1 &&
+          leaf.literals.front().first->type == 's' && leaf.literals.front().second.type == 's';
+      if (sample_budget && (leaf.expensive_text || literal_leaf) &&
+          !domains.count(leaf.entity)) {
         const auto width = leaf.hi - leaf.lo + 1;
         auto source = std::find_if(seq.begin() + pos, seq.end(), [&](auto i) {
           const auto &neighbor = groups[i];
           auto edge = neighbor.joins.find(leaf.entity);
-          return edge != neighbor.joins.end() &&
-              direct_reference(neighbor, edge->second) &&
-              neighbor.hi >= neighbor.lo && neighbor.filters.empty() &&
-              neighbor.literals.empty() && neighbor.repeated.empty() &&
-              small_reference_output(neighbor, domains, width, sample_budget);
+          if (edge == neighbor.joins.end() || !direct_reference(neighbor, edge->second) ||
+              neighbor.hi < neighbor.lo || !neighbor.literals.empty() ||
+              !neighbor.repeated.empty())
+            return false;
+          if (literal_leaf) {
+            if (neighbor.filters.empty() ||
+                !std::all_of(neighbor.filters.begin(), neighbor.filters.end(),
+                    [&](const Expr &expr) { return simple_string_membership(neighbor, expr); }))
+              return false;
+          } else if (!neighbor.filters.empty()) {
+            return false;
+          }
+          return small_reference_output(neighbor, domains, width, sample_budget, literal_leaf);
         });
         if (source != seq.end())
           chosen = source;

@@ -36,6 +36,27 @@ int main() {
   assert(Plan::small_reference_output(producer, domains, text_width, budget));
   assert(budget == 0);
 
+  budget = 2;
+  std::fill(present.begin(), present.end(), static_cast<char>(0xff));
+  producer.required.push_back(&ref);
+  producer.compiled.push_back(Test{[](uint64_t) { return boolean(false); }});
+  assert(!Plan::small_reference_output(producer, domains, text_width, budget));
+  assert(Plan::small_reference_output(producer, domains, text_width, budget, true));
+  assert(budget == 0);
+
+  const Column text(source, 0, "text", 's', 4, base, base + width - 1, width);
+  auto &text_field = producer.vars.emplace("v", Field(&text)).first->second;
+  Expr membership;
+  membership.type = 'c';
+  membership.text = "in";
+  membership.args.resize(2);
+  membership.args[0].type = 'v';
+  membership.args[0].text = "v";
+  membership.args[1].type = 'l';
+  assert(Plan::simple_string_membership(producer, membership));
+  text_field.optional = true;
+  assert(!Plan::simple_string_membership(producer, membership));
+
   field.optional = true;
   assert(!Plan::direct_reference(producer, field));
   field.optional = false;
