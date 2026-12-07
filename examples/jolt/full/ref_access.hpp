@@ -939,7 +939,7 @@ public:
             posting_rows += offsets[bucket + 1] - offsets[bucket];
           // A posting needs an extra read, and subsequent packed value
           // reads can miss cache lines. Charge each hit at four scan rows.
-          use_postings = 4 * (posting_rows + buckets.size()) < scan_rows;
+          use_postings = 4 * (posting_rows + buckets.size()) <= scan_rows;
         } catch (const RefDirectory::Corrupt &) {
           // No rows from this tile have been emitted.
         }
