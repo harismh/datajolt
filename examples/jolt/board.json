@@ -3244,7 +3244,7 @@
       "id": "JOLT-121",
       "parent": "JOLT-118",
       "role": "sol",
-      "state": "active",
+      "state": "done",
       "requires": [
         "JOLT-118"
       ],
@@ -3261,7 +3261,18 @@
         "script/test-jolt"
       ],
       "accept": "Profile the real Jolt client/server with four independent workers using the original document workload. Preserve isolation, snapshot consistency, concurrent request association, WAL, rollback, close/reopen and public protocol behavior. Measure matched one- and four-worker operations across reads and mutations and validate the original embedded and remote matrices against the saved JVM.",
-      "claim": "937bd5adf5464a7aa3f4fe6570719c67"
+      "evidence": {
+        "paths": [
+          "src/datalevin/core.jolt",
+          "src/datalevin/jolt/idoc_index.jolt",
+          "examples/jolt/parity/remote/idoc-journal.clj",
+          "examples/jolt/parity/remote/verify.sh",
+          "examples/jolt/parity/idoc/results/2026-12-07-remote-workers/README.md"
+        ],
+        "check": "Full-size strict four-worker A and C over separate public native processes, journal gaps, eviction, rollback, projected and ranged stale reads, external writers and ten non-IDoc write controls.",
+        "result": "40972f3c to dea05c1e strict four-worker A 76.610 to 25.572 s, 12,670,000 to 1,742 document checks. C 22.246 to 22.160 s. Final test source 0a5d22bd."
+      },
+      "verification": "Original comparators accepted all 24 integrated 885f1481 pairs against saved fc56446e. Four-worker remote 360.622 s at ec6262e8 to 163.935 s, saved JVM 123.079 s. Independent operation/reopen traces, two-client multi-attribute checks and the real server restart/expiry suite passed. See examples/jolt/parity/idoc/results/2026-12-07-remote-workers."
     },
     {
       "id": "JOLT-122",

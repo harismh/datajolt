@@ -100,6 +100,11 @@ KV batch rollback and callback abort, strict/relaxed WAL metadata, a
 client killed inside a staged write, and reopening the committed stores
 in a fresh server process.
 
+The IDoc checks exercise concurrent old and scoped reads, projected
+documents, revision expiry and bulk transactions. They also open a
+second writer process against the non-WAL test store and verify that a
+reader keeps its original results across the intervening commit.
+
 The scope checks hold a staged write idle for 17 seconds, then verify the
 commit from a fresh client. A second server shortens its scope timeout to
 one second. The test checks that expiry closes the session, rolls back the

@@ -19,6 +19,10 @@ cat > "$scratch/auth.edn" <<'AUTH'
            :stores {"people" {:type :datalog :allow #{:read :write}
                               :options {:wal? true :wal-durability-profile :strict}}
                     "scope" {:type :datalog :allow #{:read :write}}
+                    "journal-wal" {:type :datalog :allow #{:read :write}
+                                   :options {:wal? true :wal-durability-profile :strict}}
+                    "journal-external" {:type :datalog :allow #{:read :write}
+                                        :options {:wal? false}}
                     "kv" {:type :kv :allow #{:read :write}
                           :options {:wal? true :wal-durability-profile :relaxed}}}}
  "reader" {:password "read-only-password"
@@ -62,6 +66,15 @@ cat "$scratch/disconnect.log"
 stop
 start reopen
 "$JOLT" -M parity/remote/client.clj "$port" reopen
+writer_uri="dtlv://writer:test-only-password@127.0.0.1:$port"
+"$JOLT" -M parity/remote/idoc-journal.clj exercise "$writer_uri/journal-wal"
+"$JOLT" -M parity/remote/idoc-journal.clj external "$scratch/stores/journal-external" \
+  "$scratch/journal-ready" "$scratch/journal-committed" > "$scratch/external-writer.log" 2>&1 &
+client_pid=$!
+"$JOLT" -M parity/remote/idoc-journal.clj exercise "$writer_uri/journal-external" \
+  "$scratch/journal-ready" "$scratch/journal-committed"
+wait "$client_pid"
+client_pid=
 JOLT_REMOTE_TEST_URI="dtlv://writer:test-only-password@127.0.0.1:$port/scope" \
   "$JOLT" -M parity/remote/scope-idle.clj commit 17000
 stop

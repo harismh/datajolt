@@ -1,5 +1,7 @@
 # Jolt IDoc parity
 
+Across the six four-worker remote configurations, Jolt `885f1481` took **163.94 s**, down from 360.62 s at `ec6262e8`. The saved JVM `fc56446e` took 123.08 s. The full rerun covers all 24 configurations and separate client/server memory sampling. [Remote revision journal and full matrix](results/2026-12-07-remote-workers/README.md)
+
 Jolt `ec6262e8` completed all 12 embedded configurations in 143.12 s and all 12 remote configurations in 515.21 s. The saved JVM `fc56446e` took 59.95 and 658.07 s respectively. The posting changes and five matched Jolt comparisons are documented with the complete matrix. [December 7 IDoc results](results/2026-12-07-postings/README.md)
 
 The embedded store supports EDN maps and vectors on cardinality-one
@@ -14,8 +16,10 @@ where that typed value appears. Equality and the original wildcard and array
 queries can establish matches from postings without reading documents.
 Numeric ranges on fixed paths have their own bounded native range keys, with
 strict endpoint checks. Oversized keys and multi-condition map patterns
-receive document verification. Stale and closed immutable snapshots evaluate
-the same predicate over the saved document values.
+receive document verification. For recent immutable snapshots, the server
+can reuse postings for unchanged entities and recheck the changed documents
+at the requested revision. Readers use the saved document values directly
+when the bounded history cannot cover the revision or schema.
 
 ## Five query shapes and reopen
 
