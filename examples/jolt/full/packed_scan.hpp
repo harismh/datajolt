@@ -1,6 +1,5 @@
 #pragma once
 #include <algorithm>
-#include <bit>
 #include <cstdint>
 #include <cstring>
 #if defined(__aarch64__) && defined(__ARM_NEON)
@@ -22,15 +21,15 @@ inline uint64_t packed_presence(const char *bitmap, uint64_t row, unsigned n) {
   const char *start = bitmap + row / 8;
   const unsigned head = std::min(bytes, 8u);
   uint64_t word = 0;
-  if constexpr (std::endian::native == std::endian::little) {
-    if (n == 64)
-      std::memcpy(&word, start, sizeof(word));
-    else
-      std::memcpy(&word, start, head);
-  } else {
-    for (unsigned i = 0; i < head; ++i)
-      word |= uint64_t(static_cast<unsigned char>(start[i])) << (i * 8);
-  }
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+  if (n == 64)
+    std::memcpy(&word, start, sizeof(word));
+  else
+    std::memcpy(&word, start, head);
+#else
+  for (unsigned i = 0; i < head; ++i)
+    word |= uint64_t(static_cast<unsigned char>(start[i])) << (i * 8);
+#endif
   word >>= shift;
   if (bytes == 9)
     word |= uint64_t(static_cast<unsigned char>(start[8])) << (64 - shift);
@@ -58,7 +57,9 @@ inline uint64_t packed_equal(const char *values, unsigned n, uint32_t key) {
     word |= uint64_t(vaddv_u8(vand_u8(vmovn_u16(equal), lane_bits))) << i;
   }
 #elif defined(__SSE2__)
-  const auto target = _mm_set1_epi32(std::bit_cast<int32_t>(key));
+  int32_t pattern;
+  std::memcpy(&pattern, &key, sizeof(pattern));
+  const auto target = _mm_set1_epi32(pattern);
   for (; i + 4 <= n; i += 4) {
     __m128i lanes;
     std::memcpy(&lanes, values + i * sizeof(key), sizeof(lanes));

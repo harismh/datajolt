@@ -1326,7 +1326,7 @@ struct Plan {
                   selected &= packed_equal(values, n, keys.keys.front());
               }
               while (selected) {
-                const auto bit = std::countr_zero(selected);
+                const auto bit = __builtin_ctzll(selected);
                 if ((decltype(singleton)::value || keys.has_narrow_bitmap(packed_reference(values, bit))) &&
                     keep(lo + bit, proven, true))
                   accept(lo + bit);
