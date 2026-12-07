@@ -46,7 +46,7 @@ int main() {
   Plan plan(store, "I 1 vitem\nV i1\nA min vitem");
   {
     // A 250,000-row result fits 1 MiB on its own. Reserving an additional
-    // 65,544-byte mask would spill, so this should remain a serial scan.
+    // 65,544-byte mask reduces the row allowance and forces a bounded spill.
     Group near_budget;
     near_budget.lo = base;
     near_budget.hi = end - 1;
@@ -59,9 +59,12 @@ int main() {
                        return id < base + 250000;
                      },
                      [&](uint64_t id) { near_budget.candidates.add(id); });
-    assert(!used_worker);
-    assert(!near_budget.candidates.spilled());
+    assert(used_worker);
+    assert(near_budget.candidates.spilled());
     assert(near_budget.candidates.size() == 250000);
+    uint64_t expected = base;
+    near_budget.candidates.each([&](uint64_t row) { assert(row == expected++); });
+    assert(expected == base + 250000);
   }
 
   auto fails = [&](bool caller_fails) {

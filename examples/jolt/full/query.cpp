@@ -1188,31 +1188,6 @@ struct Plan {
       return;
     }
 
-    // With tight scratch room, avoid turning a likely in-memory result into
-    // a spill. Sample only when the mask claims a material share of the cap.
-    if (bytes > db.candidate_bytes / 16) {
-      constexpr uint64_t samples = 512;
-      const auto step = (end - begin) / samples;
-      uint64_t hits = 0;
-      try {
-        for (uint64_t i = 0; i < samples; ++i)
-          hits += matches(begin + i * step + step / 2);
-      } catch (...) {
-        serial();
-        return;
-      }
-      const auto offset_bytes =
-          g.hi - g.lo > UINT32_MAX ? sizeof(uint64_t) : sizeof(uint32_t);
-      const auto margin = std::max(4., 2 * std::sqrt(double(hits)));
-      const auto lower = (hits - margin) * ((end - begin) / double(samples));
-      const auto upper = (hits + margin) * ((end - begin) / double(samples));
-      if (lower <= db.candidate_bytes / offset_bytes &&
-          upper > (db.candidate_bytes - bytes) / offset_bytes) {
-        serial();
-        return;
-      }
-    }
-
     std::vector<uint64_t> later;
     std::atomic<bool> cancelled{false};
     std::exception_ptr error;
