@@ -5,7 +5,7 @@
 namespace {
 constexpr uint64_t base = 1000;
 
-Group rows(Store &store, uint64_t count) {
+Group spilled_rows(uint64_t count) {
   Group group;
   group.lo = base;
   group.hi = base + count - 1;
@@ -25,7 +25,7 @@ std::vector<uint64_t> ids(const CandidateRows &candidates) {
 void computed_projection_stops_at_domain_size() {
   Store store;
   Plan plan(store, "I 1 vitem\nV i1\nA min vitem");
-  auto group = rows(store, 100);
+  auto group = spilled_rows(100);
   size_t calls = 0;
   auto test = std::make_shared<Test>();
   test->f = [&](uint64_t id) {
@@ -54,7 +54,7 @@ void subset_and_empty_domains() {
   Store store;
   Plan plan(store, "I 1 vitem\nV i1\nA min vitem");
   {
-    auto group = rows(store, 10);
+    auto group = spilled_rows(10);
     Field entity;
     group.joins.emplace("v", entity);
     Plan::Domains domains;
@@ -63,11 +63,13 @@ void subset_and_empty_domains() {
         domains["v"].add(id);
     domains["v"].add(base + 100); // incoming key absent from every row
     plan.filter(group, domains, false);
-    assert(ids(group.candidates).size() == 8);
+    assert(ids(group.candidates) == (std::vector<uint64_t>{
+        base, base + 1, base + 2, base + 3, base + 4, base + 5, base + 6, base + 7}));
     assert(domains.at("v").count == 8);
+    assert(!domains.at("v").has(base + 100));
   }
   {
-    auto group = rows(store, 5);
+    auto group = spilled_rows(5);
     Field entity;
     group.joins.emplace("v", entity);
     Plan::Domains domains;
@@ -91,10 +93,10 @@ void packed_reference_bound_projection() {
     return std::string_view(presence.data(), presence.size());
   });
   Column reference(source, 0, "ref", 'r', 4, base, base + values.size() - 1,
-                   values.size() - 1);
+                   values.size());
   Store store;
   Plan plan(store, "I 1 vitem\nV i1\nA min vitem");
-  auto group = rows(store, values.size());
+  auto group = spilled_rows(values.size());
   group.joins.emplace("v", Field(&reference));
   Plan::Domains domains;
   for (uint32_t key : {20, 21, 22})
