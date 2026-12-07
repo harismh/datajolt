@@ -399,6 +399,7 @@ struct Group {
   CandidateRows candidates;
   std::map<std::string, Field> joins;
   bool defer_unbound = false;
+  bool expensive_text = false;
   uint64_t lo = 1, hi = INT64_MAX;
 };
 Val field(const Store &db, const Field &f, uint64_t e) {
@@ -936,12 +937,27 @@ struct Plan {
                    !arg.args[1].text.empty() && arg.args[1].text.front() == '%';
           });
     };
-    for (auto &g : groups)
-      g.defer_unbound = g.hi >= g.lo && g.hi - g.lo + 1 >= 32 * zone_size &&
-                        g.joins.size() == 1 && g.joins.begin()->second.entity() &&
-                        g.literals.empty() && g.repeated.empty() &&
-                        std::all_of(g.filters.begin(), g.filters.end(),
-                                    substring_disjunction);
+    auto substring_filter = [](const auto &self, const Expr &expr) -> bool {
+      if (expr.type != 'c')
+        return false;
+      if (expr.text == "and" || expr.text == "or")
+        return !expr.args.empty() &&
+            std::all_of(expr.args.begin(), expr.args.end(),
+                        [&](const Expr &arg) { return self(self, arg); });
+      return (expr.text == "like" || expr.text == "not-like") &&
+          expr.args.size() == 2 && expr.args[1].type == 's' &&
+          !expr.args[1].text.empty() && expr.args[1].text.front() == '%';
+    };
+    for (auto &g : groups) {
+      const bool unbound_leaf = g.hi >= g.lo && g.hi - g.lo + 1 >= 32 * zone_size &&
+          g.joins.size() == 1 && g.joins.begin()->second.entity() &&
+          g.literals.empty() && g.repeated.empty();
+      g.defer_unbound = unbound_leaf &&
+          std::all_of(g.filters.begin(), g.filters.end(), substring_disjunction);
+      g.expensive_text = unbound_leaf && !g.filters.empty() &&
+          std::all_of(g.filters.begin(), g.filters.end(),
+                      [&](const Expr &expr) { return substring_filter(substring_filter, expr); });
+    }
   }
   BoundField bound_field(const std::string &name) const {
     if (auto found = global_bindings.find(name); found != global_bindings.end())
@@ -1144,6 +1160,43 @@ struct Plan {
     }
     return narrowed;
   }
+  static bool direct_reference(const Group &group, const Field &field) {
+    return field.col && field.col->type == 'r' && field.col->value_bytes == 4 &&
+        field.col->sparse_values.empty() && !field.optional && !field.shift &&
+        !field.computed && !field.relation_type && group.lo >= field.col->lo &&
+        group.hi <= field.col->hi;
+  }
+
+  static bool small_reference_output(const Group &group, const Domains &domains,
+                                     uint64_t text_width, size_t &sample_budget) {
+    const Bits *keys = nullptr;
+    const Column *column = nullptr;
+    for (const auto &[var, field] : group.joins)
+      if (auto it = domains.find(var);
+          it != domains.end() && it->second.narrow() && it->second.count &&
+          (!keys || it->second.count < keys->count) && direct_reference(group, field)) {
+        keys = &it->second;
+        column = field.col;
+      }
+    constexpr uint64_t sample_size = 512;
+    constexpr uint64_t margin = 4;
+    const uint64_t width = group.hi - group.lo + 1;
+    if (!keys || width < sample_size || width / 16 > text_width ||
+        !sample_budget)
+      return false;
+    --sample_budget;
+    // A matching row may contribute at most one entity to the text leaf.
+    // Require a wide margin before paying for the producer ahead of the leaf.
+    const auto step = width / sample_size;
+    const auto limit = text_width / 4 / step;
+    uint64_t hits = margin;
+    for (uint64_t i = 0; i < sample_size && hits < limit; ++i) {
+      const auto id = group.lo + i * step + step / 2;
+      hits += column->has(id) && keys->has(column->raw(id));
+    }
+    return hits < limit;
+  }
+
   // Intersect domains until no local row can lose support in an adjacent group.
   bool reduce() {
     std::vector<size_t> seq;
@@ -1167,6 +1220,8 @@ struct Plan {
         return UINT64_MAX / 2 + width / 2;
       return best;
     };
+    // Limit speculative column reads to eight 512-position samples per plan.
+    size_t sample_budget = 8;
     std::deque<size_t> queue;
     std::vector<bool> initialized(groups.size()), queued(groups.size());
     auto schedule_consumers = [&](size_t publisher,
@@ -1184,6 +1239,21 @@ struct Plan {
           std::min_element(seq.begin() + pos, seq.end(), [&](auto a, auto b) {
             return cost(groups[a]) < cost(groups[b]);
           });
+      const auto &leaf = groups[*chosen];
+      if (sample_budget && leaf.expensive_text && !domains.count(leaf.entity)) {
+        const auto width = leaf.hi - leaf.lo + 1;
+        auto source = std::find_if(seq.begin() + pos, seq.end(), [&](auto i) {
+          const auto &neighbor = groups[i];
+          auto edge = neighbor.joins.find(leaf.entity);
+          return edge != neighbor.joins.end() &&
+              direct_reference(neighbor, edge->second) &&
+              neighbor.hi >= neighbor.lo && neighbor.filters.empty() &&
+              neighbor.literals.empty() && neighbor.repeated.empty() &&
+              small_reference_output(neighbor, domains, width, sample_budget);
+        });
+        if (source != seq.end())
+          chosen = source;
+      }
       std::iter_swap(seq.begin() + pos, chosen);
       const auto i = seq[pos];
       auto &g = groups[i];
