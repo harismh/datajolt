@@ -3,6 +3,7 @@
 // witnesses.
 #include "candidate_rows.hpp"
 #include "join_domain.hpp"
+#include "packed_scan.hpp"
 #include "ref_access.hpp"
 #include <algorithm>
 #include <thread>
@@ -1170,18 +1171,14 @@ struct Plan {
     return false;
   }
 
-  template <class Matches, class Emit>
-  void scan_packed(Group &g, uint64_t begin, uint64_t end,
-                   Matches matches, Emit emit) {
+  template <class Scan, class Emit>
+  void scan_packed_ranges(Group &g, uint64_t begin, uint64_t end,
+                          Scan scan, Emit emit) {
     constexpr size_t minimum_rows = 1u << 20;
     const auto middle = begin + (end - begin) / 2;
     const auto blocks = (end - middle + 63) / 64;
     const auto bytes = blocks * sizeof(uint64_t);
-    auto serial = [&] {
-      for (auto id = begin; id < end; ++id)
-        if (matches(id))
-          emit(id);
-    };
+    auto serial = [&] { scan(begin, end, emit); };
     if (end - begin < minimum_rows || !g.candidates.empty() ||
         bytes > db.candidate_bytes / 2) {
       serial();
@@ -1198,15 +1195,13 @@ struct Plan {
       later.resize(blocks);
       worker = std::thread([&] {
         try {
-          uint64_t row = middle;
           for (size_t i = 0; i < blocks; ++i) {
             if ((i & 63) == 0 && cancelled.load(std::memory_order_relaxed))
               break;
-            auto limit = std::min(end, row + 64);
+            const auto row = middle + i * 64;
             uint64_t word = 0;
-            for (unsigned bit = 0; row < limit; ++bit, ++row)
-              if (matches(row))
-                word |= uint64_t(1) << bit;
+            scan(row, std::min(end, row + 64),
+                 [&](uint64_t id) { word |= uint64_t(1) << (id - row); });
             later[i] = word;
           }
         } catch (...) {
@@ -1228,17 +1223,12 @@ struct Plan {
       for (auto block = begin; block < middle; block += cancellation_stride) {
         if (cancelled.load(std::memory_order_relaxed))
           break;
-        const auto limit = std::min(middle, block + cancellation_stride);
-        for (auto id = block; id < limit; ++id)
-          if (matches(id))
-            emit(id);
+        scan(block, std::min(middle, block + cancellation_stride), emit);
       }
       worker.join();
       if (error) {
         // Check the second range serially to preserve left-to-right errors.
-        for (auto id = middle; id < end; ++id)
-          if (matches(id))
-            emit(id);
+        scan(middle, end, emit);
         g.candidates.set_budget(db.candidate_bytes);
         return;
       }
@@ -1258,6 +1248,16 @@ struct Plan {
     g.candidates.set_budget(db.candidate_bytes);
   }
 
+  template <class Matches, class Emit>
+  void scan_packed(Group &g, uint64_t begin, uint64_t end,
+                   Matches matches, Emit emit) {
+    scan_packed_ranges(g, begin, end, [&](uint64_t lo, uint64_t hi, auto accept) {
+      for (auto id = lo; id < hi; ++id)
+        if (matches(id))
+          accept(id);
+    }, emit);
+  }
+
   std::vector<std::string> filter(Group &g, Domains &domains, bool first) {
     std::vector<Constraint> constraints;
     for (auto &[var, f] : g.joins)
@@ -1270,8 +1270,9 @@ struct Plan {
       for (auto &[col, x] : g.literals)
         constants.push_back({col, constant(x)});
     }
-    auto keep = [&](uint64_t id, const Constraint *proven = nullptr) {
-      if (first)
+    auto keep = [&](uint64_t id, const Constraint *proven = nullptr,
+                    bool present = false) {
+      if (first && !present)
         for (auto c : g.required)
           if ((!proven || c != proven->second.col) && !c->has(id))
             return false;
@@ -1304,6 +1305,48 @@ struct Plan {
         });
     auto scan_with_residual = [&](uint64_t begin, uint64_t end, auto anchor,
                                   const Constraint *proven) {
+      const auto &column = *proven->second.col;
+      const auto mapped_presence = [&](const Column *c) {
+        return c->present.data && begin >= c->lo && end - 1 <= c->hi;
+      };
+      if (end - begin >= 128 && mapped_presence(&column) &&
+          std::all_of(g.required.begin(), g.required.end(), mapped_presence)) {
+        const auto &keys = *proven->first;
+        auto scan = [&](auto singleton) {
+          auto visit = [&](uint64_t lo, uint64_t hi, auto accept) {
+            while (lo < hi) {
+              const auto n = unsigned(std::min(uint64_t(64), hi - lo));
+              auto selected = packed_presence(column.present.data, lo - column.lo, n);
+              for (auto c : g.required)
+                if (c != &column && selected)
+                  selected &= packed_presence(c->present.data, lo - c->lo, n);
+              const char *values = column.values.data + (lo - column.lo) * sizeof(uint32_t);
+              if constexpr (decltype(singleton)::value) {
+                if (selected)
+                  selected &= packed_equal(values, n, keys.keys.front());
+              }
+              while (selected) {
+                const auto bit = std::countr_zero(selected);
+                if ((decltype(singleton)::value || keys.has_narrow_bitmap(packed_reference(values, bit))) &&
+                    keep(lo + bit, proven, true))
+                  accept(lo + bit);
+                selected &= selected - 1;
+              }
+              lo += n;
+            }
+          };
+          auto emit = [&](uint64_t id) { g.candidates.add(id); };
+          if (safe_parallel_residual)
+            scan_packed_ranges(g, begin, end, visit, emit);
+          else
+            visit(begin, end, emit);
+        };
+        if (keys.count == 1)
+          scan(std::true_type{});
+        else
+          scan(std::false_type{});
+        return;
+      }
       if (safe_parallel_residual)
         scan_packed(g, begin, end,
                     [&](uint64_t id) { return anchor(id) && keep(id, proven); },
