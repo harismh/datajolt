@@ -46,7 +46,7 @@ query looks like in Datalevin:
       (d/db conn) 2026)
 ```
 
-This branch also runs the sales join on Jolt using an embedded DLMDB store. The [Jolt guide](examples/jolt/README.md) covers installation, the supported Datalevin API and a replay against JVM results.
+The [Jolt guide](examples/jolt/README.md) walks through the sales join on an embedded DLMDB store. The [native executor](src/native/README.md) implements indexed scans, joins, and aggregates. The [Jolt benchmarks](benchmarks/jolt/README.md) include replays against JVM results.
 
 ## :question: Why
 

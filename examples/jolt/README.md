@@ -46,14 +46,14 @@ jolt
 
 Prepared transactional `like` and `not-like` with several literal segments search those segments in order. An ASCII-literal pattern containing the single-character wildcard `_` can use a static Jolt native region that advances by one Unicode code point. Dynamic patterns retain the managed matcher. The original JOB forms contain 23 multi-segment occurrences across 17 queries, and none contain `_`.
 
-The matcher probe checks the prepared paths against the original matcher, then exercises public queries after closing and reopening the database. To measure the matcher in a REPL from this directory, run `(load-file "test/native_like.clj")` followed by `(native-like/timing)`. On the tested arm64 host, five warmed samples of 7,000 evaluations gave the following medians. The native column includes UTF-8 conversion for every input string. The measurements exclude query execution.
+The matcher probe checks the prepared paths against the original matcher, then exercises public queries after closing and reopening the database. To measure the matcher in a REPL from this directory, run `(load-file "../../test/jolt/native_like.clj")` followed by `(native-like/timing)`. On the tested arm64 host, five warmed samples of 7,000 evaluations gave the following medians. The native column includes UTF-8 conversion for every input string. The measurements exclude query execution.
 
 | Pattern | Original matcher | Prepared matcher | Native region control |
 | --- | ---: | ---: | ---: |
 | `%Downey%Robert%` | 3.173 ms | 0.422 ms using string segments | 2.272 ms |
 | `%Downey%Rober_%` | 3.211 ms | 2.353 ms using the native region | 2.299 ms |
 
-From the repository root run `script/test-jolt`. Set `JOLT` to an absolute executable path if needed. Each run uses fresh directories. One process commits the 17-sale dataset in batches, exits, and a second reopens it and compares the 2026 join with `test/sales17.edn`. That fixture came from a separate JVM reopen on Datalevin `fc56446e29e0384e4ce5e373c29b6c524c263255`. The transaction checks cover rollback/retry, ownership, replacement and retraction, unresolved tempids, Unicode, embedded NULs and snapshot isolation. A second-process writer also checks that the original connection sees newly committed state while its existing snapshot stays readable. Run `python3 examples/jolt/test/compare-parity.py` in a JVM checkout with compiled Java classes to compare mixed transactions and queries on both hosts; `--jvm-root` can point at a separate prepared checkout.
+From the repository root run `script/test-jolt`. Set `JOLT` to an absolute executable path if needed. Each run uses fresh directories. One process commits the 17-sale dataset in batches, exits, and a second reopens it and compares the 2026 join with `sales17.edn`. That fixture came from a separate JVM reopen on Datalevin `fc56446e29e0384e4ce5e373c29b6c524c263255`. The transaction checks cover rollback/retry, ownership, replacement and retraction, unresolved tempids, Unicode, embedded NULs and snapshot isolation. A second-process writer also checks that the original connection sees newly committed state while its existing snapshot stays readable. Run `python3 test/jolt/compare-parity.py` in a JVM checkout with compiled Java classes to compare mixed transactions and queries on both hosts; `--jvm-root` can point at a separate prepared checkout.
 
 Use `(d/with-db conn (fn [view] (d/q query view)))` for a short-lived transactional Jolt read. The callback sees a single revision, including across concurrent commits. On return or exception Jolt releases its read transaction without copying every entity. Query and entity access on an escaped view raises an error. Nested calls own distinct readers. Closing the connection while a scope is active raises an error and leaves it open. Explicitly requesting every entity still reads them. The ordinary `d/db` view continues to preserve old revisions after replacement or close.
 
@@ -63,15 +63,15 @@ The public index-order fixture covers the boundary between BMP and supplementary
 
 ```sh
 clojure -T:build compile-java
-python3 examples/jolt/test/compare-parity.py
-python3 examples/jolt/test/compare-parity.py --case examples/jolt/test/index_order.clj
-python3 examples/jolt/test/compare-parity.py --case examples/jolt/test/predicates.clj
-python3 examples/jolt/test/compare-parity.py --case examples/jolt/test/identity.clj
+python3 test/jolt/compare-parity.py
+python3 test/jolt/compare-parity.py --case test/jolt/index_order.clj
+python3 test/jolt/compare-parity.py --case test/jolt/predicates.clj
+python3 test/jolt/compare-parity.py --case test/jolt/identity.clj
 ```
 
 ## IMDb Join Order Benchmark coverage
 
-Run `python3 examples/jolt/test/job.py` from the repository root after compiling the JVM classes above. It accepts the same `--jvm-root` and `--jvm-cp` overrides as the other parity checks. The probe loads the upstream benchmark namespace on the JVM and resolves every entry in its published query registry to its value. It passes those values and the JVM parser’s normalized trees to a native Jolt REPL. The comparison checks each query name, find projection, input binding, ordered clause, node type, variable, constant and function symbol. The benchmark definition file has Git blob `ac3596dedac728d62de7012af61608f12aeb8b55`. [Upstream JOB definitions](https://github.com/datalevin/datalevin/blob/fc56446e29e0384e4ce5e373c29b6c524c263255/benchmarks/JOB-bench/src/datalevin_bench/core.clj#L562)
+Run `python3 test/jolt/job.py` from the repository root after compiling the JVM classes above. It accepts the same `--jvm-root` and `--jvm-cp` overrides as the other parity checks. The probe loads the upstream benchmark namespace on the JVM and resolves every entry in its published query registry to its value. It passes those values and the JVM parser’s normalized trees to a native Jolt REPL. The comparison checks each query name, find projection, input binding, ordered clause, node type, variable, constant and function symbol. The benchmark definition file has Git blob `ac3596dedac728d62de7012af61608f12aeb8b55`. [Upstream JOB definitions](https://github.com/datalevin/datalevin/blob/fc56446e29e0384e4ce5e373c29b6c524c263255/benchmarks/JOB-bench/src/datalevin_bench/core.clj#L562)
 
 | Jolt v0.8.33 result | Coverage |
 | --- | ---: |
@@ -84,9 +84,9 @@ Run `python3 examples/jolt/test/job.py` from the repository root after compiling
 
 The transactional fixture has 74 entities and 165 facts. Twenty-six queries return nonempty rows, including nested Boolean, LIKE, membership and missing-value cases. On one database, query 1a returns `[["(co-production)" "Zulu" 2012]]`. On a separate reopened database with no qualifying year, it returns `[["(co-production)" "Only Null Year" nil]]`. The tests also check independent multi-column minima and the U+E000/U+10000 ordering boundary.
 
-The full IMDb run imports 277,878,454 canonical facts into a read-only column snapshot. Jolt parses the original queries and lowers them to native filtering, semijoin and aggregate operators through the same public `datalevin.core/q`. The C++ library executes those operators directly over the snapshot. Each result is compared with a separate JVM execution after the native query timer stops. See the [full-data replay, measurements and execution limits](full/README.md).
+The full IMDb run imports 277,878,454 canonical facts into a read-only column snapshot. Jolt parses the original queries and lowers them to native filtering, semijoin and aggregate operators through the same public `datalevin.core/q`. The C++ library executes those operators directly over the snapshot. Each result is compared with a separate JVM execution after the native query timer stops. See the [full-data replay, measurements and execution limits](../../benchmarks/jolt/full/README.md).
 
-For STATS-CEB, Jolt `26048467677f` bulk-loads the original eight prepared tables into an immutable column store. `datalevin.core/count-query` counts the joined row assignments without materializing their tuples. The full benchmark checks all 146 published cardinalities against JVM Datalevin `fc56446e29e0` and records elapsed time and resident memory. Benchmark tables identify each runtime by its Datalevin source commit, with the full SHAs in the captures. [Full STATS-CEB comparison](parity/stats/full/README.md)
+For STATS-CEB, Jolt `26048467677f` bulk-loads the original eight prepared tables into an immutable column store. `datalevin.core/count-query` counts the joined row assignments without materializing their tuples. The full benchmark checks all 146 published cardinalities against JVM Datalevin `fc56446e29e0` and records elapsed time and resident memory. Benchmark tables identify each runtime by its Datalevin source commit, with the full SHAs in the captures. [Full STATS-CEB comparison](../../benchmarks/jolt/parity/stats/full/README.md)
 
 **Previous MIN checkpoint, December 6, 2026.** Commit `0f134068` matched 15 original queries on empty and reopened 84-fact fixtures. The other 98 first rejected unsupported predicates.
 
@@ -94,7 +94,7 @@ For STATS-CEB, Jolt `26048467677f` bulk-loads the original eight prepared tables
 
 ## Work board
 
-From any checkout of the branch, `script/jolt-board list` shows ownership and status, and `script/jolt-board ready` shows cards whose dependencies were accepted. Each card defines its write paths and acceptance criteria. Proposed work stays in the backlog until the coordinator selects it with `script/jolt-board queue ID`. The JSON catalog lives alongside this guide. Updates are locked across processes and replaced atomically.
+From any checkout of the branch, `script/jolt-board list` shows ownership and status, and `script/jolt-board ready` shows cards whose dependencies were accepted. Each card defines its write paths and acceptance criteria. Proposed work stays in the backlog until the coordinator selects it with `script/jolt-board queue ID`. The JSON catalog lives in [doc/jolt](../../doc/jolt/board.json). Updates are locked across processes and replaced atomically.
 
 ```sh
 script/jolt-board ready sol
@@ -103,4 +103,4 @@ script/jolt-board dispatch sol
 script/jolt-board dispatch luna
 ```
 
-Each dispatch command claims an eligible card and launches `codex exec` using the explicit Sol or Luna model recorded in the board. For concurrent dispatch run the commands in separate terminals. When coordinating inside an existing Codex team, `dispatch ROLE --handoff` claims the card and prints the model and prompt for delivery to that actual subagent. A worker already launched by the host can claim its own initial assignment with `claim ID ROLE`. Workers submit with `complete ID ROLE --path FILE --check COMMAND --result OBSERVATION`, repeating `--path` for each file. The coordinator independently verifies the result and runs `accept ID --check OBSERVATION` to release dependent cards. `release ID ROLE` returns an interrupted active card to the queue. If a CLI worker exits before submitting, the dispatcher releases its own outstanding claim. A submitted card or a newer claim survives the previous worker’s exit. Run `python3 examples/jolt/test/board.py` to verify this recovery in a temporary board.
+Each dispatch command claims an eligible card and launches `codex exec` using the explicit Sol or Luna model recorded in the board. For concurrent dispatch run the commands in separate terminals. When coordinating inside an existing Codex team, `dispatch ROLE --handoff` claims the card and prints the model and prompt for delivery to that actual subagent. A worker already launched by the host can claim its own initial assignment with `claim ID ROLE`. Workers submit with `complete ID ROLE --path FILE --check COMMAND --result OBSERVATION`, repeating `--path` for each file. The coordinator independently verifies the result and runs `accept ID --check OBSERVATION` to release dependent cards. `release ID ROLE` returns an interrupted active card to the queue. If a CLI worker exits before submitting, the dispatcher releases its own outstanding claim. A submitted card or a newer claim survives the previous worker’s exit. Run `python3 test/jolt/board.py` to verify this recovery in a temporary board.

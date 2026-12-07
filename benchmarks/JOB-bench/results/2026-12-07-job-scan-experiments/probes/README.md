@@ -2,7 +2,7 @@
 
 The held-out generator creates an immutable packed schema with independent station, reading and depot IDs. The Python oracle computes expected minima and multiplicities from emitted facts. The Jolt probe executes all cases twice per snapshot, closes it, and reopens it. Each pass includes permuted clauses, dense and sparse matches, local skew, missing readings and duplicate depot bindings. The wide layout uses 8-byte references, including depot IDs above UINT32_MAX.
 
-Run from `examples/jolt` using the Jolt executable and the native libraries built from the revision under test. Keep identical bases, seeds and budgets across revisions.
+Run from `benchmarks/jolt` using the Jolt executable and the native libraries built from the revision under test. Keep identical bases, seeds and budgets across revisions.
 
 ```sh
 packet=/absolute/path/to/this/directory

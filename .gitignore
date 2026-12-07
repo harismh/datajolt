@@ -114,5 +114,6 @@ bindings/python/**/*.py[cod]
 /doc/access-planning.md
 /doc/cidr2027.md
 
-# Jolt dependency/classpath cache
-.jolt/cpcache/
+# Jolt REPL classpath caches and the local work-board lock
+**/.jolt/cpcache/
+**/jolt/board.lock

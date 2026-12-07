@@ -265,7 +265,7 @@ jolt -X:datalevin-bench :dir '"db-w1-run"' :warehouses 1 :threads 4 :warmup 1000
 For client/server mode, place the closed seed in the native server's
 authorized store directory and pass `:uri` with its quoted connection
 string. In a Jolt REPL, require `datalevin-tpcc.datalevin` and call
-`bench` with the same option map. [Native server setup](../../examples/jolt/parity/remote/README.md#launch) · [Jolt and JVM comparisons](../../examples/jolt/parity/tpcc/README.md)
+`bench` with the same option map. [Native server setup](../jolt/parity/remote/README.md#launch) · [Jolt and JVM comparisons](../jolt/parity/tpcc/README.md)
 
 ```bash
 # Embedded pair: identical population and terminal options

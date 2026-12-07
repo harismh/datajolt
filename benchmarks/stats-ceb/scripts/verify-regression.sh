@@ -27,11 +27,11 @@ case "${1:-jvm}" in
     ;;
   jolt)
     if [[ -z "${DATALEVIN_JOLT_COLUMNS_LIBRARY:-}" ]]; then
-      DATALEVIN_JOLT_COLUMNS_LIBRARY=$(sh examples/jolt/parity/transactional-job/build.sh "$root/native")
+      DATALEVIN_JOLT_COLUMNS_LIBRARY=$(src/native/build --transactional "$root/native")
       export DATALEVIN_JOLT_COLUMNS_LIBRARY
     fi
     verifier="$PWD/benchmarks/stats-ceb/src/datalevin_stats_ceb/verify.cljc"
-    (cd examples/jolt && "${JOLT:-jolt}" "$verifier" "$root")
+    (cd benchmarks/jolt && "${JOLT:-jolt}" "$verifier" "$root")
     ;;
   *)
     echo "Usage: $0 [jvm|jolt]" >&2

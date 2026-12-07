@@ -42,7 +42,7 @@ output prefix. The C++ controls used the mapped column representations and
 a foreign output buffer, so the two preloaded Jolt lanes are the matched
 compiler comparison. The experiment times warm filter batches and omits
 slice setup, region compilation, query planning, and cold I/O.
-[Probe source](../../../../../examples/jolt/full/mapped-filter/measure.clj)
+[Probe source](../../../../jolt/full/mapped-filter/measure.clj)
 
 ## What the public JOB path runs
 
@@ -63,7 +63,7 @@ bindings. Both C symbols were exported by the measured JOB library.
 
 [Jolt lowering and FFI call](../../../../../src/datalevin/jolt/columns.jolt) ·
 [Transactional handle](../../../../../src/datalevin/jolt/transactional_columns.jolt) ·
-[C++ entry points](../../../../../examples/jolt/full/query.cpp)
+[C++ entry points](../../../../../src/native/query.cpp)
 
 ## Reproduce
 
@@ -71,7 +71,7 @@ Run the following commands from the repository root with the shipped
 executable and the original V1 IMDb column snapshot.
 
 ```sh
-JOLT=/path/to/jolt examples/jolt/full/mapped-filter/run \
+JOLT=/path/to/jolt benchmarks/jolt/full/mapped-filter/run \
   /path/to/imdb-columns-final 12654303 32768
 
 printf '%s\n' '(load-file "benchmarks/JOB-bench/results/2026-12-07-query-performance/compiler/ffi-expansion.clj")' |

@@ -1,6 +1,6 @@
 # How we ran 113 IMDb queries in five seconds
 
-One IMDb query asks for the alphabetically first credited name beginning with X in films tagged “character-name-in-title.” An early version of our database engine checked **36,244,344 cast credits** in one join. Once it used an index to look up the credits that could still match, it checked **12,500**. Just 236 survived that step. [The query and row counts](../../../../examples/jolt/full/results/2026-12-06/mixed-width/README.md)
+One IMDb query asks for the alphabetically first credited name beginning with X in films tagged “character-name-in-title.” An early version of our database engine checked **36,244,344 cast credits** in one join. Once it used an index to look up the credits that could still match, it checked **12,500**. Just 236 survived that step. [The query and row counts](../../../jolt/full/results/2026-12-06/mixed-width/README.md)
 
 We started with Datalevin, a database whose queries are written as Clojure data. Our port runs the front end on Jolt, a Clojure implementation built on Chez Scheme. Jolt hands each plan to a handwritten C++ executor in one call. As the executor learns which people or films can match, it uses those IDs to narrow the next lookup. When we gave Java and Jolt the same C++ engine and the same plans, they finished just **23 milliseconds apart across 113 queries**. [Architecture and timeline](from-datalog-to-cpp.md) · [Matched host experiment](../2026-12-07-query-performance/compiler/host-ffi/README.md)
 

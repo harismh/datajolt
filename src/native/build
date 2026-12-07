@@ -1,0 +1,47 @@
+#!/bin/sh
+# Build the shared library used by datalevin.jolt.columns and its bulk importer.
+set -eu
+
+mode=columns
+if [ "${1-}" = "--transactional" ]; then
+  mode=transactional
+  shift
+fi
+if [ "$#" -ne 1 ]; then
+  echo "Usage: src/native/build [--transactional] OUTPUT_DIRECTORY" >&2
+  exit 2
+fi
+out=$1
+src=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+cxx=${CXX:-c++}
+platform=$(uname -s)
+case "$platform" in
+  Darwin) ext=dylib; shared=-dynamiclib ;;
+  Linux) ext=so; shared=-shared ;;
+  *) echo "Native columns support macOS and Linux" >&2; exit 2 ;;
+esac
+
+if [ "$mode" = transactional ]; then
+  : "${DATALEVIN_DLMDB_LIBRARY:?absolute path to the DLMDB library}"
+  : "${DLMDB_INCLUDE_DIR:?directory containing dlmdb.h}"
+  standard=c++20
+  set -- -DDTLV_TRANSACTIONAL -I"$DLMDB_INCLUDE_DIR" "$DATALEVIN_DLMDB_LIBRARY"
+  if [ "$platform" = Linux ]; then
+    set -- "$@" "-Wl,-rpath,$(dirname "$DATALEVIN_DLMDB_LIBRARY")"
+  fi
+else
+  standard=c++17
+  set -- -Wall -Wextra -Werror
+fi
+
+mkdir -p "$out"
+library="$out/libdtlv_$mode.$ext"
+"$cxx" "-std=$standard" -O3 -Wall -Wextra -Werror "$src/import.cpp" -o "$out/import"
+"$cxx" "-std=$standard" -O3 -pthread -fPIC "$shared" "$src/query.cpp" "$@" -o "$library"
+if [ "$mode" = transactional ] && [ "$platform" = Darwin ]; then
+  dep=$(otool -D "$DATALEVIN_DLMDB_LIBRARY" | sed -n '2p')
+  if [ "$dep" != "$DATALEVIN_DLMDB_LIBRARY" ]; then
+    install_name_tool -change "$dep" "$DATALEVIN_DLMDB_LIBRARY" "$library"
+  fi
+fi
+printf '%s\n' "$library"

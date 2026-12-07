@@ -51,7 +51,7 @@ def main():
     args = parser.parse_args()
     args.out.mkdir()
     fixed = args.repo / "benchmarks/JOB-bench/results/2026-12-07-job-fixed"
-    src = args.repo / "examples/jolt/full/native-reference-scan"
+    src = args.repo / "benchmarks/jolt/full/native-reference-scan"
     original_binary = args.cpp is not None
     if not original_binary:
         args.cpp = build_cpp(args.repo, args.out, args.dlmdb)
@@ -92,7 +92,7 @@ def main():
         process = args.out / (label + "-" + name)
         commit = CPP_COMMIT if name == "cpp" else args.region_commit
         cmd = [sys.executable, workers[name], "jolt", "fresh", process, "--commit", commit,
-               "--project", args.repo / "examples/jolt", "--store", args.store, "--jolt", args.jolt,
+               "--project", args.repo / "benchmarks/jolt", "--store", args.store, "--jolt", args.jolt,
                "--native", libraries[name], "--dlmdb", args.dlmdb]
         subprocess.run(cmd, env=env, check=True, timeout=300)
         log = (process / "console.log").read_text()

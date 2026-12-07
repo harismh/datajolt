@@ -13,7 +13,7 @@ The paired experiment changed only candidate spill handling. Four fresh-process 
 | 32 MiB | 6.467 s | 6.488 s | 5.547 → 5.564 s | 277.9 → 274.2 MiB |
 | 1 MiB | 7.045 s | 6.662 s | 6.328 → 5.721 s | 235.5 → 237.1 MiB |
 
-At 1 MiB, 43 queries spilled into 57 files at both revisions. Batching cut C `fwrite` calls from **20,420,965 to 6,669**, while completed writes went from 150.84 to 150.65 MB. The pending tail can satisfy reads in memory. Reads fell from 317.94 to 316.28 MB. These are counts at the C stdio boundary. At this budget all four paired rounds improved, with **5.4%** less median query time. At the default budget no query created a spill file, and the two medians were within **0.3%**. [Per-cap I/O](stdio.json) · [Implementation](../../../../examples/jolt/full/candidate_rows.hpp)
+At 1 MiB, 43 queries spilled into 57 files at both revisions. Batching cut C `fwrite` calls from **20,420,965 to 6,669**, while completed writes went from 150.84 to 150.65 MB. The pending tail can satisfy reads in memory. Reads fell from 317.94 to 316.28 MB. These are counts at the C stdio boundary. At this budget all four paired rounds improved, with **5.4%** less median query time. At the default budget no query created a spill file, and the two medians were within **0.3%**. [Per-cap I/O](stdio.json) · [Implementation](../../../../src/native/candidate_rows.hpp)
 
 ## Checks beyond IMDb
 

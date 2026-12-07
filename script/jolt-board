@@ -11,7 +11,7 @@ import tempfile
 import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
-BOARD = ROOT / "examples/jolt/board.json"
+BOARD = ROOT / "doc/jolt/board.json"
 LOCK = BOARD.with_suffix(".lock")
 parser = argparse.ArgumentParser(description=__doc__)
 commands = parser.add_subparsers(dest="action", required=True)
