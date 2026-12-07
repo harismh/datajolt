@@ -290,23 +290,43 @@
             (into #{} (map (fn [tuple] (mapv tuple indexes))) tuples)))))))
 
 (def ^:dynamic *posting-join* nil)
+(def ^:dynamic *finite-posting-join* nil)
 (def ^:dynamic *posting-bridge* nil)
 (def ^:dynamic *bridge-plans* nil)
 
-(defn- pair-candidates [row clause remaining]
+(defn- posting-anchor [row clause]
   (let [[[kind entity] attr value] (:terms clause)
         a (value-of row attr)
         v (value-of row value)]
-    (when (and *posting-join* (= :pattern (:kind clause)) (= kind :var)
+    (when (and (= :pattern (:kind clause)) (= kind :var)
                (not (contains? row entity)) (keyword? a) (some? v))
-      (some (fn [[index other]]
-              (let [[target attr2 value2] (:terms other)
-                    b (value-of row attr2)
-                    w (value-of row value2)]
-                (when (and (= :pattern (:kind other)) (= target [:var entity]) (keyword? b) (some? w))
-                  (when-some [ids (*posting-join* a v b w)]
-                    [entity index ids]))))
-            (map-indexed vector remaining)))))
+      [entity a v])))
+
+(defn- pair-candidates [row [entity a v] remaining]
+  (some (fn [[index other]]
+          (let [[target attr value] (:terms other)
+                b (value-of row attr)
+                w (value-of row value)]
+            (when (and (= :pattern (:kind other)) (= target [:var entity]) (keyword? b) (some? w))
+              (when-some [ids (*posting-join* a v b w)]
+                [index ids]))))
+        (map-indexed vector remaining)))
+
+(defn- finite-pair-candidates [row [entity a v] remaining expressions]
+  (some (fn [{:keys [vars finite-domain]}]
+          (when-some [{:keys [variable values]} finite-domain]
+            (when (and (not (contains? row variable))
+                       (every? #(contains? row %) (disj vars variable)))
+              (let [alternatives (into #{} (map #(value-of row %)) values)]
+                (when-not (contains? alternatives nil)
+                  (some (fn [{:keys [kind terms]}]
+                          (let [[target attr value] terms
+                                b (value-of row attr)]
+                            (when (and (= kind :pattern) (= target [:var entity]) (keyword? b)
+                                       (not= a b) (= value [:var variable]))
+                              (*finite-posting-join* a v b alternatives))))
+                        remaining))))))
+        expressions))
 
 (defn- defer-reach? [row clause patterns]
   (and (:reach clause)
@@ -336,17 +356,23 @@
                 result tuples)
         (if-let [[i clause] (choose-pattern estimate row patterns)]
           (let [terms (:terms clause)
-                remaining (into (subvec patterns 0 i) (subvec patterns (inc i)))]
-            (if-let [[variable index ids] (and *posting-join* (pair-candidates row clause remaining))]
-              (let [pending (into (subvec remaining 0 index) (subvec remaining (inc index)))]
-                (reduce (fn [out id]
-                          (join-results probe estimate accumulate out (assoc row variable id) pending expressions))
-                        result ids))
-              (reduce (fn [result fact]
-                        (if-let [bindings (match-row row terms fact)]
-                          (join-results probe estimate accumulate result bindings remaining expressions)
-                          result))
-                      result (pattern-candidates probe row clause))))
+                remaining (into (subvec patterns 0 i) (subvec patterns (inc i)))
+                [entity :as anchor] (when (or *posting-join* *finite-posting-join*) (posting-anchor row clause))
+                pair (when (and anchor *posting-join*) (pair-candidates row anchor remaining))
+                finite (when (and anchor *finite-posting-join* (nil? pair))
+                         (finite-pair-candidates row anchor remaining expressions))]
+            (cond
+              pair (let [[index ids] pair
+                         pending (into (subvec remaining 0 index) (subvec remaining (inc index)))]
+                     (reduce (fn [out id]
+                               (join-results probe estimate accumulate out (assoc row entity id) pending expressions))
+                             result ids))
+              :else (reduce (fn [result fact]
+                              (if-let [bindings (match-row row terms fact)]
+                                (join-results probe estimate accumulate result bindings remaining expressions)
+                                result))
+                            ;; Finite filtering leaves the anchor order and ordinary bindings intact.
+                            result (or finite (pattern-candidates probe row clause)))))
           result)))))
 
 (defn- minimum [initialized? current candidate]
@@ -614,6 +640,7 @@
     (try
       (binding [*nested-evaluator* (partial nested probe)
                 *posting-join* (when-not graph-join *posting-join*)
+                *finite-posting-join* (when-not graph-join *finite-posting-join*)
                 *posting-bridge* (when-not graph-join *posting-bridge*)
                 *bridge-plans* (when-not graph-join bridges)]
         (when (*access-source* plan consume)

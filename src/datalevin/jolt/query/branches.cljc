@@ -34,6 +34,27 @@
                                                 :deterministic? (every? deterministic-clause? nodes)}) branches bodies)
      :plans (atom {})}))
 
+(defn- equality-value [required target form]
+  (when (and (vector? form) (= 1 (count form)) (seq? (first form)))
+    (let [[operator left right :as call] (first form)]
+      (when (and (seq? call) (= '= operator) (= 3 (count call)))
+        (let [value (cond (= left target) right (= right target) left)]
+          (cond
+            (and (symbol? value) (not= value target) (contains? required value)) [:var value]
+            (or (string? value) (boolean? value) (number? value) (keyword? value)
+                (char? value) (instance? java.util.Date value)) [:constant value]))))))
+
+(defn- finite-domain [op required branches]
+  ;; A correlated variable has a finite domain only if each arm requires equality.
+  (when (and (#{'or 'or-join} op) (<= 2 (count branches) 8) (every? :deterministic? branches))
+    (some (fn [variable]
+            (let [values (mapv (fn [{:keys [where]}]
+                                 (some #(equality-value required variable %) where))
+                               branches)]
+              (when (every? some? values)
+                {:variable variable :values values})))
+          (sort required))))
+
 (defn scope [clause available]
   (if-let [op (:logical clause)]
     (let [{:keys [required exposed branches]} clause
@@ -50,7 +71,9 @@
           (when-not (set/subset? free variables)
             (throw (ex-info "Disjunction branches must expose the same free variables"
                             {:missing (set/difference free variables)})))))
-      (assoc clause :vars required))
+      (let [finite (finite-domain op required branches)]
+        (cond-> (assoc clause :vars required)
+          finite (assoc :finite-domain finite))))
     clause))
 
 (defn- anti-members [clause inputs rules prepare execute cache]
