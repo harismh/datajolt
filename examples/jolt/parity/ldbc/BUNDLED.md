@@ -1,5 +1,7 @@
 # All 21 bundled LDBC SF1 reads
 
+At Jolt `61940806`, the complete 21-query measurement took **79.532 s**, down from 373.266 s at `3ac7d9c7`. The original JVM `fc56446e` took 3.233 s. Both independent final Jolt processes returned every expected row in its original order. [December 7 graph-join results](results/2026-12-07-graph-joins/README.md)
+
 Three fresh native Jolt v0.8.33 processes ran the complete original warmup query corpus in disjoint groups on the 55,076,359-fact reopened SF1 graph. Before the driver normalized any output, each query returned exactly the original typed JVM relation in its original order. Each native result count and SHA-256 also matched the official benchmark output at JVM Datalevin `fc56446e29e0384e4ce5e373c29b6c524c263255`. The per-query times include shared-host contention. [Native original CLI reports, raw rows, and equality observations](bundled-warmup.tar.gz) · [Original typed JVM rows](sf1-exact-fc56446e.ednl)
 
 | Query | Result rows | Jolt warmup ms | Jolt measurement ms | Jolt Datalevin SHA |

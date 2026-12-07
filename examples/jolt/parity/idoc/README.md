@@ -1,5 +1,7 @@
 # Jolt IDoc parity
 
+Jolt `ec6262e8` completed all 12 embedded configurations in 143.12 s and all 12 remote configurations in 515.21 s. The saved JVM `fc56446e` took 59.95 and 658.07 s respectively. The posting changes and five matched Jolt comparisons are documented with the complete matrix. [December 7 IDoc results](results/2026-12-07-postings/README.md)
+
 The embedded store supports EDN maps and vectors on cardinality-one
 `:db.type/idoc` attributes. The original
 `[(idoc-match $ :mem/doc ?q nil) [[?e _ _]]]` query returns all matching entity

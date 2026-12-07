@@ -1,0 +1,80 @@
+{
+  "commits": {
+    "previous": "3ac7d9c74e4e335d3c6b780c3bff7c6d970b92d5",
+    "ordered": "62136fcecec001533cde90dfc21d29a672664b13",
+    "final": "61940806a337b21a835441071ddde7c6f5cf1954",
+    "warm": "61940806a337b21a835441071ddde7c6f5cf1954",
+    "jvm": "fc56446e29e0384e4ce5e373c29b6c524c263255"
+  },
+  "sum_query_s": {
+    "jvm": 3.233068,
+    "previous": 373.266392,
+    "ordered": 159.66845,
+    "final": 79.531627,
+    "warm": 102.15627
+  },
+  "process": {
+    "previous": {
+      "commit": "3ac7d9c74e4e335d3c6b780c3bff7c6d970b92d5",
+      "elapsed_wall_s": 375.2634398341179,
+      "peak_rss_bytes": 3875356672,
+      "role": "measurement",
+      "exit": 0,
+      "answers": 21,
+      "query_seconds": 373.266392
+    },
+    "ordered": {
+      "commit": "62136fcecec001533cde90dfc21d29a672664b13",
+      "elapsed_wall_s": 160.61853466602042,
+      "peak_rss_bytes": 3760439296,
+      "role": "measurement",
+      "exit": 0,
+      "answers": 21,
+      "query_seconds": 159.66845
+    },
+    "final": {
+      "commit": "61940806a337b21a835441071ddde7c6f5cf1954",
+      "elapsed_wall_s": 80.52514849998988,
+      "peak_rss_bytes": 3784966144,
+      "role": "measurement",
+      "exit": 0,
+      "answers": 21,
+      "query_seconds": 79.53162699999999
+    },
+    "warm": {
+      "commit": "61940806a337b21a835441071ddde7c6f5cf1954",
+      "elapsed_wall_s": 104.20742858294398,
+      "peak_rss_bytes": 3653648384,
+      "role": "warmup",
+      "exit": 0,
+      "answers": 21,
+      "query_seconds": 102.15627
+    }
+  },
+  "receipts": [
+    {
+      "datalevin": "3ac7d9c74e4e335d3c6b780c3bff7c6d970b92d5",
+      "jvm-instance-id": "06e0430e-28f6-4ccb-9743-c2574d0df2c6",
+      "process-id": 41607
+    },
+    {
+      "datalevin": "62136fcecec001533cde90dfc21d29a672664b13",
+      "jvm-instance-id": "c4cee8fe-238a-4c55-bf6a-5ba600db65f3",
+      "process-id": 48082
+    },
+    {
+      "datalevin": "61940806a337b21a835441071ddde7c6f5cf1954",
+      "jvm-instance-id": "eec6f5c5-c2f5-4b92-a348-7d58be1aca81",
+      "process-id": 57319
+    },
+    {
+      "datalevin": "61940806a337b21a835441071ddde7c6f5cf1954",
+      "jvm-instance-id": "8aa2887c-dde7-4d5b-88a4-c833d592fb45",
+      "process-id": 58744
+    }
+  ],
+  "queries": 21,
+  "dataset_datom_count": 55076359,
+  "revision": 18,
+  "parameter_sha256": "4d65cafce1512af2db43b6cd28b50fcf5de67a1e3bce88f4d9bb74f46c509d2d"
+}

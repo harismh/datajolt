@@ -3055,7 +3055,7 @@
       "id": "JOLT-115",
       "parent": "JOLT-112",
       "role": "luna",
-      "state": "active",
+      "state": "done",
       "requires": [
         "JOLT-116"
       ],
@@ -3066,7 +3066,16 @@
         "examples/jolt/test/*"
       ],
       "accept": "Queued follow-up for the bounded candidate store. Compare batching with existing row-at-a-time stdio calls for narrow and wide rows, random lookup, sequential iteration, in-place compaction, retry and cleanup. Evaluate at 1 MiB against default across varied datasets and row counts, including total query time, memory, logical I/O and unchanged results.",
-      "claim": "6a2d4e33fbc441a28b1880dfa7b65f8d"
+      "evidence": {
+        "paths": [
+          "examples/jolt/full/candidate_rows.hpp",
+          "examples/jolt/full/test_candidate_spill.cpp",
+          "examples/jolt/full/test_bulk.py"
+        ],
+        "check": "Public Jolt REPL, native scratch-and-recovery tests, four fresh JOB rounds per commit and cap, retained handles, held-out telemetry.",
+        "result": "c62eeddd vs b4480dfc at 1 MiB: 7.045 to 6.662 s on all 113, four paired wins, 20,420,965 to 6,669 candidate fwrite calls. At 32 MiB no query spilled and medians differed by 0.3%."
+      },
+      "verification": "Independent coordinator verified all 113 original answers at both caps, 3,164 paired/retained results, 452 separately instrumented results, and 2,160 telemetry results across three budgets and two layouts. Eight full fresh runs per cap on 61940806 are published in benchmarks/JOB-bench/results/2026-12-07-jolt-spill/README.md."
     },
     {
       "id": "JOLT-116",
@@ -3114,7 +3123,7 @@
       "id": "JOLT-117",
       "parent": "JOLT-38",
       "role": "sol",
-      "state": "active",
+      "state": "done",
       "requires": [
         "JOLT-61"
       ],
@@ -3127,13 +3136,25 @@
         "script/test-jolt"
       ],
       "accept": "Use the public Jolt REPL to isolate a general graph-access or join cost implicated by slow complex reads. Preserve exact typed/order semantics, duplicate/tie behavior, snapshots and fallback. Measure before and after on matched data at two scales or on multiple graph queries including a held-out shape, with the bundled SF1 JVM oracle. Record commit SHAs and the scope of all measurements.",
-      "claim": "80c6bca217d54cb889b34b1537548a40"
+      "evidence": {
+        "paths": [
+          "src/datalevin/core.jolt",
+          "src/datalevin/jolt/query.cljc",
+          "src/datalevin/jolt/query/ordered_join.cljc",
+          "src/datalevin/jolt/window.cljc",
+          "examples/jolt/test/ordered_graph.clj",
+          "script/test-jolt"
+        ],
+        "check": "Original 21 bundled SF1 reads, independent ascending graph query, old snapshot, tie, work-budget, ordinary index and sparse access fixtures.",
+        "result": "3ac7d9c7 to 62136fce: 373.266 to 159.668 s across the original 21. IC9 204.434 to 0.275 s. Seven held-out typed rows 2153.854 to 13.863 ms. Compatibility and tests at e7383d47."
+      },
+      "verification": "Coordinator verified all 21 ordered SF1 result vectors, counts and SHA-256 values on 3ac7d9c7, 62136fce and both independent passes at 61940806 using the saved JVM fc56446e. Verified fallback regression and held-out country query. See examples/jolt/parity/ldbc/results/2026-12-07-graph-joins/README.md."
     },
     {
       "id": "JOLT-118",
       "parent": "JOLT-41",
       "role": "sol",
-      "state": "active",
+      "state": "done",
       "requires": [
         "JOLT-41"
       ],
@@ -3145,13 +3166,23 @@
         "examples/jolt/test/*"
       ],
       "accept": "Use a public Jolt REPL seeded from the IDoc driver to profile and improve general document operations. Cover retrieval, mutation/index consistency, reopen, wildcard or array shapes, strict and relaxed durability where applicable; retain independent controls. Measure matched original IDoc cells including read-heavy C and mixed A or F. Check which improvements apply to a separate native server. Identify execution boundaries, SHAs, elapsed time and unchanged result checks.",
-      "claim": "adec4487d8c2479e9119c4f05970ca27"
+      "evidence": {
+        "paths": [
+          "src/datalevin/jolt/idoc.cljc",
+          "src/datalevin/jolt/idoc_index.jolt",
+          "src/datalevin/jolt/query.cljc",
+          "examples/jolt/parity/idoc/jolt.clj"
+        ],
+        "check": "Original strict/4 C and A, exact seeded operation and reopen traces, held-out embedded strict/1 C and relaxed/4 F and a real remote client/server C.",
+        "result": "3ac7d9c7 to 10532ade: strict/4 C 23.469 to 9.028 s, strict/4 A 22.884 to 12.243 s, remote strict/1 C 38.023 to 21.797 s. All 22,000 A/C operations, 20,000 reopened documents and 40 reopened queries matched."
+      },
+      "verification": "Coordinator matched all 12 embedded and 12 separate-server measurements at ec6262e8 against the saved JVM fc56446e schedules and original correctness checks. The 120,000 operations per deployment totaled 143.117 s embedded and 515.210 s over the server. Two embedded and one remote cell were repeated after integration at 61940806. See examples/jolt/parity/idoc/results/2026-12-07-postings/README.md."
     },
     {
       "id": "JOLT-119",
       "parent": "JOLT-117",
       "role": "sol",
-      "state": "active",
+      "state": "done",
       "requires": [
         "JOLT-61"
       ],
@@ -3164,7 +3195,19 @@
         "script/test-jolt"
       ],
       "accept": "Use a public REPL to profile the cost of already-bound alternatives before broad graph expansions. Evaluate a general implementation versus the prechange source on IC3 and an independently shaped query. Preserve duplicate/coercion, scope, aggregation, empty and old-snapshot semantics. Retain a change only with evidence of a net benefit.",
-      "claim": "0a778a728e4f4b27aac7c8be7d1e13d1"
+      "evidence": {
+        "paths": [
+          "src/datalevin/core.jolt",
+          "src/datalevin/jolt/posting_join.jolt",
+          "src/datalevin/jolt/query.cljc",
+          "src/datalevin/jolt/query/branches.cljc",
+          "examples/jolt/test/finite_graph.clj",
+          "script/test-jolt"
+        ],
+        "check": "Matched original SF1 IC3 in independent Jolt REPLs, held-out company aggregation, two induced graph sizes, fallback and snapshot fixture, complete embedded suite.",
+        "result": "e7383d47 to 6d778444: 81.612 to 22.036 s on isolated original IC3, exact typed JVM rows and identical result CSV. Held-out company grouping 80.299 to 13.072 ms and 1,575 to 79 full entity reads."
+      },
+      "verification": "Coordinator reran both full original SF1 processes at integrated 61940806, checked exact ordered JVM rows and per-query digests, and reran the complete Jolt suite including finite_graph and mixed graph plus IDoc snapshot checks. Matched source-pinned held-out aggregation and standalone IC3 counts are in the SF1 captures."
     }
   ]
 }
