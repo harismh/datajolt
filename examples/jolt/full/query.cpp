@@ -1194,10 +1194,10 @@ struct Plan {
         const auto *keys = sparse_reference->first;
         const auto &field = sparse_reference->second;
         const auto &column = *field.col;
-        // Very small domains are cheap to check in the generic loop; their
-        // range fallback can also be dense when the key is frequent.
+        // Domains with two to four keys still use the generic loop. A
+        // singleton can use packed equality instead of a domain lookup.
         constexpr size_t min_prefilter_keys = 5;
-        if (keys->count < min_prefilter_keys || field.computed ||
+        if ((keys->count > 1 && keys->count < min_prefilter_keys) || field.computed ||
             field.relation_type || !column.sparse_values.empty()) {
           db.references.visit(column, g.lo, g.hi, keys->keys, visit);
         } else {
@@ -1218,7 +1218,18 @@ struct Plan {
             if (keys->has(value))
               matched(id);
           };
-          db.references.visit(column, g.lo, g.hi, keys->keys, prefilter, matched);
+          if (keys->count == 1) {
+            const auto key = keys->keys.front();
+            db.references.visit(column, g.lo, g.hi, keys->keys, [&](uint64_t id) {
+              const auto row = id - column.lo;
+              uint32_t value;
+              std::memcpy(&value, column.values.data + row * sizeof(value), sizeof(value));
+              if (value == key && (present[row >> 3] & (1u << (row & 7))))
+                matched(id);
+            }, matched);
+          } else {
+            db.references.visit(column, g.lo, g.hi, keys->keys, prefilter, matched);
+          }
         }
       } else if (dense_reference) {
         // The anchor proves its column presence and domain membership before
@@ -1249,8 +1260,25 @@ struct Plan {
     for (auto &[var, f] : g.joins) {
       Bits next;
       const auto field = f;
-      g.candidates.each([&](auto id) { next.add(joinval(field, id)); });
       auto found = domains.find(var);
+      auto project = [&](auto value) {
+        if (found != domains.end() && found->second.count) {
+          // Every survivor passed this domain constraint. Once projection has
+          // seen all input keys, this field's output cannot grow.
+          const auto limit = found->second.count;
+          g.candidates.any([&](auto id) {
+            next.add(value(id));
+            return next.count == limit;
+          });
+        } else
+          g.candidates.each([&](auto id) { next.add(value(id)); });
+      };
+      if (f.entity())
+        project([](auto id) { return id; });
+      else if (direct_reference(g, f))
+        project([&reference = f](auto id) { return reference.col->raw(id); });
+      else
+        project([&](auto id) { return joinval(field, id); });
       if (found == domains.end() || next.count < found->second.count) {
         domains[var] = std::move(next);
         narrowed.push_back(var);
