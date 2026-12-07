@@ -35,7 +35,13 @@ no unpacking step. The mapped value and ID arrays fit the current native
 entry contract in this slice. A general signed-64-bit migration would need
 additional representation or fallback work.
 
-## Observed on macOS arm64 with Jolt v0.8.33
+## Matched Jolt compiler control
+
+The runner now alternates the ordinary hinted Jolt loop and a static native
+region generated from the same body. It also records an explicit transfer-only
+lane. [Paired REPL results, raw samples and production FFI evidence](../../../../benchmarks/JOB-bench/results/2026-12-07-query-performance/compiler/README.md)
+
+## Earlier mapped-access comparison on macOS arm64 with Jolt v0.8.33
 
 The region reported `:jit`. Each sample ran eight passes over 32,768
 candidates. Five post-warmup samples per lane gave these medians.

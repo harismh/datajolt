@@ -361,8 +361,8 @@ The benchmark README includes per-query timings and the earlier SQLite results.
 The [four-engine IMDb JOB rerun](benchmarks/JOB-bench/results/2026-12-06-four-engines/README.md)
 compares query latency and peak memory for Jolt Datalevin, JVM Datalevin,
 PostgreSQL 18.6 and SQLite on the same host.
-The port history traces the first successful query, the first full IMDb run and the changes most likely to explain the speedup.
-[Jolt port timeline and query-engine design notes](benchmarks/JOB-bench/results/2026-12-06-four-engines/jolt-jvm-design.md)
+The technical report measures Jolt’s native-region compiler on a matched IMDb filter, times the C++ query call, and traces the port from its first working join to the full benchmark.
+[Jolt compiler measurements and port timeline](benchmarks/JOB-bench/results/2026-12-06-four-engines/jolt-jvm-design.md)
 
 #### Graph
 

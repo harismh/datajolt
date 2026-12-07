@@ -2535,7 +2535,7 @@
       "id": "JOLT-97",
       "parent": "JOLT-29",
       "role": "sol",
-      "state": "active",
+      "state": "done",
       "requires": [
         "JOLT-29"
       ],
@@ -2547,13 +2547,22 @@
         "examples/jolt/full/test_job_ref*"
       ],
       "accept": "Profile public d/q on reopened IMDb, including 17e and 17f (318 and 370 ms at e3d9cc19). The first-pass filter defaults to a generic row visit for non-sparse bound reference domains. Isolate and implement a data-driven, bounded reference access or fast membership scan when it demonstrably avoids work. Preserve nullable, missing, shifted and wide-ID semantics and old formats, use no query IDs, result caches or data reload, and compare checked before/after REPL results. Own first-pass enumeration only in query.cpp; JOLT-98 owns domain propagation.",
-      "claim": "ed23c0a71d83435bb39a3170ee3667ac"
+      "evidence": {
+        "paths": [
+          "examples/jolt/full/query.cpp",
+          "examples/jolt/full/join_domain.hpp",
+          "examples/jolt/full/test_job_ref.cpp"
+        ],
+        "check": "Jolt v0.8.33 public d/q, fresh process and private APFS clone of existing transactional revision 21, identical eight JOB forms for three passes each on e3d9cc19 and isolated JOLT-97 binary. All 48 answers matched the saved upstream JVM rows. c++ -std=c++20 -O2 examples/jolt/full/test_job_ref.cpp and git diff --check passed.",
+        "result": "On reopened revision 21, two retained-pass means at e3d9cc19 versus a3586bae were 312.82 versus 125.72 ms for 17e, 363.68 versus 171.55 ms for 17f, and 318.86 versus 124.63 ms for 17b. The bounded scan uses the existing domain bitmap. The dedicated test covers missing values, multiple constraints, optional/default, shifted and wide references."
+      },
+      "verification": "Reviewed the fast path, compiled the focused regression independently, and checked all 452 fresh-process answers at a3586bae. Median of four complete suites was 9.113 s versus 11.247 s at e3d9cc19."
     },
     {
       "id": "JOLT-98",
       "parent": "JOLT-29",
       "role": "luna",
-      "state": "active",
+      "state": "done",
       "requires": [
         "JOLT-29"
       ],
@@ -2563,23 +2572,98 @@
         "examples/jolt/full/test_job_reduce*"
       ],
       "accept": "Trace the full-reduction loop on reopened original IMDb forms. Currently each round rechecks all groups and rebuilds join domains after candidates shrink. Make unchanged input domains or self-produced restrictions skip redundant work where safe; use general query structure, preserve exact cyclic fixpoints, missing or repeated fields, old layouts and spilled candidates. Report real public REPL checks and a selected before/after measurement or physical-work count. Own bookkeeping, domain publication and scheduling of repeat passes; JOLT-97 owns first-pass row enumeration.",
-      "claim": "76fa518af5bc4ea3885bc7fd75fb661a"
+      "evidence": {
+        "paths": [
+          "examples/jolt/full/query.cpp"
+        ],
+        "check": "Reran the Jolt REPL with native locking on private DLMDB clones. The existing tiny regression suite passed 21 cases, exact cyclic witnesses, repeated and optional bindings, wide references, and successful/error forced-spill paths. The standalone and combined scheduling builds were also checked on all 113 original IMDb queries.",
+        "result": "Group publication schedules only initialized consumers whose join domains narrow. Separate work counters on the reference-scan implementation (a3586bae plus instrumentation) produced 3,319 versus 1,548 filter invocations across the 108 nonempty queries in each of three passes. The probe checked all 113 answers. The independent full timing controls are 3a89dbb2 for this change alone and f803c0fa with a3586bae."
+      },
+      "verification": "Cyclic, sparse, wide, missing and spill controls passed in a real Jolt REPL. An independent four-round comparison verified every returned row at 3a89dbb2 (11.085 s) and f803c0fa (8.901 s), alongside e3d9cc19 and a3586bae."
     },
     {
       "id": "JOLT-99",
       "parent": "JOLT-29",
       "role": "coordinator",
       "owner": "/root",
-      "state": "active",
+      "state": "done",
       "requires": [
-        "JOLT-29"
+        "JOLT-29",
+        "JOLT-97",
+        "JOLT-98"
       ],
       "title": "Measure transactional IMDb after JOLT-97 and JOLT-98 against pinned Jolt and upstream JVM",
       "paths": [
         "benchmarks/JOB-bench/results/2026-12-07-query-performance/**",
-        "benchmarks/JOB-bench/results/2026-12-06-four-engines/README.md"
+        "benchmarks/JOB-bench/results/2026-12-06-four-engines/README.md",
+        "benchmarks/JOB-bench/results/2026-12-06-four-engines/jolt-jvm-design.md"
       ],
-      "accept": "Verify each worker change, reopen the original 21-table revision in a real Jolt REPL, and compare all 113 original result relations by query and pass against pinned upstream JVM. Report commit SHAs, controlled repeated times, matched engine scopes, physical footprint and RSS, per-query regressions and the disposition of each idea. Preserve previous dated results."
+      "accept": "Verify each worker change, reopen the original 21-table revision in a real Jolt REPL, and compare all 113 original result relations by query and pass against pinned upstream JVM. Report commit SHAs, controlled repeated times, matched engine scopes, physical footprint and RSS, per-query regressions and the disposition of each idea. Preserve previous dated results.",
+      "evidence": {
+        "paths": [
+          "benchmarks/JOB-bench/results/2026-12-07-query-performance/README.md",
+          "benchmarks/JOB-bench/results/2026-12-07-query-performance/per-query.csv",
+          "benchmarks/JOB-bench/results/2026-12-07-query-performance/summary.json",
+          "benchmarks/JOB-bench/results/2026-12-07-query-performance/captures.tar.gz"
+        ],
+        "check": "Four balanced rounds of public d/q at four pinned Jolt commits, four fresh upstream JVM runs, warm same-process and native-clock controls. Re-read all 4,181 EDN result relations and validated the raw source, timing and memory checksums.",
+        "result": "Median suite seconds were 11.247 at e3d9cc19, 9.113 at a3586bae, 11.085 at 3a89dbb2, 8.901 at f803c0fa and 50.192 at JVM fc56446e. The latter two peaked at 0.473 and 2.497 GiB charged memory. f803c0fa won 100/113 query medians versus the JVM, and 42 versus e3d9cc19."
+      },
+      "verification": "Independent EDN reader checked all 4,181 results across 37 passes. All four committed source variants and the pinned JVM are reachable from the branch. Recomputed all median times, macOS memory sample peaks, clock percentages and archive hashes."
+    },
+    {
+      "id": "JOLT-100",
+      "parent": "JOLT-99",
+      "role": "sol",
+      "state": "done",
+      "requires": [
+        "JOLT-29"
+      ],
+      "title": "Measure a Jolt compiler feature on matched IMDb filter inputs",
+      "paths": [
+        "examples/jolt/full/mapped-filter/*",
+        "benchmarks/JOB-bench/results/2026-12-07-query-performance/compiler/*"
+      ],
+      "accept": "Use the shipped Jolt v0.8.33 REPL. Compare the same numeric predicate on the same preloaded IMDb cast arrays in ordinary Jolt versus a Jolt native region using identical output/count, types, checks, data and repeated call order. Report region status, managed and native timings, transfer cost and relation to the production public JOB path. Verify at source or by expansion how the actual JOB FFI binding reaches C++. Distinguish execution coverage and same-kernel evidence from features that only exist in compiler documentation.",
+      "evidence": {
+        "paths": [
+          "examples/jolt/full/mapped-filter/measure.clj",
+          "examples/jolt/full/mapped-filter/run",
+          "examples/jolt/full/mapped-filter/README.md",
+          "benchmarks/JOB-bench/results/2026-12-07-query-performance/compiler/README.md",
+          "benchmarks/JOB-bench/results/2026-12-07-query-performance/compiler/repl-capture.txt",
+          "benchmarks/JOB-bench/results/2026-12-07-query-performance/compiler/ffi-expansion.clj"
+        ],
+        "check": "Shipped Jolt v0.8.33 REPL on original V1 IMDb 32,768-row cast slice, alternating warmed ordinary/native calls with one numeric body and identical arrays. Every lane and retained sample passed count and ordered ID oracle checks; FFI macroexpansion parsed from production source and both symbols exported by measured dylib; git diff --check passed.",
+        "result": "Five retained eight-pass samples: ordinary 13.521 ms, static native region :jit 1.422 ms (9.51x), transfer alone 2.038 ms, region with round trip 3.442 ms, C++ FFI 0.636 ms. Both managed/native lanes shared all arrays and output. Production JOB calls dtlv_bulk_query through jolt.ffi/__cfn and executes C++ loops; native-region ratio measures the probe only."
+      },
+      "verification": "Recomputed all six lane medians from five samples per lane, verified JIT status and the shared result checksum, independently macroexpanded both production FFI declarations, and checked the exported C++ symbols. Identical preloaded loop inputs gave 13.521 ms ordinary and 1.422 ms with a native region."
+    },
+    {
+      "id": "JOLT-101",
+      "parent": "JOLT-99",
+      "role": "sol",
+      "state": "done",
+      "requires": [
+        "JOLT-100"
+      ],
+      "title": "Compare the identical JOB native executor through Jolt and JVM foreign calls",
+      "paths": [
+        "benchmarks/JOB-bench/results/2026-12-07-query-performance/compiler/*"
+      ],
+      "accept": "Hold all 113 physical plans, column snapshot, C++ binary, query order and returned text constant. Invoke the same entry points from Jolt v0.8.33 and JDK 25 foreign calls. Verify all result relations, report warm timings with the data path and timing boundary stated, and distinguish this host control from original JVM Datalevin.",
+      "evidence": {
+        "paths": [
+          "benchmarks/JOB-bench/results/2026-12-07-query-performance/compiler/host-ffi/README.md",
+          "benchmarks/JOB-bench/results/2026-12-07-query-performance/compiler/host-ffi/per-pass.csv",
+          "benchmarks/JOB-bench/results/2026-12-07-query-performance/compiler/host-ffi/per-query.csv",
+          "benchmarks/JOB-bench/results/2026-12-07-query-performance/compiler/host-ffi/replay.py",
+          "benchmarks/JOB-bench/results/2026-12-07-query-performance/compiler/host-ffi/wires.edn"
+        ],
+        "check": "Serial ABBA of Jolt v0.8.33 and JDK 25 FFM started after the main result gate; same 113 physical plans, full immutable V2 snapshot, native ABI and exact clock dylib. Each of 1,356 calls matched the JVM oracle, made one native entry, and all ordered reply strings were identical across 12 passes. Replay smoke and capture checks passed.",
+        "result": "Four retained passes per host averaged Jolt 7.629187 s vs JDK FFM 7.606339 s. C++ accounted for 7.628158 s vs 7.599223 s. Mean outside-C++ clock difference 1.029 ms vs 7.116 ms per 113 queries. Same native execution dominates both; these timings isolate the host interface control from upstream JVM Datalevin."
+      },
+      "verification": "Coordinator recomputed all per-query and per-pass totals, checked 1,356 raw answers against the frozen JVM EDN, and verified the digest of the identical ordered reply strings. Retained means were 7.629187 s through Jolt and 7.606339 s through JDK 25 FFM with the same plans, immutable snapshot, and instrumented binary."
     }
   ]
 }

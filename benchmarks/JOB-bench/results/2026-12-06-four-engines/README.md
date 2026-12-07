@@ -69,3 +69,5 @@ On the same Jolt commit, the standalone immutable column layout completed the 11
 ## Jolt and JVM implementation differences
 
 Sol’s source review traces all 113 original forms through the shared parser into Jolt’s native minimum executor. The technical write-up ranks the likely contributors to the speedup and follows the port from the first compiling parser through the `2a` failure and fix to the first full IMDb run. [Design differences and commit timeline](jolt-jvm-design.md) · [Historical REPL observations](history-repl.json)
+
+The December 7 follow-up measured the earlier commit, each query-engine change alone and both changes together. It also timed the C++ entry inside all 113 public Jolt queries and ran a matched Jolt native-region experiment. [Full follow-up](../2026-12-07-query-performance/README.md) · [Compiler analysis](jolt-jvm-design.md)

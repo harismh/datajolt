@@ -19,4 +19,12 @@ compiler=${CXX:-c++}
 "$compiler" -std=c++17 -O3 -Wall -Wextra -Werror -DMAPPED_FILTER_EXECUTABLE "$here/bridge.cpp" -o "$tmp/direct"
 "$compiler" -std=c++17 -O3 -Wall -Wextra -Werror -fPIC "$linkage" "$here/bridge.cpp" -o "$native"
 "$tmp/direct" "$store" "$offset" "$count"
-DATALEVIN_MAPPED_FILTER_LIBRARY=$native "${JOLT:-jolt}" run "$here/measure.clj" "$store" "$offset" "$count"
+export DATALEVIN_MAPPED_FILTER_LIBRARY="$native"
+export DATALEVIN_MAPPED_FILTER_SCRIPT="$here/measure.clj"
+export DATALEVIN_MAPPED_FILTER_STORE="$store"
+export DATALEVIN_MAPPED_FILTER_OFFSET="$offset"
+export DATALEVIN_MAPPED_FILTER_COUNT="$count"
+printf '%s\n' '(load-file (System/getenv "DATALEVIN_MAPPED_FILTER_SCRIPT"))' |
+    "${JOLT:-jolt}" repl > "$tmp/repl.log" 2>&1
+cat "$tmp/repl.log"
+grep -q '^MAPPED-FILTER-CHECK-PASSED$' "$tmp/repl.log"

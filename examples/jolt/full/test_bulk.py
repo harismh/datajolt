@@ -143,10 +143,11 @@ def run(args):
         importer = root / "import"
         library = root / ("libdtlv_columns.dylib" if sys.platform == "darwin" else "libdtlv_columns.so")
         compiler = shlex.split(args.cxx)
-        domain_test = root / "test_domain"
-        subprocess.run([*compiler, "-std=c++17", "-O2", FULL / "test_domain.cpp", "-o", domain_test],
-                       check=True, timeout=90)
-        subprocess.run([domain_test], check=True, timeout=20)
+        for test in ("test_domain", "test_job_ref"):
+            executable = root / test
+            subprocess.run([*compiler, "-std=c++17", "-O2", FULL / (test + ".cpp"), "-o", executable],
+                           check=True, timeout=90)
+            subprocess.run([executable], check=True, timeout=20)
         subprocess.run([*compiler, "-std=c++17", "-O2", "-o", importer, FULL / "import.cpp"],
                        check=True, timeout=90)
         dynamic = ["-dynamiclib"] if sys.platform == "darwin" else ["-shared", "-fPIC"]

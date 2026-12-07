@@ -1,0 +1,33 @@
+;; jolt v0.8.33 repl — :repl/quit or ^D to exit
+user=> JOB-WIRES-FROZEN 113
+nil
+user=>
+1-jolt
+;; jolt v0.8.33 repl — :repl/quit or ^D to exit
+user=> JOB-FOREIGN-PASS-VERIFIED warm 113
+JOB-FOREIGN-PASS-VERIFIED pass1 113
+JOB-FOREIGN-PASS-VERIFIED pass2 113
+nil
+user=>
+2-jdk
+JOB-FOREIGN-PASS-VERIFIED warm 113
+JOB-FOREIGN-PASS-VERIFIED pass1 113
+JOB-FOREIGN-PASS-VERIFIED pass2 113
+
+3-jdk
+JOB-FOREIGN-PASS-VERIFIED warm 113
+JOB-FOREIGN-PASS-VERIFIED pass1 113
+JOB-FOREIGN-PASS-VERIFIED pass2 113
+
+4-jolt
+;; jolt v0.8.33 repl — :repl/quit or ^D to exit
+user=> JOB-FOREIGN-PASS-VERIFIED warm 113
+JOB-FOREIGN-PASS-VERIFIED pass1 113
+JOB-FOREIGN-PASS-VERIFIED pass2 113
+nil
+user=>
+Starting control run 1: jolt
+Starting control run 2: jdk
+Starting control run 3: jdk
+Starting control run 4: jolt
+Identical query order and returned strings across 12 passes: 78e93351a9e0ed1d955a2635274d7f7de564e24063dd9940c805898620d8efbe
