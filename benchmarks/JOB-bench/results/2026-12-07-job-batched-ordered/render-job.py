@@ -77,7 +77,7 @@ def draw(output):
     controls = summary["control_measurements"]
     jolt = summary["integrated"]["commit"][:8]
     jvm = controls["jvm"]["commit"][:8]
-    fields = {"jolt": jolt + "_32MiB_ms", "jvm": jvm + "_ms", "postgres": "postgres_ms",
+    fields = {"jolt": summary["integrated"].get("query_time_column", jolt + "_32MiB_ms"), "jvm": jvm + "_ms", "postgres": "postgres_ms",
               "sqlite": "sqlite_lower_bound_ms"}
     labels = {"jolt": f"Jolt Datalevin  {jolt}", "jvm": f"JVM Datalevin  {jvm}",
               "postgres": "PostgreSQL  " + controls["postgres"]["version"],
