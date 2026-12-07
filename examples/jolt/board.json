@@ -2805,6 +2805,60 @@
         "result": "At f803c0fa, 6d built cast/person zones in 78.319 ms; planner-only and combined 6d skipped that access and 7a built zones in 79.480/78.969 ms. All first 7a calls used the directory for 13 keys and emitted 125,949 candidates, building the same directory in ~134–135 ms. Cast route first f803c0fa/6c27d10e/84fa1e5d 139.225/217.587/214.354 ms, retained 3.248/2.943/1.496 ms. Fresh public matrix 156.037/234.163/232.069 ms; the f803c0fa raw public trace was independently perturbed by a 746.196-ms person-info directory reuse. Three raw traces, provenance and finding in benchmarks/JOB-bench/results/2026-12-07-job-followup/captures.tar.gz, worker-evidence/first-use/."
       },
       "verification": "Verified the three raw registry traces and 678 results. The change in cast-route setup time tracks the six-round 7a increase within 1 ms. The report and archive preserve the index owners, reused paths, outlier and both retained runs."
+    },
+    {
+      "id": "JOLT-107",
+      "parent": "JOLT-104",
+      "role": "sol",
+      "state": "active",
+      "requires": [
+        "JOLT-104"
+      ],
+      "title": "Reduce repeated first scans for low-cardinality reference values",
+      "paths": [
+        "examples/jolt/full/ref_access.hpp",
+        "examples/jolt/full/query.cpp",
+        "examples/jolt/full/test_job_frequent_ref.cpp",
+        "examples/jolt/full/test_job_ref.cpp"
+      ],
+      "accept": "At 84fa1e5d the retained first scans took 5.63 s and the movie-info scans on 19a/19c each took about 104 ms for 451,039 rows. Trace the actual route. Implement and measure data-driven acceleration for large packed columns with few frequently requested keys, including first use, admission, bounds and memory. Preserve holes, clipped ranges, collisions, shifts and fallback semantics, snapshot/reopen ownership and global cache budgets. Use the Jolt REPL and public d/q on a private copy of revision 21. Compare original-order cold and repeated queries with saved JVM answers. Only run Jolt. Own reference access and its narrow call site.",
+      "claim": "6b324b5b366a468d80face73c9360189"
+    },
+    {
+      "id": "JOLT-108",
+      "parent": "JOLT-104",
+      "role": "luna",
+      "state": "active",
+      "requires": [
+        "JOLT-104"
+      ],
+      "title": "Reduce the cost of publishing join-key domains",
+      "paths": [
+        "examples/jolt/full/join_domain.hpp",
+        "examples/jolt/full/query.cpp",
+        "examples/jolt/full/test_domain.cpp",
+        "examples/jolt/full/test_job_publication.cpp"
+      ],
+      "accept": "At 84fa1e5d retained publication used 0.628 s, and each join field traverses the candidates separately. Profile the real public Jolt path; try a generally applicable improvement to domain projection/publication for common entity or packed-reference fields, or simultaneous publication if demonstrated beneficial. Preserve values, cardinality, wide/sparse keys, optional/default/computed paths, missing cells, repeat/fixpoint scheduling, cycles and spilled candidates. Compare full results with saved JVM answers using a live Jolt REPL, report per-query/counter evidence and regressions. Only run Jolt. Own publication and domain representation; keep changes away from first-scan route selection.",
+      "claim": "4f6c7cba966446759c50612061b4db0f"
+    },
+    {
+      "id": "JOLT-109",
+      "parent": "JOLT-104",
+      "role": "coordinator",
+      "state": "active",
+      "requires": [
+        "JOLT-107",
+        "JOLT-108"
+      ],
+      "title": "Measure the reference and domain changes on all 113 JOB queries",
+      "paths": [
+        "benchmarks/JOB-bench/results/2026-12-07-job-operators/*",
+        "benchmarks/JOB-bench/README.md",
+        "README.md",
+        "examples/jolt/full/test_bulk.py"
+      ],
+      "accept": "Only measure Jolt through public d/q on reopened revision 21. Use matched runs of the preceding Jolt code, each independently viable change and their combination. Track fresh latency, retained latency, peak physical footprint, RSS and per-query results, check every result against the archived JVM answers, and use existing dated comparison captures for other engines. Publish updated charts and the evidence for keeping or dropping each change."
     }
   ]
 }
