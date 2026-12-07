@@ -2530,6 +2530,56 @@
       ],
       "accept": "Run pure-dl-sync-wal-strict-b1-t1, pure-dl-sync-wal-strict-b1-t2 and pure-dl-sync-wal-strict-b1-t4, one native cell at a time, from fresh stores. Run the million-record original workload on Jolt bd49ca67be48f02ead76cfd67bdf131074da5148 and JVM fc56446e29e0384e4ce5e373c29b6c524c263255. Verify actual original count checks, complete callbacks and the 48 reopened samples, preserving wall/peak RSS and hashes. Record early committed record counters and elapsed on the single-caller run for ETA calibration. Preserve any native dependency failure verbatim and identify any rerun against the declared JVM 1.2.2 native library in separate artifacts. Keep other Write and parity runs disjoint.",
       "claim": "64505c4d972a4e0a973b8e0bf9bb3dcb"
+    },
+    {
+      "id": "JOLT-97",
+      "parent": "JOLT-29",
+      "role": "sol",
+      "state": "active",
+      "requires": [
+        "JOLT-29"
+      ],
+      "title": "Reduce full-width first scans of mandatory reference columns on JOB",
+      "paths": [
+        "examples/jolt/full/query.cpp",
+        "examples/jolt/full/ref_access.hpp",
+        "examples/jolt/full/join_domain.hpp",
+        "examples/jolt/full/test_job_ref*"
+      ],
+      "accept": "Profile public d/q on reopened IMDb, including 17e and 17f (318 and 370 ms at e3d9cc19). The first-pass filter defaults to a generic row visit for non-sparse bound reference domains. Isolate and implement a data-driven, bounded reference access or fast membership scan when it demonstrably avoids work. Preserve nullable, missing, shifted and wide-ID semantics and old formats, use no query IDs, result caches or data reload, and compare checked before/after REPL results. Own first-pass enumeration only in query.cpp; JOLT-98 owns domain propagation.",
+      "claim": "ed23c0a71d83435bb39a3170ee3667ac"
+    },
+    {
+      "id": "JOLT-98",
+      "parent": "JOLT-29",
+      "role": "luna",
+      "state": "active",
+      "requires": [
+        "JOLT-29"
+      ],
+      "title": "Avoid redundant semijoin passes when input domains have not changed",
+      "paths": [
+        "examples/jolt/full/query.cpp",
+        "examples/jolt/full/test_job_reduce*"
+      ],
+      "accept": "Trace the full-reduction loop on reopened original IMDb forms. Currently each round rechecks all groups and rebuilds join domains after candidates shrink. Make unchanged input domains or self-produced restrictions skip redundant work where safe; use general query structure, preserve exact cyclic fixpoints, missing or repeated fields, old layouts and spilled candidates. Report real public REPL checks and a selected before/after measurement or physical-work count. Own bookkeeping, domain publication and scheduling of repeat passes; JOLT-97 owns first-pass row enumeration.",
+      "claim": "76fa518af5bc4ea3885bc7fd75fb661a"
+    },
+    {
+      "id": "JOLT-99",
+      "parent": "JOLT-29",
+      "role": "coordinator",
+      "owner": "/root",
+      "state": "active",
+      "requires": [
+        "JOLT-29"
+      ],
+      "title": "Measure transactional IMDb after JOLT-97 and JOLT-98 against pinned Jolt and upstream JVM",
+      "paths": [
+        "benchmarks/JOB-bench/results/2026-12-07-query-performance/**",
+        "benchmarks/JOB-bench/results/2026-12-06-four-engines/README.md"
+      ],
+      "accept": "Verify each worker change, reopen the original 21-table revision in a real Jolt REPL, and compare all 113 original result relations by query and pass against pinned upstream JVM. Report commit SHAs, controlled repeated times, matched engine scopes, physical footprint and RSS, per-query regressions and the disposition of each idea. Preserve previous dated results."
     }
   ]
 }
