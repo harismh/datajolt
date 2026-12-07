@@ -71,6 +71,7 @@ std::vector<bool> ordinary_presence() {
 }
 std::vector<char> file_bytes(const fs::path &path) {
   std::ifstream input(path, std::ios::binary);
+  assert(input);
   return {std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
 }
 void set_reserved(const fs::path &path, size_t offset) {
@@ -121,15 +122,15 @@ int main() {
                          base, base + width - 1, width);
   RefDirectory stable_directory_a(stable_column_a, rdi_a);
   RefDirectory stable_directory_b(stable_column_b, rdi_b);
-  assert(file_bytes(only_extension(rdi_a, ".rdi")) ==
-         file_bytes(only_extension(rdi_b, ".rdi")));
+  assert(file_bytes(only_extension(rdi_a, ".rdi2")) ==
+         file_bytes(only_extension(rdi_b, ".rdi2")));
 
-  // Older headers may contain arbitrary values in ABI padding. They still
-  // validate by their named fields and remain usable on reopen.
+  // Header ABI padding does not participate in snapshot identity. V1 posting
+  // files are generated and reopened separately in test_ref_index.cpp.
   const auto zone_legacy = only_extension(stable_a, ".zone");
   set_reserved(zone_legacy,
                offsetof(ZoneHeaderCompat, values) + offsetof(FileIdentity, reserved));
-  set_reserved(only_extension(rdi_a, ".rdi"),
+  set_reserved(only_extension(rdi_a, ".rdi2"),
                offsetof(RefDirectory::Header, values) + offsetof(FileIdentity, reserved));
   ::setenv("DATALEVIN_JOLT_REF_INDEX_DIR", stable_a.c_str(), 1);
   auto legacy_zone = query_file(source, ":fact/stable");
@@ -137,7 +138,7 @@ int main() {
   Column legacy_column(BlobSource(source), 0, ":fact/stable-rdi", 'r', 4,
                        base, base + width - 1, width);
   RefDirectory legacy_directory(legacy_column, rdi_a);
-  assert(legacy_directory.mapped_file());
+  assert(legacy_directory.mapped_file() && legacy_directory.page_format);
   ::setenv("DATALEVIN_JOLT_REF_INDEX_DIR", workspace.c_str(), 1);
 
   // First use builds and publishes. A fresh RefAccess maps the same file.
