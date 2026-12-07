@@ -1,6 +1,6 @@
 # IMDb JOB with automatic reference indexes
 
-Jolt Datalevin `21f32f8d` ran all 113 queries in **4.949 s** with a **259.1 MiB** peak physical footprint across eight fresh REPLs launched from the checkout. JVM Datalevin `fc56446e` took **10.32× as long** and used **9.68× as much peak memory**. PostgreSQL 18.6 took **31.40× as long**. The JVM, PostgreSQL and SQLite measurements are the saved December 7 runs on the same Apple M4 Pro. [Jolt process measurements](processes.csv) · [JVM and SQL measurements](../2026-12-07-job-batched-ordered/control-processes.csv)
+Jolt Datalevin `21f32f8d` ran all 113 queries in **4.949 s** with a **259.1 MiB** peak physical footprint across eight fresh REPLs launched from the checkout. JVM Datalevin `fc56446e` took **10.32× as long** and had **9.68× the peak macOS physical footprint**. PostgreSQL 18.6 took **31.40× as long**. The JVM, PostgreSQL and SQLite measurements are the saved December 7 runs on the same Apple M4 Pro. [Jolt process measurements](processes.csv) · [JVM and SQL measurements](../2026-12-07-job-batched-ordered/control-processes.csv)
 
 | Engine and source | Fresh measured processes | Median suite time | Median peak footprint | Answers matching JVM |
 |---|---:|---:|---:|---:|
@@ -14,6 +14,8 @@ Jolt Datalevin `21f32f8d` ran all 113 queries in **4.949 s** with a **259.1 MiB*
 ![IMDb JOB latency by family. Orange is Jolt, green is JVM Datalevin, and the dashed line is SQLite’s 60-second per-query cutoff.](job-family-latency.svg)
 
 Each Jolt bar sums the per-query medians from the eight checkout runs. The suite table takes the median of complete process totals. SQLite finished 104 queries. Nine answers differed under its default `LIKE`, and nine queries reached the 60 s cutoff. [All 113 queries](job-query-latency.svg) · [Plotted values](per-query.csv) · [SQL result checks](../2026-12-07-job-batched-ordered/README.md#four-engines-on-december-7)
+
+Jolt was faster on **107/113** individual query medians. Peak RSS was **2,806.2 MiB** for Jolt and **7,274.7 MiB** for the JVM, a **2.59×** ratio. The independent audit verified the figures from the raw samples and checked for benchmark-specific execution and SQL translation differences. [Integrity checks and limitations](query-integrity.md) · [Short article](../2026-12-06-four-engines/five-seconds-on-imdb.md)
 
 ## What changed on reopen
 

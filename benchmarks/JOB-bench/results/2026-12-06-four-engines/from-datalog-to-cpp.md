@@ -2,7 +2,7 @@
 
 Datalevin lets an application describe the relationships it wants to find. Its query language, Datalog, shares its logic-programming roots with Prolog. The queries are written as Clojure data. The Jolt port keeps that interface and shares a parser with the original Datalevin on the Java Virtual Machine (JVM). For indexed snapshots, Jolt runs the Clojure front end on Chez Scheme and calls a handwritten C++ query executor. [Datalevin’s query language](../../../../README.md#use-as-a-datalog-store) · [Jolt’s language and runtime](https://jolt-lang.net/)
 
-On the 113-query IMDb Join Order Benchmark (JOB), Jolt Datalevin `21f32f8d` ran in **4.949 seconds** and used **259.1 MiB** of peak memory from the development checkout. PostgreSQL 18.6 took **31.40× as long** on the same Apple M4 Pro. JVM Datalevin `fc56446e` took **10.32× as long** and used **9.68× as much peak memory**. The same Jolt binary launched from a clean source export took **4.940 seconds** and used **235.4 MiB**. All 113 answers matched. [Measurements and query charts](../2026-12-07-job-fixed/README.md)
+On the 113-query IMDb Join Order Benchmark (JOB), Jolt Datalevin `21f32f8d` ran in **4.949 seconds** and used a peak macOS physical footprint of **259.1 MiB** from the development checkout. PostgreSQL 18.6 took **31.40× as long** on the same Apple M4 Pro. JVM Datalevin `fc56446e` took **10.32× as long** and had **9.68× the peak physical footprint**. The same Jolt binary launched from a clean source export took **4.940 seconds** and used **235.4 MiB**. All 113 answers matched. [Measurements and query charts](../2026-12-07-job-fixed/README.md) · [The short version](five-seconds-on-imdb.md)
 
 ## Query architecture
 
@@ -11,6 +11,8 @@ On the 113-query IMDb Join Order Benchmark (JOB), Jolt Datalevin `21f32f8d` ran 
 The shared parser identifies the patterns, variables and constraints in a query. The JVM planner estimates the cost of alternative join orders and its operators read indexed facts. On Jolt’s indexed column path, the front end builds a plan and passes it, together with a handle to the open database snapshot, through a typed foreign-function interface (FFI). C++ reads columns mapped from the transactional store, chooses which inputs to visit as it learns which keys can match, and returns the result to Jolt. One execution call covers the scans and joins for each measured query. An ordinary write creates a new revision that uses Jolt’s general query evaluator. [JVM planning and execution](../../../../doc/query.md) · [Jolt plan and foreign call](../../../../src/datalevin/jolt/columns.jolt#L267) · [Transactional column reads](../../../../examples/jolt/parity/transactional-job/README.md)
 
 Passing the surviving IDs from one join to the next gives later filters fewer rows to examine. Jolt keeps those IDs in compact sets. Each group keeps up to 1 MiB of candidate data in memory and spills larger sets to a temporary file. Reference indexes are built automatically. A new process can map them when it reopens the database. The result shape also matters. All 113 JOB queries ask for minima. When the join checks establish which rows have a complete match, the executor can take the smallest qualifying value directly. [Sol’s review of the two executors](jolt-jvm-design.md#database-design-factors-behind-the-engine-comparison)
+
+A blind run changed the variable names and pattern order and withheld the expected answers. All 113 queries still matched the JVM. The audit also found that the runtime recognizes one nullable aggregate by its benchmark name, and that one upstream SQL translation can change an answer on incomplete data. [Architecture and benchmark audit](../2026-12-07-job-fixed/query-integrity.md)
 
 ## How the port came together
 
@@ -41,7 +43,7 @@ The December 7 executor changes all used Jolt v0.8.33. At `f803c0fa`, **99.11%**
 
 On December 7, `f2fb7ae8` recorded the JVM and SQL runs. We compared those same measurements with fresh runs of Jolt `21f32f8d`. The first pass built 182.6 MiB of reference files. The next process reused every file. All eight timed checkout runs and all four clean-export runs matched the JVM on every query. [Reopen evidence and measurements](../2026-12-07-job-fixed/README.md)
 
-| Engine | Suite time | Peak memory |
+| Engine | Suite time | Peak macOS physical footprint |
 |---|---:|---:|
 | Jolt Datalevin `21f32f8d`, checkout | **4.949 s** | **259.1 MiB** |
 | Jolt Datalevin `21f32f8d`, clean source export | **4.940 s** | **235.4 MiB** |
