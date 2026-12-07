@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import platform
 import subprocess
 import sys
 import tarfile
@@ -23,22 +24,45 @@ def sha256(path):
         return digest.hexdigest()
 
 
+def build_cpp(repo, output, dlmdb):
+    source = output / "cpp-source"
+    component = "examples/jolt/full"
+    names = subprocess.check_output(["git", "ls-tree", "--name-only", f"{CPP_COMMIT}:{component}"],
+                                    cwd=repo, text=True).splitlines()
+    build = "examples/jolt/parity/transactional-job/build.sh"
+    files = [f"{component}/{n}" for n in names if n.endswith(".hpp") or n in ("import.cpp", "query.cpp")]
+    for path in [build, *files]:
+        dest = source / path
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(subprocess.check_output(["git", "show", f"{CPP_COMMIT}:{path}"], cwd=repo))
+    out = output / "cpp-library"
+    subprocess.run(["sh", source / build, out], check=True,
+                   env=dict(os.environ, DATALEVIN_DLMDB_LIBRARY=str(dlmdb)))
+    return out / ("libdtlv_transactional.dylib" if platform.system() == "Darwin" else "libdtlv_transactional.so")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for arg in ("out", "repo", "jolt", "dlmdb", "cpp", "jit", "linked", "store"):
+    for arg in ("out", "repo", "jolt", "dlmdb", "jit", "linked", "store"):
         parser.add_argument("--" + arg, required=True, type=lambda value: Path(value).resolve())
+    parser.add_argument("--cpp", type=lambda value: Path(value).resolve(),
+                        help="Use the original measured library. Omit to build C++ from the pinned commit.")
     parser.add_argument("--region-commit", required=True)
     args = parser.parse_args()
     args.out.mkdir()
     fixed = args.repo / "benchmarks/JOB-bench/results/2026-12-07-job-fixed"
     src = args.repo / "examples/jolt/full/native-reference-scan"
+    original_binary = args.cpp is not None
+    if not original_binary:
+        args.cpp = build_cpp(args.repo, args.out, args.dlmdb)
     libraries = {name: getattr(args, name) for name in ("cpp", "jit", "linked")}
     workers = {}
     env = dict(os.environ, DTLV_BENCH_REGION_DIR=str(src))
     with tarfile.open(fixed / "captures.tar.gz") as archive:
         original = json.load(archive.extractfile("trial-1/result.json"))
         store_info = json.loads((fixed / "summary.json").read_text())["store"]
-        assert sha256(args.cpp) == original["kernel_sha256"]
+        if original_binary:
+            assert sha256(args.cpp) == original["kernel_sha256"]
         assert sha256(args.store / "data.mdb") == store_info["sha256"]
         for name in libraries:
             driver = args.out / ("driver-" + name)
@@ -53,19 +77,16 @@ def main():
                                      "(install-reference-scan/install!)\n" + main_file.read_text())
             workers[name] = driver / "measure.py"
 
-    indexes = sorted((args.store / "jolt-ref-index").iterdir())
     def inventory():
-        return {p.name: [p.stat().st_size, p.stat().st_mtime_ns] for p in indexes}
-    before = inventory()
-    assert len(before) == 23
+        return {p.name: [p.stat().st_size, p.stat().st_mtime_ns]
+                for p in (args.store / "jolt-ref-index").iterdir()}
     metadata = {
         "cpp_commit": CPP_COMMIT, "region_commit": args.region_commit,
         "runtime": subprocess.check_output([args.jolt, "--version"], text=True).strip(),
         "machine": subprocess.check_output(["uname", "-m"], text=True).strip(),
         "kernel_sha256": {mode: sha256(path) for mode, path in libraries.items()},
-        "store": store_info, "orders": ORDERS, "index_bytes": sum(v[0] for v in before.values()),
+        "store": store_info, "orders": ORDERS,
     }
-    (args.out / "protocol.json").write_text(json.dumps(metadata, indent=2) + "\n")
 
     def run(name, label):
         process = args.out / (label + "-" + name)
@@ -79,12 +100,20 @@ def main():
             assert "[:installed-reference-scan :jit" in log, process
         assert "JOB-PASS-VERIFIED 113" in log and "error:" not in log.lower(), process
 
-    for name in ORDERS[0]:
+    # A copied store has its own index identity. Prepare its indexes through
+    # the public C++ path before any timed run, then check reuse on both hosts.
+    run("cpp", "warm")
+    before = inventory()
+    assert len(before) == 23, "Use a scratch store containing only data.mdb before its first run"
+    metadata["index_bytes"] = sum(v[0] for v in before.values())
+    (args.out / "protocol.json").write_text(json.dumps(metadata, indent=2) + "\n")
+    for name in ("jit", "linked"):
         run(name, "warm")
+        assert before == inventory(), name
     for number, order in enumerate(ORDERS, 1):
         for name in order:
             run(name, f"round-{number}")
-    assert before == inventory() and set(indexes) == set((args.store / "jolt-ref-index").iterdir())
+    assert before == inventory()
 
 
 if __name__ == "__main__":

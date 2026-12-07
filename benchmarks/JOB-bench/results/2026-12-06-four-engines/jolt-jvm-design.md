@@ -69,6 +69,8 @@ On the same cast slice, the complete native-region round trip took **3.442 ms** 
 
 ![Matched Jolt native-region filter and the public query timing split at e3d9cc19 and f803c0fa.](../2026-12-07-query-performance/compiler/compiler-path.png)
 
+A later experiment moved the packed reference membership scan into a Jolt native region on the public query path at `f33c95b1`. Its REPL JIT took **6.266 s** across all 113 queries, the same region linked with Clang took **5.641 s**, and the C++ executor at `21f32f8d` took **5.039 s** in the paired runs. The ported scan ran on 96 queries and tested 707.8 million occupied row positions without copying column bytes into managed arrays. All answers matched. [Full-suite Jolt region experiment](../2026-12-07-jolt-native-scan/README.md)
+
 ## Database design factors behind the engine comparison
 
 ![A Datalog query follows the shared parser to JVM Datalevin’s indexed fact scans or to Jolt’s typed foreign call and C++ column executor.](datalevin-query-architecture.svg)
