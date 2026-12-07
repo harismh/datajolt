@@ -2664,6 +2664,57 @@
         "result": "Four retained passes per host averaged Jolt 7.629187 s vs JDK FFM 7.606339 s. C++ accounted for 7.628158 s vs 7.599223 s. Mean outside-C++ clock difference 1.029 ms vs 7.116 ms per 113 queries. Same native execution dominates both; these timings isolate the host interface control from upstream JVM Datalevin."
       },
       "verification": "Coordinator recomputed all per-query and per-pass totals, checked 1,356 raw answers against the frozen JVM EDN, and verified the digest of the identical ordered reply strings. Retained means were 7.629187 s through Jolt and 7.606339 s through JDK 25 FFM with the same plans, immutable snapshot, and instrumented binary."
+    },
+    {
+      "id": "JOLT-102",
+      "parent": "JOLT-99",
+      "role": "sol",
+      "state": "active",
+      "requires": [
+        "JOLT-99"
+      ],
+      "title": "Choose cheaper first groups from observed join-key selectivity",
+      "paths": [
+        "examples/jolt/full/query.cpp",
+        "examples/jolt/full/test_job_plan.cpp",
+        "examples/jolt/full/test_bulk.clj"
+      ],
+      "accept": "Profile group-level work with live public d/q from the full transactional IMDb revision on e7233796 (same executor as f803c0fa). 20a used 365 ms, 6d 222 ms and 25b 167 ms. Investigate first group selection and deferral of broad text scans once adjacent domains restrict entities. Implement a bounded, data-driven planning change only where supported by observed work, respecting optional/shifted/computed fields, spills, correctness and all fallback semantics. No query names, answer caches or full-data reload. Own group scheduling/cost/Plan construction, leaving predicate compilation and membership to Luna. Compare old and new via a real REPL and provide query-level evidence, including slowdowns.",
+      "claim": "1ffbbc7fdf2741699c3aec8a58e627e7"
+    },
+    {
+      "id": "JOLT-103",
+      "parent": "JOLT-99",
+      "role": "luna",
+      "state": "active",
+      "requires": [
+        "JOLT-99"
+      ],
+      "title": "Reduce repeated string membership work on mapped IMDb columns",
+      "paths": [
+        "examples/jolt/full/query.cpp",
+        "examples/jolt/full/test_job_predicates.cpp",
+        "examples/jolt/full/test_bulk.clj"
+      ],
+      "accept": "Profile the local predicate path on real reopened IMDb, including 18c (241 ms), 19c (224 ms), 31c (239 ms) and a cheap query. Literal string IN currently invokes the generic ordering comparator per alternative and LIKE compositions can reread a field. Test a general, allocation-bounded specialization of exact string membership and related predicate work if evidenced. Preserve the existing actual matching value and nil/false semantics, not-in, mixed alternatives, Unicode equality/ordering, and fallbacks. No query-specific literals, result caches or database reload. Own predicate compiler/equality helpers only. Verify in a Jolt REPL with upstream answers and a focused edge-case probe; report mixed timing results honestly.",
+      "claim": "f1f7933678ff464a94f9a4b3e63582cd"
+    },
+    {
+      "id": "JOLT-104",
+      "parent": "JOLT-99",
+      "role": "coordinator",
+      "state": "active",
+      "requires": [
+        "JOLT-102",
+        "JOLT-103"
+      ],
+      "title": "Rerun full JOB on individual changes and publish a four-engine chart",
+      "paths": [
+        "benchmarks/JOB-bench/results/2026-12-07-job-followup/*",
+        "README.md",
+        "examples/jolt/full/test_bulk.py"
+      ],
+      "accept": "Verify measured commits with all 113 original forms and JVM answers on reopened revision 21. Compare the previous Jolt engine, independent Sol and Luna changes, and the integrated build with original JVM. Report time, sampled physical footprint and RSS, query regressions, and retain raw observations. Publish an updated matching-query/family chart using green for JVM, orange for Jolt and labeled SQLite/PostgreSQL 18.6 comparison provenance."
     }
   ]
 }
