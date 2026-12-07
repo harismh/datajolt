@@ -1729,5 +1729,41 @@
         }
       ]
     }
-  ]
+  ],
+  "serialized-job-preparation": {
+    "v1": {
+      "engine": "jolt",
+      "mode": "fresh",
+      "commit": "0aba20875f8e5991ce22fca7fa3f42efdcd46a10",
+      "kernel_sha256": "c82e54279c38fa194afb6fc95ec6c20a14d009025d6247e9dc2a5bf0bbde9bb5",
+      "query_forms_sha256": "4ea20542c371b529017b865dcc6603829cae259c51e074d3a810b3a30b3f24b1",
+      "oracle_sha256": "effe526eb16cd33e9d5d48aec23e8b86a7428aecf827ea008192acebce88cc05",
+      "query_seconds": {
+        "fresh": 5.794135
+      },
+      "wall_seconds": 6.61332858284004,
+      "peak": {
+        "resident_bytes": 2956460032,
+        "physical_footprint_bytes": 464194728
+      },
+      "samples": 61
+    },
+    "v2": {
+      "engine": "jolt",
+      "mode": "fresh",
+      "commit": "dd928e762391ff20e4a13493efd313f84fc3291e",
+      "kernel_sha256": "ac67efc31d227b657a65982166c70cd60fe7de55b8981ea14b95b12bb9f8417f",
+      "query_forms_sha256": "4ea20542c371b529017b865dcc6603829cae259c51e074d3a810b3a30b3f24b1",
+      "oracle_sha256": "effe526eb16cd33e9d5d48aec23e8b86a7428aecf827ea008192acebce88cc05",
+      "query_seconds": {
+        "fresh": 7.493633
+      },
+      "wall_seconds": 8.383363042026758,
+      "peak": {
+        "resident_bytes": 2960097280,
+        "physical_footprint_bytes": 467848384
+      },
+      "samples": 76
+    }
+  }
 }

@@ -23,3 +23,5 @@ Six old posting files occupied 187,930,680 bytes. Six new posting files occupied
 The independent three-million-row store returned 128 exact relations across the two caps and intact and damaged copies. The damaged copy triggered 16 fallbacks per cap. The intact copy triggered none.
 
 Two exploratory production rounds on the same held-out snapshot checked 256 exact answers. At 1 MiB the skewed groups took 62.59 and 63.50 ms with legacy validation and 48.32 and 48.14 ms with page validation. The dense control spent 272.77 and 274.24 ms with the legacy build and 328.18 and 334.19 ms with the page build, and exercised no page validation. These short passes ran while other work shared the host.
+
+Separate serialized production preparation passes each generated six posting files from the original 113 queries. The legacy process took 6.61 s wall time and 442.69 MiB peak charged memory. The page-format process took 8.38 s and 446.17 MiB. An earlier page-format process took 6.20 s in query work, compared with 7.49 s in the serialized repeat. These timings include query execution alongside construction and are sensitive to file-cache state.
