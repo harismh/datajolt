@@ -2,13 +2,16 @@
   "Intersect bounded exact AVE postings within one live sparse read transaction."
   (:require [datalevin.jolt.sparse :as sparse]))
 
-(defn- read-posting [txn schema attr value maximum]
+(defn- read-bounded [txn schema attr value maximum add init]
   (when (sparse/exact-index-value? schema attr value)
     (when-let [lower (sparse/av-bound txn schema attr value)]
       (when (<= (count lower) (nth txn 2))
-        (reduce (fn [ids [e]]
-                  (if (< (count ids) maximum) (conj ids e) (reduced nil)))
-                #{} (sparse/visit-ave txn lower))))))
+        (reduce (fn [out fact]
+                  (if (< (count out) maximum) (add out fact) (reduced nil)))
+                init (sparse/visit-ave txn lower))))))
+
+(defn- read-posting [txn schema attr value maximum]
+  (read-bounded txn schema attr value maximum (fn [ids [e]] (conj ids e)) #{}))
 
 (defn- group-values [ids values-for]
   ;; Cap expanded [value entity] entries separately for cardinality-many attributes.
@@ -51,6 +54,34 @@
                     (if (< (count left) (count right))
                       (filter right left)
                       (filter left right)))))))))
+
+(defn finite-reader
+  "Read an anchor's AVE facts in cursor order, restricted to a finite set of ref values."
+  [txn schema]
+  (let [cache (volatile! {})
+        ref-reader (sparse/current-ref-reader schema)
+        right-posting (fn [attr value]
+                        (let [key [attr value]]
+                          (if-let [cached (find @cache key)]
+                            (val cached)
+                            (let [result (read-posting txn schema attr value 2048)]
+                              (when (= 128 (count @cache)) (vreset! cache {}))
+                              (vswap! cache assoc key result)
+                              result))))]
+    (fn [anchor attr-value reference alternatives]
+      (when (and (= :db.type/ref (get-in schema [reference :db/valueType]))
+                 (every? #(and (sparse/exact-index-value? schema reference %)
+                               (sparse/av-bound txn schema reference %))
+                         alternatives))
+        (when-some [left (read-bounded txn schema anchor attr-value 8192 conj [])]
+          (if (empty? left)
+            left
+            (let [rights (mapv #(right-posting reference %) alternatives)]
+              (if (every? some? rights)
+                (filter (fn [[entity]] (some #(contains? % entity) rights)) left)
+                ;; A broad reference posting can be tested from the bounded anchor instead.
+                (when-let [project (when ref-reader (ref-reader reference))]
+                  (filter (fn [[entity]] (some alternatives (project txn entity))) left))))))))))
 
 (defn bridge-reader [txn schema]
   (let [ref-reader (sparse/current-ref-reader schema)

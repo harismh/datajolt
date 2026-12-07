@@ -23,6 +23,7 @@ with tempfile.TemporaryDirectory(prefix="datalevin-jolt-") as temp:
     run("test/prepared_query.clj")
     run("test/ordered_page.cljc", root / "ordered-page")
     run("test/ordered_graph.clj", root / "ordered-graph")
+    run("test/finite_graph.clj", root / "finite-graph")
     run("stats/transactional_count.clj", root / "transactional-count")
     run("test/derived_tuple.clj", root / "tuple")
     run("test/write_scope.clj", root / "write-scope")
