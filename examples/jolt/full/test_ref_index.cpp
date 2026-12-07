@@ -1,4 +1,4 @@
-#include "ref_access.hpp"
+#include "query.cpp"
 #include <cassert>
 #include <fstream>
 using namespace bulk;
@@ -78,5 +78,45 @@ int main() {
   write_column(source, values);
   assert((visit(source, {5, 9}) == std::vector<uint64_t>{102}));
   fs::remove_all(root);
+  ::unsetenv("DATALEVIN_JOLT_REF_INDEX_DIR");
+
+  // The production helper must not turn a group prefix into an identity when
+  // the underlying LMDB environment could not be fingerprinted.
+  const auto missing = snapshot_column_identity(false, {}, "column/21/");
+  assert(missing.empty());
+  const auto stable = snapshot_column_identity(true, "db|txn=7", "column/21/");
+  assert(stable == "db|txn=7|column/21/");
+
+  auto borrowed_root = fs::temp_directory_path() /
+      ("dtlv-borrowed-ref-" + std::to_string(::getpid()));
+  auto borrowed_index = borrowed_root / "indexes";
+  fs::create_directories(borrowed_root);
+  ::setenv("DATALEVIN_JOLT_REF_INDEX_DIR", borrowed_index.c_str(), 1);
+  auto borrowed_values = [&](std::vector<uint32_t> &data) {
+    std::vector<char> bits(1, static_cast<char>(0xff));
+    BlobSource borrowed(
+        [&](std::string_view name) {
+          if (name == "0.v")
+            return std::string_view(reinterpret_cast<const char *>(data.data()),
+                                    data.size() * sizeof(uint32_t));
+          return std::string_view(bits.data(), bits.size());
+        },
+        missing);
+    Column column(borrowed, 0, ":same/ref", 'r', 4, 200, 207, 8);
+    RefAccess access;
+    const auto bytes = RefDirectory::bytes(8);
+    assert(access.prepare(column) == bytes);
+    assert(access.built_bytes() == bytes && access.mapped_bytes() == 0);
+    std::vector<uint64_t> matches;
+    access.visit(column, 200, 207, {5},
+                 [&](uint64_t id) { matches.push_back(id); });
+    return matches;
+  };
+  std::vector<uint32_t> first_values{5, 1, 1, 1, 1, 1, 1, 1};
+  std::vector<uint32_t> second_values{1, 1, 5, 1, 1, 1, 1, 1};
+  assert((borrowed_values(first_values) == std::vector<uint64_t>{200}));
+  assert((borrowed_values(second_values) == std::vector<uint64_t>{202}));
+  assert(!fs::exists(borrowed_index));
+  fs::remove_all(borrowed_root);
   ::unsetenv("DATALEVIN_JOLT_REF_INDEX_DIR");
 }
