@@ -4,6 +4,7 @@
 #include <cerrno>
 #include <charconv>
 #include <cstdint>
+#include <cstring>
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
@@ -33,16 +34,23 @@ inline size_t candidate_budget() {
 // intermediates switch to an unlinked, private scratch file. Compaction
 // overwrites completed blocks in place and never writes ahead of the reader.
 class CandidateRows {
+  static constexpr size_t max_spill_batch_bytes = 64u << 10;
   struct Close {
     void operator()(FILE *file) const { std::fclose(file); }
   };
   using File = std::unique_ptr<FILE, Close>;
   uint64_t base = 0;
-  size_t budget = default_candidate_bytes, disk_count = 0;
+  size_t budget = default_candidate_bytes;
+  mutable size_t disk_count = 0;
   bool wide = false;
   mutable bool appending = false;
   std::vector<uint32_t> offsets;
   std::vector<uint64_t> wide_rows;
+  mutable std::vector<unsigned char> pending;
+  size_t spill_batch_bytes = 0;
+#ifdef DATALEVIN_JOLT_SPILL_TESTS
+  mutable size_t spill_write_calls = 0;
+#endif
   File file;
 
   [[noreturn]] static void error(const char *action) {
@@ -82,14 +90,60 @@ class CandidateRows {
       error("Seek candidate spill");
     appending = false;
   }
-  template <class T> void write(const T *data, size_t n) {
-    if (n && std::fwrite(data, sizeof(T), n, file.get()) != n)
-      error("Write candidate spill");
+  template <class T> void write(const T *data, size_t n) const {
+    if (n) {
+#ifdef DATALEVIN_JOLT_SPILL_TESTS
+      ++spill_write_calls;
+#endif
+      if (std::fwrite(data, sizeof(T), n, file.get()) != n)
+        error("Write candidate spill");
+    }
+  }
+  void write_bytes(const unsigned char *data, size_t n) const {
+    if (n) {
+#ifdef DATALEVIN_JOLT_SPILL_TESTS
+      ++spill_write_calls;
+#endif
+      if (std::fwrite(data, 1, n, file.get()) != n)
+        error("Write candidate spill");
+    }
+  }
+  template <class T> void flush_pending() const {
+    if (pending.empty())
+      return;
+    require_pending_alignment<T>();
+    const auto count = pending.size() / sizeof(T);
+    if (!appending)
+      seek<T>(disk_count);
+    write_bytes(pending.data(), pending.size());
+    disk_count += count;
+    pending.clear();
+    appending = true;
+  }
+  template <class T> void require_pending_alignment() const {
+    if (pending.size() % sizeof(T))
+      throw std::logic_error("Invalid candidate spill buffer");
+  }
+  template <class T> size_t batch_elements() const {
+    return spill_batch_bytes / sizeof(T);
   }
   template <class T> void read(size_t position, T *data, size_t n) const {
-    seek<T>(position);
-    if (std::fread(data, sizeof(T), n, file.get()) != n)
-      error("Read candidate spill");
+    require_pending_alignment<T>();
+    const auto end = position + n;
+    const auto disk_end = std::min(end, disk_count);
+    if (position < disk_end) {
+      const auto disk_n = disk_end - position;
+      seek<T>(position);
+      if (std::fread(data, sizeof(T), disk_n, file.get()) != disk_n)
+        error("Read candidate spill");
+    }
+    if (end > disk_count) {
+      const auto buffered_from = position < disk_count ? 0 : position - disk_count;
+      const auto buffered_n = end - std::max(position, disk_count);
+      std::memcpy(data + (position < disk_count ? disk_count - position : 0),
+                  pending.data() + buffered_from * sizeof(T),
+                  buffered_n * sizeof(T));
+    }
   }
   template <class T> void append(std::vector<T> &rows, T row) {
     const auto limit = budget / sizeof(T);
@@ -102,22 +156,47 @@ class CandidateRows {
       return;
     }
     if (!file) {
-      file = scratch();
-      write(rows.data(), rows.size());
+      auto candidate = scratch();
+#ifdef DATALEVIN_JOLT_SPILL_TESTS
+      if (!rows.empty())
+        ++spill_write_calls;
+#endif
+      if (!rows.empty() &&
+          std::fwrite(rows.data(), sizeof(T), rows.size(), candidate.get()) != rows.size())
+        error("Write candidate spill");
+      file = std::move(candidate);
       disk_count = rows.size();
       std::vector<T>().swap(rows);
+      if (budget >= 2 * sizeof(T)) {
+        const auto batch = std::min(max_spill_batch_bytes, budget) / sizeof(T);
+        try {
+          pending.reserve(batch * sizeof(T));
+          spill_batch_bytes = batch * sizeof(T);
+        } catch (const std::bad_alloc &) {
+          spill_batch_bytes = 0;
+        }
+      }
       appending = true;
     }
     if (!appending)
       seek<T>(disk_count);
-    write(&row, 1);
+    const auto batch = batch_elements<T>();
+    if (!batch) {
+      write(&row, 1);
+      ++disk_count;
+    } else {
+      if (pending.size() == batch * sizeof(T))
+        flush_pending<T>();
+      const auto *bytes = reinterpret_cast<const unsigned char *>(&row);
+      pending.insert(pending.end(), bytes, bytes + sizeof(T));
+    }
     appending = true;
-    ++disk_count;
   }
   template <class T, class F> bool any_disk(F match) const {
     std::array<T, 4096> block;
-    for (size_t from = 0; from < disk_count;) {
-      size_t n = std::min(block.size(), disk_count - from);
+    const auto count = size();
+    for (size_t from = 0; from < count;) {
+      size_t n = std::min(block.size(), count - from);
       read(from, block.data(), n);
       for (size_t i = 0; i < n; ++i)
         if (match(base + block[i]))
@@ -127,6 +206,7 @@ class CandidateRows {
     return false;
   }
   template <class T, class F> void compact_disk(std::vector<T> &rows, F keep) {
+    flush_pending<T>();
     std::array<T, 4096> block;
     size_t to = 0;
     for (size_t from = 0; from < disk_count;) {
@@ -149,6 +229,7 @@ class CandidateRows {
         error("Truncate candidate spill");
       disk_count = to;
       if (disk_count <= budget / sizeof(T) / 2) {
+        std::vector<unsigned char>().swap(pending);
         rows.resize(disk_count);
         if (disk_count)
           read(0, rows.data(), disk_count);
@@ -167,8 +248,12 @@ public:
     budget = bytes;
   }
   bool spilled() const { return bool(file); }
+#ifdef DATALEVIN_JOLT_SPILL_TESTS
+  size_t spill_write_calls_for_testing() const { return spill_write_calls; }
+#endif
   size_t size() const {
-    return file ? disk_count : wide ? wide_rows.size() : offsets.size();
+    return file ? disk_count + pending.size() / (wide ? sizeof(uint64_t) : sizeof(uint32_t))
+                : wide ? wide_rows.size() : offsets.size();
   }
   bool empty() const { return size() == 0; }
   uint64_t at(size_t i) const {

@@ -146,7 +146,8 @@ def run(args):
         for test in ("test_domain", "test_job_ref", "test_job_plan",
                      "test_job_predicates", "test_job_sparse_ref",
                      "test_job_frequent_ref", "test_job_publication",
-                     "test_ref_index", "test_zone_summary"):
+                     "test_ref_index", "test_zone_summary",
+                     "test_candidate_spill"):
             executable = root / test
             subprocess.run([*compiler, "-std=c++17", "-O2", FULL / (test + ".cpp"), "-o", executable],
                            check=True, timeout=90)
