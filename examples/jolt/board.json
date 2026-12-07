@@ -3278,7 +3278,7 @@
       "id": "JOLT-122",
       "parent": "JOLT-115",
       "role": "sol",
-      "state": "active",
+      "state": "done",
       "requires": [
         "JOLT-115"
       ],
@@ -3291,13 +3291,22 @@
         "benchmarks/JOB-bench/results/**"
       ],
       "accept": "Use the original Jolt REPL and native operator clocks to measure candidate rereads. Prototype fusing the single required downstream key only when the surviving row is already available. Preserve all bindings, duplicates, empty and spilled candidates. Compare with the existing reread and earlier all-field fusion on all 113 saved JVM answers and an independent schema. Record elapsed query time and charged memory at 32 MiB and 1 MiB, and retain code only on a repeatable general benefit.",
-      "claim": "52e6b8a0fc5541e98f9a064b7c8eca14"
+      "evidence": {
+        "paths": [
+          "benchmarks/JOB-bench/results/2026-12-07-job-scan-experiments/operator-clocks.json",
+          "benchmarks/JOB-bench/results/2026-12-07-job-scan-experiments/experiments.csv",
+          "benchmarks/JOB-bench/results/2026-12-07-job-scan-experiments/probes/held-out.clj"
+        ],
+        "check": "Profiled exact public Jolt REPL queries at 32 MiB against the saved JVM. Compared the fused candidate at 32 MiB and 1 MiB in four paired rounds and on independent seeded data, with additional retained-handle checks.",
+        "result": "c07a4f18 to e443d352: four-round medians 6.366 to 6.658 s at 32 MiB and 6.512 to 6.785 s at 1 MiB. One eligible new key took about 198 ms per retained suite. Preserved as an experiment."
+      },
+      "verification": "Coordinator checked all 113 rows in every one of eight e443d352 processes. The fused evaluator was slower at both caps and its production integration was declined. The local codex/job-fused-projection ref preserves the implementation."
     },
     {
       "id": "JOLT-123",
       "parent": "JOLT-115",
       "role": "sol",
-      "state": "active",
+      "state": "done",
       "requires": [
         "JOLT-115"
       ],
@@ -3310,13 +3319,22 @@
         "benchmarks/JOB-bench/results/**"
       ],
       "accept": "Measure the current 512-value sampling and persisted block summaries. Experiment with choosing posting lookup versus packed scan per block from observed or estimated bound-key density and source cost. Cover sparse, dense, skewed, missing and wide keys, independently seeded layouts and reopen. Use real Jolt REPLs, all 113 saved JVM answers, and matched before/after time and charged memory with pinned SHAs. Keep only an independently verified general improvement.",
-      "claim": "dfb121de68bc4b18b2a571c78567fbcb"
+      "evidence": {
+        "paths": [
+          "benchmarks/JOB-bench/results/2026-12-07-job-scan-experiments/experiments.csv",
+          "benchmarks/JOB-bench/results/2026-12-07-job-scan-experiments/heldout.json",
+          "benchmarks/JOB-bench/results/2026-12-07-job-scan-experiments/probes/held-out.py"
+        ],
+        "check": "Compared validated hash-bucket posting lengths with the zone-surviving packed span on the public Jolt REPL. Verified 512-position sampling, local skew, missing and wide references, ties, reopen, both caps and independent seeded layouts.",
+        "result": "44863f27 vs c07a4f18: 6.326 vs 6.366 s at 32 MiB and 6.463 vs 6.512 s at 1 MiB. All eight coordinator JOB pairs were faster by under 1% in each cap median. Held-out work mixed and the candidate used more charged memory."
+      },
+      "verification": "All 904 coordinator JOB answers for 44863f27 and all independent per-tile layout answers matched. Both paths fired. The small gains varied across other runs and layouts. Experiment preserved at local codex/job-tile-density-ties."
     },
     {
       "id": "JOLT-124",
       "parent": "JOLT-115",
       "role": "sol",
-      "state": "active",
+      "state": "done",
       "requires": [
         "JOLT-115"
       ],
@@ -3329,7 +3347,23 @@
         "benchmarks/JOB-bench/results/**"
       ],
       "accept": "Prototype two-worker scans for large ranges after pruning. Divide the existing total scratch/candidate allowance across workers, preserve snapshot, deterministic results, cancellation, error cleanup, and bounded spill behavior. Compare one versus two workers on the same ranges using Jolt REPLs, held-out data at multiple sizes and all 113 original JOB answers. Measure elapsed time and aggregate peak charged memory at 32 MiB and 1 MiB with unchanged controls. Record negative results and keep only a repeatable general improvement.",
-      "claim": "77880df3d5db456db30d323f2a018145"
+      "evidence": {
+        "paths": [
+          "examples/jolt/full/query.cpp",
+          "examples/jolt/full/ref_access.hpp",
+          "examples/jolt/full/candidate_rows.hpp",
+          "examples/jolt/full/test_job_parallel_scan.cpp",
+          "examples/jolt/full/test_bulk.py",
+          "examples/jolt/full/test_layout.py",
+          "examples/jolt/full/build",
+          "examples/jolt/full/prepare-ref-index",
+          "examples/jolt/parity/transactional-job/build.sh",
+          "benchmarks/JOB-bench/results/2026-12-07-job-scan-experiments/README.md"
+        ],
+        "check": "Scoped two-worker packed filters to immutable values. Compared row queue, bounded mask and spill-aware mask, verified worker bounds, ordered callbacks, simultaneous errors, spill and serial fallback, C++17 builds, held snapshots, and two-cap JOB timings.",
+        "result": "Integrated 4f64432b vs 885f1481, 6.403 to 5.748 s at 32 MiB and 6.512 to 6.458 s at 1 MiB. The default improved 89 of 113 queries and 29 of 33 families. Both bodies use current Jolt v0.8.33."
+      },
+      "verification": "Coordinator independently verified 9,040 exact JOB results over 80 full Jolt processes, 2,880 held-out answers over six seeded layouts, public bulk/layout/embedded suites and historical/error checks. Charged footprints 282.4 and 237.4 MiB. Recorded serial fallback regressions. Raw runs, chart and controls at benchmarks/JOB-bench/results/2026-12-07-job-scan-experiments."
     }
   ]
 }

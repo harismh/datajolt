@@ -216,10 +216,9 @@ builds and JVM Datalevin. The charts also show the archived PostgreSQL 18.6 and
 SQLite 3.51.1 measurements from the same host, with each series dated.
 [Four-engine charts and measurements](results/2026-12-07-job-followup/README.md)
 
-The latest Jolt-only experiment at `61940806` measured all 113 original queries in **6.473 s**, **7.58×** as fast as the saved JVM `fc56446e`. At the 1 MiB per-group budget, batching spill writes cut median time from **7.045 s** at `b4480dfc` to **6.662 s** at `c62eeddd`.
-[Measurements and all four engines](results/2026-12-07-jolt-spill/README.md) · [All 113 queries](results/2026-12-07-jolt-spill/job-query-latency.svg) · [Reference scan and range-summary results](results/2026-12-07-job-range-scans/README.md)
+The Jolt-only rerun at `4f64432b` completed all 113 queries in **5.748 s**, **8.54× as fast** as the saved JVM `fc56446e` at 49.081 s. Jolt used 282.4 MiB of peak charged memory versus 2,446.0 MiB on the JVM. At 1 MiB per candidate group, Jolt took 6.458 s and used 237.4 MiB. [Matched measurements and independent data](results/2026-12-07-job-scan-experiments/README.md) · [All 113 queries](results/2026-12-07-job-scan-experiments/job-query-latency.svg) · [Spill measurements at `61940806`](results/2026-12-07-jolt-spill/README.md)
 
-![IMDb JOB time for each of the 33 query families, with Jolt in orange and the saved JVM in green.](results/2026-12-07-jolt-spill/job-family-latency.svg)
+![IMDb JOB latency for all 33 families, with Jolt Datalevin in orange and the saved JVM in green.](results/2026-12-07-job-scan-experiments/job-family-latency.svg)
 
 PostgreSQL was faster on 5c in both passes (76 ms versus 84 and 86 ms for
 Datalevin). Its other three wins on average, 12b, 27b and 32a, changed winner
