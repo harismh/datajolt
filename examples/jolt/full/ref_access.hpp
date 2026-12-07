@@ -80,6 +80,7 @@ struct ExactRefLimits {
 
 struct ExactRefStats {
   uint64_t builds = 0, build_rows = 0, sample_rows = 0;
+  uint64_t speculative_build_rows = 0;
   uint64_t cold_visits = 0, retained_visits = 0, emitted = 0, fallbacks = 0;
   size_t bytes = 0;
 };
@@ -121,10 +122,18 @@ class RefAccess {
   }
 
   bool load_exact_keys(const Column &ref, ExactColumn &index,
-                       const std::vector<uint32_t> &missing) {
+                       const std::vector<uint32_t> &missing, bool speculative) {
     const auto width = ref.hi - ref.lo + 1;
     const auto key_span = uint64_t(missing.back()) - missing.front() + 1;
-    if (width > exact_limits.build_rows - exact_stats.build_rows ||
+    // A speculative cold build must not consume the work reserved for the
+    // original access paths. Both still share the same resident byte cap.
+    const auto limit = speculative
+        ? std::min(exact_limits.build_rows, ExactRefLimits::max_column_rows)
+        : exact_limits.build_rows;
+    const auto used = speculative
+        ? exact_stats.speculative_build_rows
+        : exact_stats.build_rows - exact_stats.speculative_build_rows;
+    if (width > limit - used ||
         key_span > ExactRefLimits::max_key_span ||
         missing.size() * key_bytes > exact_room())
       return false;
@@ -148,10 +157,15 @@ class RefAccess {
     size_t charged = missing.size() * key_bytes;
     const size_t room = exact_room();
     struct ReadCharge {
-      uint64_t &total;
+      ExactRefStats &stats;
+      bool speculative;
       uint64_t visited = 0;
-      ~ReadCharge() { total += visited; }
-    } charge{exact_stats.build_rows};
+      ~ReadCharge() {
+        stats.build_rows += visited;
+        if (speculative)
+          stats.speculative_build_rows += visited;
+      }
+    } charge{exact_stats, speculative};
     uint64_t stored = 0;
     ++exact_stats.builds;
     for (uint64_t i = 0; i < width; i++) {
@@ -186,7 +200,9 @@ class RefAccess {
   }
 
   bool exact_candidates(const Column &ref, uint64_t lo, uint64_t hi,
-                        const std::vector<uint32_t> &keys, Postings &rows) {
+                        const std::vector<uint32_t> &keys, Postings &rows,
+                        uint64_t max_build_rows = UINT64_MAX,
+                        bool speculative = false) {
     const auto width = ref.hi - ref.lo + 1;
     if (keys.size() < ExactRefLimits::min_keys ||
         keys.size() > ExactRefLimits::max_keys ||
@@ -203,11 +219,11 @@ class RefAccess {
         if (existing == exact.end() || !existing->second.count(key))
           missing.push_back(key);
 
-      if (!missing.empty() && (hi - lo + 1 < width / 4 ||
+      if (!missing.empty() && (width > max_build_rows || hi - lo + 1 < width / 4 ||
                                missing.size() * key_bytes > exact_room()))
         return false;
       auto &index = exact[&ref];
-      if (!missing.empty() && !load_exact_keys(ref, index, missing))
+      if (!missing.empty() && !load_exact_keys(ref, index, missing, speculative))
         return false;
 
       using Iter = Postings::const_iterator;
@@ -302,6 +318,20 @@ class RefAccess {
     return summaries.emplace(&c, std::move(blocks)).first->second;
   }
 
+  template <class F>
+  bool emit_exact(const Column &ref, uint64_t lo, uint64_t hi,
+                  const std::vector<uint32_t> &keys, F emit,
+                  uint64_t max_build_rows = UINT64_MAX,
+                  bool speculative = false) {
+    Postings rows;
+    if (!exact_candidates(ref, lo, hi, keys, rows, max_build_rows, speculative))
+      return false;
+    std::sort(rows.begin(), rows.end());
+    for (auto offset : rows)
+      emit(ref.lo + offset);
+    return true;
+  }
+
 public:
   RefAccess() = default;
   explicit RefAccess(ExactRefLimits limits) : exact_limits(limits) {}
@@ -309,6 +339,22 @@ public:
   ExactRefStats stats() const {
     std::lock_guard<std::mutex> guard(lock);
     return exact_stats;
+  }
+
+  // A failed speculative exact request must leave the original scan available.
+  template <class F>
+  bool visit_exact(const Column &ref, uint64_t lo, uint64_t hi,
+                   std::vector<uint32_t> keys, uint64_t max_build_rows, F emit) {
+    if (keys.empty() || !ref.count || ref.type != 'r' || ref.value_bytes != 4 ||
+        !ref.sparse_values.empty())
+      return false;
+    lo = std::max(lo, ref.lo);
+    hi = std::min(hi, ref.hi);
+    if (lo > hi)
+      return false;
+    std::sort(keys.begin(), keys.end());
+    keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
+    return this->emit_exact(ref, lo, hi, keys, emit, max_build_rows, true);
   }
 
   // Exact postings emit only matching present references in row order.
@@ -332,13 +378,8 @@ public:
 
     std::sort(keys.begin(), keys.end());
     keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
-    Postings exact_rows;
-    if (exact_candidates(ref, lo, hi, keys, exact_rows)) {
-      std::sort(exact_rows.begin(), exact_rows.end());
-      for (auto offset : exact_rows)
-        emit_exact(ref.lo + offset);
+    if (this->emit_exact(ref, lo, hi, keys, emit_exact))
       return;
-    }
     if (keys.size() > ExactRefLimits::max_keys) {
       for (uint64_t id = lo; id <= hi; id++)
         emit(id);

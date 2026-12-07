@@ -65,4 +65,40 @@ int main() {
                         [&](uint64_t id) { exact.push_back(id); });
   assert(exact.empty());
   assert(fallback > matches.size());
+
+  ExactRefLimits speculative_limits;
+  speculative_limits.min_column_rows = 1;
+  speculative_limits.build_rows = width;
+  RefAccess speculative(speculative_limits);
+  auto collect = [&](uint64_t id) { exact.push_back(id); };
+  std::reverse(medium.begin(), medium.end());
+  medium.push_back(medium.front());
+  assert(!speculative.visit_exact(reference, group.lo, group.hi, medium,
+                                  width - 1, collect));
+  assert(exact.empty() && speculative.stats().build_rows == 0);
+  assert(speculative.visit_exact(reference, group.lo, group.hi, medium,
+                                 width, collect));
+  assert((exact == std::vector<uint64_t>{base + 100, base + 102, base + 64000}));
+  assert(speculative.stats().build_rows == width);
+
+  exact.clear();
+  assert(speculative.visit_exact(reference, base + 101, base + 104, medium,
+                                 0, collect));
+  assert((exact == std::vector<uint64_t>{base + 102}));
+  assert(speculative.stats().build_rows == width);
+
+  const Column second_ref(source, 0, "second", 'r', 4, base, base + width - 1,
+                          width - 1);
+  exact.clear();
+  assert(!speculative.visit_exact(second_ref, group.lo, group.hi, medium,
+                                  width, collect));
+  assert(exact.empty() && speculative.stats().speculative_build_rows == width);
+  speculative.visit(second_ref, group.lo, group.hi, medium,
+                    [&](uint64_t) { assert(false); }, collect);
+  assert((exact == std::vector<uint64_t>{base + 100, base + 102, base + 64000}));
+  assert(speculative.stats().build_rows == 2 * width);
+
+  const Column sparse("wide", 'r', {{base, uint64_t(UINT32_MAX) + 1}});
+  assert(!speculative.visit_exact(sparse, sparse.lo, sparse.hi, medium,
+                                  UINT64_MAX, collect));
 }

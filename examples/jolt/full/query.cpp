@@ -1124,6 +1124,43 @@ struct Plan {
   }
   using Domains = std::map<std::string, Bits>;
   using Constraint = std::pair<const Bits *, Field>;
+  template <class F>
+  bool try_alternate_reference(const Group &group, const Constraint &singleton,
+                               const std::vector<Constraint> &constraints, F emit) {
+    constexpr uint64_t samples = 512;
+    constexpr uint64_t minimum_width = 1u << 20;
+    const auto width = group.hi >= group.lo ? group.hi - group.lo + 1 : 0;
+    if (width < minimum_width || singleton.first->count != 1 ||
+        (group.compiled.empty() && group.literals.empty()) ||
+        !direct_reference(group, singleton.second))
+      return false;
+    const auto &original = *singleton.second.col;
+    const auto key = singleton.first->keys.front();
+    for (const auto &alternative : constraints) {
+      const auto &[keys, field] = alternative;
+      if (keys->count < ExactRefLimits::min_keys ||
+          keys->count > ExactRefLimits::max_keys || !keys->narrow() ||
+          !direct_reference(group, field) || field.col == &original)
+        continue;
+      const auto step = width / samples;
+      uint64_t original_hits = 0, alternate_hits = 0;
+      for (uint64_t i = 0; i < samples; ++i) {
+        const auto id = group.lo + i * step + step / 2;
+        original_hits += original.has(id) && original.raw(id) == key;
+        alternate_hits += field.col->has(id) && keys->has(field.col->raw(id));
+      }
+      if ((alternate_hits + 4) * 8 >= original_hits)
+        return false;
+      // Cold postings scan a whole column. Allow a build only if the
+      // original anchor would check enough rows to offset that linear work.
+      const auto max_build_rows = 3 * original_hits * step;
+      return db.references.visit_exact(*field.col, group.lo, group.hi, keys->keys,
+                                       max_build_rows,
+                                       [&](uint64_t id) { emit(id, alternative); });
+    }
+    return false;
+  }
+
   std::vector<std::string> filter(Group &g, Domains &domains, bool first) {
     std::vector<Constraint> constraints;
     for (auto &[var, f] : g.joins)
@@ -1186,8 +1223,15 @@ struct Plan {
           dense_reference = &constraint;
         }
       }
+      auto emit_proven = [&](uint64_t id, const Constraint &proven) {
+        if (keep(id, &proven))
+          g.candidates.add(id);
+      };
       if (entity) {
         entity->visit(g.lo, g.hi, visit);
+      } else if (sparse_reference && g.hi <= UINT32_MAX &&
+                 try_alternate_reference(g, *sparse_reference, constraints, emit_proven)) {
+        // The exact alternative already emitted its matching rows.
       } else if (sparse_reference && g.hi <= UINT32_MAX &&
                  sparse_reference->second.col->value_bytes == 4 &&
                  width > 32 * zone_size) {
