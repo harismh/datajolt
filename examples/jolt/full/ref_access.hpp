@@ -594,26 +594,198 @@ class RefAccess {
                    inserted.first->second->mapped_file() ? "mapped" : "built", bytes);
     return inserted.first->second.get();
   }
-  std::map<const Column *, std::vector<Zone>> summaries;
-  const std::vector<Zone> &zones(const Column &c) {
+  struct ZoneSummary {
+    std::vector<Zone> owned;
+    std::unique_ptr<Mapping> mapped;
+    const Zone *data = nullptr;
+    size_t count = 0;
+    size_t size() const { return count; }
+    const Zone &operator[](size_t i) const { return data[i]; }
+    bool mapped_file() const { return bool(mapped); }
+  };
+  struct ZoneHeader {
+    char magic[8];
+    uint32_t version, header_bytes, identity_size, reserved;
+    uint64_t name_hash, snapshot_hash, lo, hi, width, zone_size, zone_count;
+    uint64_t payload_offset, payload_bytes, payload_checksum;
+    FileIdentity values, presence;
+  };
+  size_t mapped_zone_bytes = 0, built_zone_bytes = 0;
+  static uint64_t zone_checksum(const char *data, size_t size) {
+    uint64_t hash = 1469598103934665603ull;
+    for (size_t i = 0; i < size; ++i) {
+      hash ^= static_cast<unsigned char>(data[i]);
+      hash *= 1099511628211ull;
+    }
+    return hash;
+  }
+  std::unique_ptr<ZoneSummary> load_zones(const Column &c,
+                                          const fs::path &path,
+                                          uint64_t width,
+                                          size_t zone_count) {
+    auto candidate = std::make_unique<Mapping>(path);
+    if (candidate->size < sizeof(ZoneHeader))
+      return {};
+    ZoneHeader header{};
+    std::memcpy(&header, candidate->data, sizeof(header));
+    const char magic[8] = {'D', 'L', 'V', 'Z', 'O', 'N', '1', '\0'};
+    const auto identity_size = c.snapshot_identity.size();
+    const auto payload_offset = RefDirectory::align_up(sizeof(ZoneHeader) + identity_size, 8);
+    const auto payload_bytes = uint64_t(zone_count) * sizeof(Zone);
+    if (std::memcmp(header.magic, magic, sizeof(magic)) || header.version != 1 ||
+        header.header_bytes != sizeof(ZoneHeader) ||
+        header.identity_size != identity_size ||
+        header.payload_offset != payload_offset || header.payload_bytes != payload_bytes ||
+        candidate->size != payload_offset + payload_bytes ||
+        candidate->size < sizeof(ZoneHeader) + identity_size ||
+        header.name_hash != RefDirectory::hash_name(c.name) ||
+        header.snapshot_hash != RefDirectory::hash_snapshot(c) ||
+        header.lo != c.lo || header.hi != c.hi || header.width != width ||
+        header.zone_size != bulk::zone_size || header.zone_count != zone_count ||
+        (identity_size &&
+         std::memcmp(candidate->data + sizeof(ZoneHeader), c.snapshot_identity.data(),
+                     identity_size)) ||
+        (identity_size == 0 &&
+         (!RefDirectory::same_identity(header.values, c.values.identity) ||
+          !RefDirectory::same_identity(header.presence, c.present.identity))) ||
+        header.payload_checksum != zone_checksum(candidate->data + payload_offset,
+                                                  payload_bytes))
+      return {};
+    auto *zones = reinterpret_cast<const Zone *>(candidate->data + payload_offset);
+    for (size_t i = 0; i < zone_count; ++i)
+      if ((zones[i].low == UINT64_MAX && zones[i].high != 0) ||
+          (zones[i].low != UINT64_MAX && zones[i].low > zones[i].high))
+        return {};
+    auto result = std::make_unique<ZoneSummary>();
+    result->mapped = std::move(candidate);
+    result->data = zones;
+    result->count = zone_count;
+    return result;
+  }
+  void persist_zones(const Column &c, const fs::path &path, uint64_t width,
+                     const std::vector<Zone> &zones) {
+    try {
+      fs::create_directories(path.parent_path());
+      ZoneHeader header{};
+      const char magic[8] = {'D', 'L', 'V', 'Z', 'O', 'N', '1', '\0'};
+      std::memcpy(header.magic, magic, sizeof(magic));
+      header.version = 1;
+      header.header_bytes = sizeof(ZoneHeader);
+      require(c.snapshot_identity.size() <= UINT32_MAX,
+              "Zone snapshot identity is too long");
+      header.identity_size = static_cast<uint32_t>(c.snapshot_identity.size());
+      header.name_hash = RefDirectory::hash_name(c.name);
+      header.snapshot_hash = RefDirectory::hash_snapshot(c);
+      header.lo = c.lo;
+      header.hi = c.hi;
+      header.width = width;
+      header.zone_size = bulk::zone_size;
+      header.zone_count = zones.size();
+      header.payload_offset = RefDirectory::align_up(sizeof(ZoneHeader) +
+                                                       c.snapshot_identity.size(), 8);
+      header.payload_bytes = zones.size() * sizeof(Zone);
+      header.payload_checksum = zone_checksum(
+          reinterpret_cast<const char *>(zones.data()), header.payload_bytes);
+      header.values = c.values.identity;
+      header.presence = c.present.identity;
+      static std::atomic<uint64_t> sequence{0};
+      auto temp = path;
+      temp += ".tmp-" + std::to_string(::getpid()) + "-" +
+          std::to_string(sequence.fetch_add(1, std::memory_order_relaxed));
+      int fd = ::open(temp.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0600);
+      if (fd < 0)
+        return;
+      auto write_all = [&](const char *data, size_t size) {
+        while (size) {
+          const auto written = ::write(fd, data, size);
+          if (written <= 0)
+            return false;
+          data += written;
+          size -= static_cast<size_t>(written);
+        }
+        return true;
+      };
+      std::array<char, 8> padding{};
+      auto written = sizeof(ZoneHeader) + c.snapshot_identity.size();
+      bool ok = write_all(reinterpret_cast<const char *>(&header), sizeof(header)) &&
+          write_all(c.snapshot_identity.data(), c.snapshot_identity.size());
+      if (ok && header.payload_offset > written)
+        ok = write_all(padding.data(), header.payload_offset - written);
+      if (ok)
+        ok = write_all(reinterpret_cast<const char *>(zones.data()), header.payload_bytes);
+      if (ok && ::fsync(fd) != 0)
+        ok = false;
+      if (::close(fd) != 0)
+        ok = false;
+      if (!ok) {
+        fs::remove(temp);
+        return;
+      }
+      std::error_code error;
+      fs::rename(temp, path, error);
+      if (error)
+        fs::remove(temp);
+    } catch (...) {
+      // Range summaries are optional and can always be rebuilt from the column.
+    }
+  }
+  fs::path zone_path(const Column &c) const {
+    const auto workspace = index_workspace();
+    if (workspace.empty() || (c.snapshot_identity.empty() &&
+        (!c.values.identity.valid || !c.present.identity.valid)))
+      return {};
+    std::ostringstream identity;
+    identity << std::hex << RefDirectory::hash_snapshot(c);
+    return workspace / (RefDirectory::encoded_name(c.name) + "-" +
+                        identity.str() + ".zone");
+  }
+  std::map<const Column *, std::unique_ptr<ZoneSummary>> summaries;
+  const ZoneSummary &zones(const Column &c) {
     std::lock_guard<std::mutex> guard(lock);
     auto found = summaries.find(&c);
     if (found != summaries.end())
-      return found->second;
+      return *found->second;
     const auto width = c.hi - c.lo + 1;
-    std::vector<Zone> blocks((width + zone_size - 1) / zone_size);
-    for (size_t n = 0; n < blocks.size(); n++) {
-      auto &z = blocks[n];
+    const auto count = (width + zone_size - 1) / zone_size;
+    const auto path = zone_path(c);
+    if (!path.empty()) {
+      try {
+        if (auto loaded = load_zones(c, path, width, count)) {
+          mapped_zone_bytes += count * sizeof(Zone);
+          if (std::getenv("DATALEVIN_JOLT_REF_INDEX_TRACE"))
+            std::fprintf(stderr, "JOLT-ZONE-SUMMARY %s mapped %zu\n",
+                         c.name.c_str(), size_t(count * sizeof(Zone)));
+          return *summaries.emplace(&c, std::move(loaded)).first->second;
+        }
+      } catch (...) {
+        // Missing, stale or malformed files are rebuilt below.
+      }
+    }
+    auto built = std::make_unique<ZoneSummary>();
+    built->owned.resize(count);
+    for (size_t n = 0; n < built->owned.size(); n++) {
+      auto &z = built->owned[n];
       const uint64_t limit = std::min(width, (n + 1) * zone_size);
       for (uint64_t offset = n * zone_size; offset < limit; offset++) {
-        const auto ref = c.raw(c.lo + offset);
-        if (ref) {
+        const auto entity = c.lo + offset;
+        if (c.has(entity)) {
+          const auto ref = c.raw(entity);
+          if (!ref)
+            continue;
           z.low = std::min(z.low, ref);
           z.high = std::max(z.high, ref);
         }
       }
     }
-    return summaries.emplace(&c, std::move(blocks)).first->second;
+    built->data = built->owned.data();
+    built->count = built->owned.size();
+    if (!path.empty())
+      persist_zones(c, path, width, built->owned);
+    built_zone_bytes += count * sizeof(Zone);
+    if (std::getenv("DATALEVIN_JOLT_REF_INDEX_TRACE"))
+      std::fprintf(stderr, "JOLT-ZONE-SUMMARY %s built %zu\n",
+                   c.name.c_str(), size_t(count * sizeof(Zone)));
+    return *summaries.emplace(&c, std::move(built)).first->second;
   }
 
   template <class F>
@@ -666,6 +838,8 @@ public:
   }
   size_t mapped_bytes() const { return mapped_directory_bytes; }
   size_t built_bytes() const { return built_directory_bytes; }
+  size_t mapped_zone_summary_bytes() const { return mapped_zone_bytes; }
+  size_t built_zone_summary_bytes() const { return built_zone_bytes; }
 
   // Exact postings emit only matching present references in row order.
   // Scan and legacy bucket fallbacks may emit extra candidates. The caller
