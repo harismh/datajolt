@@ -211,16 +211,13 @@ All answers matched the saved JOB fixtures. PostgreSQL ran the supplied SQL in
 a separate warm pass using `EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON)`.
 Times exclude client startup and connection overhead. [Raw timings by phase](job_warm_2026-12-04.csv)
 
-A December 7 run on an Apple M4 Pro timed the original queries through six Jolt
-builds and JVM Datalevin. The charts also show the archived PostgreSQL 18.6 and
-SQLite 3.51.1 measurements from the same host, with each series dated.
-[Four-engine charts and measurements](results/2026-12-07-job-followup/README.md)
+An earlier December 7 experiment measured six revisions of the Jolt port on this Apple M4 Pro. [Revision-by-revision measurements](results/2026-12-07-job-followup/README.md)
 
-Jolt `4fce7e4c` ran all 113 original JOB queries in **4.568 s**, **10.74× as fast** as saved JVM `fc56446e` at 49.081 s. Median peak charged memory was 273.2 MiB for Jolt and 2,446.0 MiB for the JVM. At 1 MiB per group with the optional ordered indexes, the eight-run medians were 4.725 s and 239.5 MiB. Both 10× thresholds were met in 8/8 runs. These optional indexes cost 695.3 MiB on disk. [Matched runs, fixed budgets and independent data](results/2026-12-07-job-batched-ordered/README.md) · [All 113 queries](results/2026-12-07-job-batched-ordered/job-query-latency.svg) · [Earlier results at `4f64432b`](results/2026-12-07-job-scan-experiments/README.md)
+On December 7, Jolt `4fce7e4c` completed all 113 original queries in **4.568 s**, JVM `fc56446e` in **51.068 s**, and PostgreSQL 18.6 in **155.390 s**. SQLite 3.51.1 took **≥818.527 s**, including 9 timeouts at 60 s each. With the optional ordered indexes and a 1 MiB per-group budget, Jolt’s eight-run medians were **4.725 s** and **239.5 MiB**, compared with **2,508.0 MiB** for the JVM. [Four-engine measurements and index costs](results/2026-12-07-job-batched-ordered/README.md) · [All 113 queries](results/2026-12-07-job-batched-ordered/job-query-latency.svg)
 
-![IMDb JOB latency for all 33 families, with Jolt Datalevin in orange and the saved JVM in green.](results/2026-12-07-job-batched-ordered/job-family-latency.svg)
+![IMDb JOB latency for all 33 families, with Jolt Datalevin in orange and JVM Datalevin in green.](results/2026-12-07-job-batched-ordered/job-family-latency.svg)
 
-PostgreSQL was faster on 5c in both passes (76 ms versus 84 and 86 ms for
+In the December 4 comparison, PostgreSQL was faster on 5c in both passes (76 ms versus 84 and 86 ms for
 Datalevin). Its other three wins on average, 12b, 27b and 32a, changed winner
 between passes. The largest absolute saving was on 16b, which took 0.91 s in
 Datalevin and 12.00 s in PostgreSQL.

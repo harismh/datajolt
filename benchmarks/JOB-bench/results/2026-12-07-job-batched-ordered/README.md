@@ -1,10 +1,30 @@
 # IMDb JOB with batched scans, paged posting checks and ordered minima
 
-Jolt `4fce7e4c` answered all 113 original queries in **4.568 s** with the 32 MiB candidate budget and the prepared reference indexes. This is **10.74× as fast** as saved JVM `fc56446e` at **49.081 s**. Median peak charged memory was **273.2 MiB** for Jolt and **2,446.0 MiB** for the JVM. [Every process](processes.csv) · [All 113 query medians](per-query.csv)
+Jolt `4fce7e4c` ran all 113 original IMDb JOB queries in **4.568 s** with the 32 MiB candidate budget and prepared reference indexes. The remeasured JVM `fc56446e` took **51.068 s**, so Jolt was **11.18× as fast**. Their median peak macOS physical footprints were **273.2 MiB** and **2,508.0 MiB**. [Per-query timings](per-query.csv) · [Control processes](control-processes.csv)
 
-With a **1 MiB** budget per group and the optional ordered indexes, **8 of 8** fresh Jolt processes cleared both 10× targets on the same run. Median suite time was **4.725 s** and median peak charged memory was **239.5 MiB**. The saved JVM took **10.39×** the time and used **10.21×** the memory. Preparing the ordered files took 5.976 s and added 695.3 MiB on disk. [Individual times and peaks](summary.json)
+With the optional ordered indexes at **1 MiB** per candidate group, the eight-run medians were **4.725 s** and **239.5 MiB**. The JVM took **10.81×** the time and used **10.47×** the memory. **8/8** Jolt runs met both 10× targets against the JVM medians. Preparing the optional indexes took 5.976 s and added 695.3 MiB on disk. [Individual times and peaks](summary.json)
 
 ![Four-engine IMDb JOB latency by query family. Jolt is orange and JVM Datalevin is green.](job-family-latency.svg)
+
+## Four engines on December 7
+
+The three control engines ran sequentially on the same Apple M4 Pro as the Jolt runs earlier that day. Each control completed a warmup. The JVM figures are medians of four fresh REPLs. PostgreSQL and SQLite each used one measured client after warmup. PostgreSQL timings include planning, execution and returning the row through psql. SQLite timings include consuming the JDBC result. Each SQL database contained 74,190,187 rows across 21 tables. [Control processes](control-processes.csv) · [Raw results and memory samples](control-captures.tar.gz)
+
+| Engine | Completed / 113 | Answers matching the JVM | Suite query time | Peak physical footprint | Time / Jolt | Footprint / Jolt |
+|---|---:|---:|---:|---:|---:|---:|
+| Jolt `4fce7e4c`, 32 MiB per group | 113 | 113 | 4.568 s | 273.2 MiB | 1.00× | 1.00× |
+| JVM `fc56446e` | 113 | 113 | 51.068 s | 2,508.0 MiB | 11.18× | 9.18× |
+| PostgreSQL 18.6 | 113 | 113 | 155.390 s | 998.8 MiB | 34.02× | 3.66× |
+| SQLite 3.51.1 (JDBC) | 104 | 95 | ≥818.527 s | 117.0 MiB | ≥179.18× | 0.43× |
+
+The four JVM suite times ranged from **48.526 to 58.880 s** and peak footprint ranged from **2,190.1 to 2,672.5 MiB**. The four 32 MiB Jolt suite times ranged from **4.554 to 11.947 s**. The eight 1 MiB Jolt runs with ordered indexes ranged from **4.711 to 4.769 s**. All 565 JVM warmup and measured relations matched the pinned Datalog answers. Both PostgreSQL passes matched all 113 JVM results after expanding fixed or repeated SELECT columns and applying SQL’s empty-aggregate convention. [Measured rows and checks](control-captures.tar.gz)
+
+The preceding control times were 49.081 s for the JVM, 172.430 s for PostgreSQL 18.6, and ≥846.094 s for SQLite with the same cutoff. [Previous JVM measurements](../2026-12-07-job-scan-experiments/README.md) · [Previous SQL measurements](../2026-12-06-four-engines/README.md)
+
+SQLite reached the 60 s cutoff on 9 queries (`8c`, `8d`, `10c`, `15c`, `15d`, `23a`, `23b`, `23c`, `28c`). Its suite lower bound counts 60 s per timeout.
+Its default ASCII case-insensitive `LIKE` produced different answers on 9 completed queries (`9a`, `9c`, `13b`, `17d`, `19a`, `19c`, `24a`, `24b`, `29c`). Rechecking those queries with case-sensitive `LIKE` matched the JVM on 9/9. [Per-query results](per-query.csv)
+
+Across the **95 queries that finished with matching answers on all four engines**, the summed per-query times were Jolt **3.679 s**, JVM **43.491 s**, PostgreSQL **137.400 s**, and SQLite **197.411 s**. [Matching query IDs and sums](summary.json)
 
 ## Time and memory on the release
 
@@ -12,18 +32,18 @@ The initial sweep used four fresh Jolt processes per setting, with queries in th
 
 | Additional ordered indexes | Group budget | Total query time | Peak charged memory | JVM / Jolt time | JVM / Jolt memory | Processes meeting both 10× thresholds |
 |---|---:|---:|---:|---:|---:|---:|
-| None | 32 MiB | 4.568 s | 273.2 MiB | 10.74× | 8.95× | 0/4 |
-| None | 4 MiB | 4.834 s | 257.8 MiB | 10.15× | 9.49× | 0/4 |
-| None | 2 MiB | 4.888 s | 244.1 MiB | 10.04× | 10.02× | 2/4 |
-| None | 1 MiB | 4.957 s | 235.5 MiB | 9.90× | 10.39× | 0/4 |
-| Full | 32 MiB | 4.382 s | 274.3 MiB | 11.20× | 8.92× | 0/4 |
-| Full | 4 MiB | 4.590 s | 249.3 MiB | 10.69× | 9.81× | 0/4 |
-| Full | 2 MiB | 4.659 s | 245.5 MiB | 10.54× | 9.96× | 2/4 |
-| Full | 1 MiB | 4.724 s | 238.0 MiB | 10.39× | 10.28× | 4/4 |
+| None | 32 MiB | 4.568 s | 273.2 MiB | 11.18× | 9.18× | 0/4 |
+| None | 4 MiB | 4.834 s | 257.8 MiB | 10.56× | 9.73× | 0/4 |
+| None | 2 MiB | 4.888 s | 244.1 MiB | 10.45× | 10.27× | 4/4 |
+| None | 1 MiB | 4.957 s | 235.5 MiB | 10.30× | 10.65× | 4/4 |
+| Full | 32 MiB | 4.382 s | 274.3 MiB | 11.65× | 9.14× | 0/4 |
+| Full | 4 MiB | 4.590 s | 249.3 MiB | 11.13× | 10.06× | 4/4 |
+| Full | 2 MiB | 4.659 s | 245.5 MiB | 10.96× | 10.21× | 4/4 |
+| Full | 1 MiB | 4.724 s | 238.0 MiB | 10.81× | 10.54× | 4/4 |
 
-We ran four additional fresh processes for each 1 and 2 MiB setting. Across both series with reference indexes alone at 2 MiB, **2/8** runs met the simultaneous thresholds of 4.908 s and 244.6 MiB. The medians were **4.901 s** and **245.3 MiB**. [Individual repetitions](processes.csv)
+We ran four additional fresh processes for each 1 and 2 MiB setting. With reference indexes alone at 2 MiB, **8/8** processes met both thresholds of **5.107 s** and **250.8 MiB**. The eight-run medians were **4.901 s** and **245.3 MiB**. [Individual repetitions](processes.csv)
 
-The chart uses the 32 MiB setting with the reference indexes alone. Family bars sum the individual query medians. The suite totals use the median of each process’s sum. The figures use the saved PostgreSQL 18.6 and SQLite 3.51.1 controls. Hatching counts SQLite timeouts at 60 seconds and open circles mark different completed answers. [All 113 queries on the four engines](job-query-latency.svg) · [Previous four-engine data](../2026-12-07-job-scan-experiments/README.md)
+The charts plot Jolt’s 32 MiB setting with the reference indexes alone. Family bars sum the per-query times. For Jolt and the JVM those times are medians across processes, whereas suite totals use the median of each process’s sum. A hatched SQLite bar includes a timeout. An open circle marks a query or family with a different SQLite answer. [All 113 queries](job-query-latency.svg) · [Family chart](job-family-latency.svg)
 
 ## What each Sol experiment changed
 
@@ -64,8 +84,10 @@ Independent Python join enumeration produced 75 query variants on each of three 
 
 ## Measurement and reproduction
 
-The host was a 14-core Apple M4 Pro with 24 GiB RAM. All new timings used Jolt v0.8.33, the same DLMDB library, public query forms and 277,878,454-datom database. Each process timer spans query evaluation and result realization, with opening and answer checks outside that timer. The group caps allow bounded spill files. Peak macOS physical footprint was sampled over the engine process tree every 100 ms. Peak RSS, which also counts resident file-backed mappings, is in the process table. Both indexes and source commits have recorded hashes. Each new relation was checked against the saved JVM rows in the live REPL and independently rechecked from its capture. There are **168 matched fresh processes** and **19,662 verified JOB query results** including the separate retained diagnostics. [Per-process measurements](processes.csv) · [Source and runtime receipts](summary.json)
+The host was a 14-core Apple M4 Pro with 24 GiB RAM. The Jolt timings used Jolt v0.8.33, the same DLMDB library, public query forms and 277,878,454-datom database. Each process timer spans query evaluation and result realization, with opening and answer checks outside that timer. The group caps allow bounded spill files. Peak macOS physical footprint was sampled over the engine process tree every 100 ms. Peak RSS, which also counts resident file-backed mappings, is in the process table. Both indexes and source commits have recorded hashes. Each new relation was checked against the saved JVM rows in the live REPL and independently rechecked from its capture. The Jolt experiment recorded **168 matched fresh processes** and **19,662 verified JOB query results** including the separate retained diagnostics. [Per-process measurements](processes.csv) · [Source and runtime receipts](summary.json)
 
 The combined measurement at `0bc4b332` and `4fce7e4c` had identical executable code in the native query library. The subsequent commits updated the format fixture, added the ordered-minimum REPL fixture and corrected the offline preparation CLI’s byte totals. The `4fce7e4c` tables above come from fresh measurements of that SHA. These revisions all used Jolt v0.8.33 and the same foreign call into the C++ executor. [Technical write-up](../2026-12-06-four-engines/jolt-jvm-design.md)
 
 To rerun, use the [transactional JOB loader](../../../../examples/jolt/parity/transactional-job/README.md) and the Jolt and native library paths from the [port guide](../../../../examples/jolt/README.md). Extract the capture archive. The standalone runner is `replay/measure.py`. It selects `jolt fresh` or `jolt live`, accepts the full SHA, project, store, runtime and libraries, and writes query rows plus sampled memory. Use `DATALEVIN_JOLT_CANDIDATE_BYTES` for the per-group budget and `DATALEVIN_JOLT_REF_INDEX_DIR` for the snapshot’s prepared reference indexes. To recreate the optional files, use a fresh `DATALEVIN_JOLT_ORDERED_MIN_DIR`, load `full/prepare-ordered-min.clj` from the Jolt project and call `prepare-ordered-min/prepare!` on the reopened store. Setting `DATALEVIN_JOLT_ORDERED_MIN_REVERSE_BYTES=0` during preparation selects the prefix-only comparison. [Original query results and replay tools](captures.tar.gz)
+
+For this control refresh JVM Datalevin used JDK 25, a 6 GiB maximum heap, sampling seed 397, disabled result caching and a cleared plan cache before each query. PostgreSQL 18.6 used C collation, 128 MiB shared buffers, 4 MiB work memory and up to two workers per gather. Its private server remained open between clients. SQLite used the 3.51.1.0 JDBC driver, a 384 MiB maximum JVM heap, WAL and a 1 GiB mmap setting. Process-tree memory sampling ran every 100 ms, including the PostgreSQL server and workers plus the connected client, and the complete SQLite JDBC JVM. Both charts can be regenerated with `python3 render-job.py` and Matplotlib. [Control capture and verification scripts](control-captures.tar.gz) · [Chart source](render-job.py)

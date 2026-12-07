@@ -3,11 +3,10 @@
     "commit": "4fce7e4c81d0512b6a0a5a8d886bae1a37b0c10d"
   },
   "saved_jvm": "fc56446e29e0384e4ce5e373c29b6c524c263255",
-  "jvm_seconds": 49.081488558000004,
-  "jvm_peak_physical_footprint_MiB": 2446.0138244628906,
-  "target_seconds": 4.9081488558,
-  "target_peak_MiB": 244.60138244628905,
-  "control_report_commit": "9c36535831dee337a86713133a61629db846dc79",
+  "jvm_seconds": 51.068316184500006,
+  "jvm_peak_physical_footprint_MiB": 2507.966938018799,
+  "target_seconds": 5.10683161845,
+  "target_peak_MiB": 250.79669380187988,
   "runs": {
     "jolt125-original": {
       "4f64432bd3cb189b834addeb17390f2a91442dbf": {
@@ -26,8 +25,8 @@
             281.69056701660156,
             277.37806701660156
           ],
-          "jvm_time_over_jolt": 8.470393663412677,
-          "jvm_memory_over_jolt": 8.687672982431875,
+          "jvm_time_over_jolt": 8.813276746877264,
+          "jvm_memory_over_jolt": 8.907716052276497,
           "processes_meeting_both_targets": 0
         },
         "1": {
@@ -45,8 +44,8 @@
             234.51866912841797,
             239.37804412841797
           ],
-          "jvm_time_over_jolt": 7.653826217411505,
-          "jvm_memory_over_jolt": 10.41328016714052,
+          "jvm_time_over_jolt": 7.963654501433763,
+          "jvm_memory_over_jolt": 10.677029751150336,
           "processes_meeting_both_targets": 0
         }
       },
@@ -66,8 +65,8 @@
             283.79994201660156,
             277.50306701660156
           ],
-          "jvm_time_over_jolt": 8.696063814203281,
-          "jvm_memory_over_jolt": 8.772873588940163,
+          "jvm_time_over_jolt": 9.048082066613231,
+          "jvm_memory_over_jolt": 8.995074636306109,
           "processes_meeting_both_targets": 0
         },
         "1": {
@@ -85,8 +84,8 @@
             232.39366912841797,
             235.54991912841797
           ],
-          "jvm_time_over_jolt": 7.684871058100122,
-          "jvm_memory_over_jolt": 10.41541193107869,
+          "jvm_time_over_jolt": 7.9959560429469185,
+          "jvm_memory_over_jolt": 10.679215508819864,
           "processes_meeting_both_targets": 0
         }
       }
@@ -108,8 +107,8 @@
             282.76871490478516,
             282.45621490478516
           ],
-          "jvm_time_over_jolt": 8.665133052543046,
-          "jvm_memory_over_jolt": 8.668910001335066,
+          "jvm_time_over_jolt": 9.015899222068374,
+          "jvm_memory_over_jolt": 8.888477838747674,
           "processes_meeting_both_targets": 0
         },
         "1": {
@@ -127,8 +126,8 @@
             238.48744201660156,
             238.26869201660156
           ],
-          "jvm_time_over_jolt": 7.6228843849452295,
-          "jvm_memory_over_jolt": 10.246294085271295,
+          "jvm_time_over_jolt": 7.931460137934613,
+          "jvm_memory_over_jolt": 10.505814213343928,
           "processes_meeting_both_targets": 0
         }
       },
@@ -148,8 +147,8 @@
             282.51871490478516,
             283.92494201660156
           ],
-          "jvm_time_over_jolt": 8.544419809709636,
-          "jvm_memory_over_jolt": 8.654292691236945,
+          "jvm_time_over_jolt": 8.890299485104647,
+          "jvm_memory_over_jolt": 8.873490298578352,
           "processes_meeting_both_targets": 0
         },
         "1": {
@@ -167,8 +166,8 @@
             232.95616912841797,
             238.42491912841797
           ],
-          "jvm_time_over_jolt": 7.539204024903504,
-          "jvm_memory_over_jolt": 10.273190430175612,
+          "jvm_time_over_jolt": 7.844392381625761,
+          "jvm_memory_over_jolt": 10.533391794099586,
           "processes_meeting_both_targets": 0
         }
       }
@@ -190,8 +189,8 @@
             277.39369201660156,
             274.09683990478516
           ],
-          "jvm_time_over_jolt": 8.501441036811787,
-          "jvm_memory_over_jolt": 8.806928611075355,
+          "jvm_time_over_jolt": 8.845580923625498,
+          "jvm_memory_over_jolt": 9.029992210660913,
           "processes_meeting_both_targets": 0
         },
         "1": {
@@ -209,8 +208,8 @@
             239.20619201660156,
             239.79994201660156
           ],
-          "jvm_time_over_jolt": 7.613823410726556,
-          "jvm_memory_over_jolt": 10.212870569600435,
+          "jvm_time_over_jolt": 7.922032373823669,
+          "jvm_memory_over_jolt": 10.471544140371925,
           "processes_meeting_both_targets": 0
         }
       },
@@ -230,8 +229,8 @@
             276.29994201660156,
             278.50306701660156
           ],
-          "jvm_time_over_jolt": 10.340730985762228,
-          "jvm_memory_over_jolt": 8.792830557427369,
+          "jvm_time_over_jolt": 10.75932566584082,
+          "jvm_memory_over_jolt": 9.015537078770016,
           "processes_meeting_both_targets": 0
         },
         "1": {
@@ -249,9 +248,9 @@
             234.45616912841797,
             239.15929412841797
           ],
-          "jvm_time_over_jolt": 9.546225447465746,
-          "jvm_memory_over_jolt": 10.30734990250093,
-          "processes_meeting_both_targets": 0
+          "jvm_time_over_jolt": 9.93265839815772,
+          "jvm_memory_over_jolt": 10.568416464179231,
+          "processes_meeting_both_targets": 2
         }
       }
     },
@@ -272,8 +271,8 @@
             280.1112747192383,
             276.47181701660156
           ],
-          "jvm_time_over_jolt": 8.388040117815235,
-          "jvm_memory_over_jolt": 8.697586043838688,
+          "jvm_time_over_jolt": 8.727589514703876,
+          "jvm_memory_over_jolt": 8.917880193629335,
           "processes_meeting_both_targets": 0
         },
         "1": {
@@ -291,8 +290,8 @@
             238.84681701660156,
             239.76866912841797
           ],
-          "jvm_time_over_jolt": 7.521628018042165,
-          "jvm_memory_over_jolt": 10.21220482100312,
+          "jvm_time_over_jolt": 7.826104894794649,
+          "jvm_memory_over_jolt": 10.470861529564743,
           "processes_meeting_both_targets": 0
         }
       },
@@ -312,8 +311,8 @@
             283.83119201660156,
             280.23746490478516
           ],
-          "jvm_time_over_jolt": 10.290457286253053,
-          "jvm_memory_over_jolt": 8.672752135574827,
+          "jvm_time_over_jolt": 10.707016877787963,
+          "jvm_memory_over_jolt": 8.892417287310222,
           "processes_meeting_both_targets": 0
         },
         "1": {
@@ -331,9 +330,9 @@
             239.65929412841797,
             235.08116912841797
           ],
-          "jvm_time_over_jolt": 9.594825159847813,
-          "jvm_memory_over_jolt": 10.29988949921609,
-          "processes_meeting_both_targets": 0
+          "jvm_time_over_jolt": 9.98322543577864,
+          "jvm_memory_over_jolt": 10.56076710234998,
+          "processes_meeting_both_targets": 2
         }
       },
       "93ef1a83bab7a5cad69add061215c3982ce8ebac": {
@@ -352,8 +351,8 @@
             283.23746490478516,
             284.11246490478516
           ],
-          "jvm_time_over_jolt": 10.823508520442811,
-          "jvm_memory_over_jolt": 8.622593203753068,
+          "jvm_time_over_jolt": 11.261646123353163,
+          "jvm_memory_over_jolt": 8.840987920314337,
           "processes_meeting_both_targets": 0
         },
         "1": {
@@ -371,9 +370,9 @@
             233.64369201660156,
             235.11239624023438
           ],
-          "jvm_time_over_jolt": 9.775702153268124,
-          "jvm_memory_over_jolt": 10.309046843176011,
-          "processes_meeting_both_targets": 0
+          "jvm_time_over_jolt": 10.171424362947986,
+          "jvm_memory_over_jolt": 10.57015638529755,
+          "processes_meeting_both_targets": 3
         }
       }
     },
@@ -394,8 +393,8 @@
             278.97181701660156,
             284.03433990478516
           ],
-          "jvm_time_over_jolt": 8.568633547435018,
-          "jvm_memory_over_jolt": 8.753986660354553,
+          "jvm_time_over_jolt": 8.915493399358228,
+          "jvm_memory_over_jolt": 8.9757093359224,
           "processes_meeting_both_targets": 0
         },
         "1": {
@@ -413,8 +412,8 @@
             240.54994201660156,
             238.76866912841797
           ],
-          "jvm_time_over_jolt": 7.75503806347341,
-          "jvm_memory_over_jolt": 10.206212600924193,
+          "jvm_time_over_jolt": 8.06896342152078,
+          "jvm_memory_over_jolt": 10.464717537371001,
           "processes_meeting_both_targets": 0
         }
       },
@@ -434,8 +433,8 @@
             276.40972900390625,
             278.36285400390625
           ],
-          "jvm_time_over_jolt": 8.745427153050668,
-          "jvm_memory_over_jolt": 8.819816382803737,
+          "jvm_time_over_jolt": 9.09944364243834,
+          "jvm_memory_over_jolt": 9.043206406376513,
           "processes_meeting_both_targets": 0
         },
         "1": {
@@ -453,8 +452,8 @@
             240.8131866455078,
             240.03472900390625
           ],
-          "jvm_time_over_jolt": 7.9692010692823745,
-          "jvm_memory_over_jolt": 10.192240080712907,
+          "jvm_time_over_jolt": 8.291795784943313,
+          "jvm_memory_over_jolt": 10.45039111845209,
           "processes_meeting_both_targets": 0
         }
       },
@@ -474,8 +473,8 @@
             285.67498779296875,
             284.37808990478516
           ],
-          "jvm_time_over_jolt": 8.29905389055811,
-          "jvm_memory_over_jolt": 8.594662629708854,
+          "jvm_time_over_jolt": 8.635001108705094,
+          "jvm_memory_over_jolt": 8.812349915262114,
           "processes_meeting_both_targets": 0
         },
         "1": {
@@ -493,8 +492,8 @@
             235.84679412841797,
             234.67491912841797
           ],
-          "jvm_time_over_jolt": 7.48193480167186,
-          "jvm_memory_over_jolt": 10.308367999860584,
+          "jvm_time_over_jolt": 7.784804889771715,
+          "jvm_memory_over_jolt": 10.56946034810669,
           "processes_meeting_both_targets": 0
         }
       }
@@ -516,8 +515,8 @@
             285.39369201660156,
             280.15933990478516
           ],
-          "jvm_time_over_jolt": 8.568696376108274,
-          "jvm_memory_over_jolt": 8.649272722691363,
+          "jvm_time_over_jolt": 8.91555877134766,
+          "jvm_memory_over_jolt": 8.86834318329376,
           "processes_meeting_both_targets": 0
         },
         "1": {
@@ -535,8 +534,8 @@
             239.36244201660156,
             232.92491912841797
           ],
-          "jvm_time_over_jolt": 7.596689404657707,
-          "jvm_memory_over_jolt": 10.326387108549243,
+          "jvm_time_over_jolt": 7.904204780057903,
+          "jvm_memory_over_jolt": 10.587935848282429,
           "processes_meeting_both_targets": 0
         }
       },
@@ -556,8 +555,8 @@
             277.62811279296875,
             277.00306701660156
           ],
-          "jvm_time_over_jolt": 10.543290259169543,
-          "jvm_memory_over_jolt": 8.809157300938013,
+          "jvm_time_over_jolt": 10.970084575653493,
+          "jvm_memory_over_jolt": 9.032277349213581,
           "processes_meeting_both_targets": 0
         },
         "1": {
@@ -575,9 +574,9 @@
             238.90931701660156,
             239.09681701660156
           ],
-          "jvm_time_over_jolt": 9.801526810696283,
-          "jvm_memory_over_jolt": 10.21087212074288,
-          "processes_meeting_both_targets": 0
+          "jvm_time_over_jolt": 10.198294407228309,
+          "jvm_memory_over_jolt": 10.469495074413288,
+          "processes_meeting_both_targets": 4
         }
       },
       "0bc4b332f4a54f47d77408b2ab9b6588caf06407@full": {
@@ -596,8 +595,8 @@
             272.26910400390625,
             277.72222900390625
           ],
-          "jvm_time_over_jolt": 10.785592432119083,
-          "jvm_memory_over_jolt": 8.802953648595663,
+          "jvm_time_over_jolt": 11.2221951848449,
+          "jvm_memory_over_jolt": 9.025916569558957,
           "processes_meeting_both_targets": 0
         },
         "1": {
@@ -615,9 +614,9 @@
             235.34720611572266,
             235.45660400390625
           ],
-          "jvm_time_over_jolt": 10.389111778626342,
-          "jvm_memory_over_jolt": 10.277556637948472,
-          "processes_meeting_both_targets": 3
+          "jvm_time_over_jolt": 10.80966492204169,
+          "jvm_memory_over_jolt": 10.537868590031536,
+          "processes_meeting_both_targets": 4
         }
       }
     },
@@ -638,8 +637,8 @@
             274.3932342529297,
             271.9870071411133
           ],
-          "jvm_time_over_jolt": 10.744285990296287,
-          "jvm_memory_over_jolt": 8.953522251178386,
+          "jvm_time_over_jolt": 11.17921665070834,
+          "jvm_memory_over_jolt": 9.180298802972573,
           "processes_meeting_both_targets": 0
         },
         "1": {
@@ -657,9 +656,9 @@
             235.45616912841797,
             239.84681701660156
           ],
-          "jvm_time_over_jolt": 9.901616974584906,
-          "jvm_memory_over_jolt": 10.386680900284192,
-          "processes_meeting_both_targets": 0
+          "jvm_time_over_jolt": 10.302436239242683,
+          "jvm_memory_over_jolt": 10.649756772893207,
+          "processes_meeting_both_targets": 4
         },
         "2": {
           "median_s": 4.887849,
@@ -676,9 +675,9 @@
             244.12744903564453,
             243.81556701660156
           ],
-          "jvm_time_over_jolt": 10.041531266207283,
-          "jvm_memory_over_jolt": 10.020689031460218,
-          "processes_meeting_both_targets": 2
+          "jvm_time_over_jolt": 10.448014286959356,
+          "jvm_memory_over_jolt": 10.274494990881081,
+          "processes_meeting_both_targets": 4
         },
         "4": {
           "median_s": 4.8339894999999995,
@@ -695,8 +694,8 @@
             256.67494201660156,
             256.26866912841797
           ],
-          "jvm_time_over_jolt": 10.153412322885684,
-          "jvm_memory_over_jolt": 9.488606449607438,
+          "jvm_time_over_jolt": 10.564424309258431,
+          "jvm_memory_over_jolt": 9.728935717978983,
           "processes_meeting_both_targets": 0
         }
       },
@@ -716,8 +715,8 @@
             277.0032043457031,
             271.26912689208984
           ],
-          "jvm_time_over_jolt": 11.199883111725145,
-          "jvm_memory_over_jolt": 8.917287248674509,
+          "jvm_time_over_jolt": 11.653256426873293,
+          "jvm_memory_over_jolt": 9.143146033282603,
           "processes_meeting_both_targets": 0
         },
         "1": {
@@ -735,8 +734,8 @@
             239.83160400390625,
             234.76908111572266
           ],
-          "jvm_time_over_jolt": 10.38916235748938,
-          "jvm_memory_over_jolt": 10.278906308899701,
+          "jvm_time_over_jolt": 10.809717548346347,
+          "jvm_memory_over_jolt": 10.539252445710943,
           "processes_meeting_both_targets": 4
         },
         "2": {
@@ -754,9 +753,9 @@
             242.33158111572266,
             250.31597900390625
           ],
-          "jvm_time_over_jolt": 10.53570742145952,
-          "jvm_memory_over_jolt": 9.961671152729908,
-          "processes_meeting_both_targets": 2
+          "jvm_time_over_jolt": 10.9621947832872,
+          "jvm_memory_over_jolt": 10.21398229584751,
+          "processes_meeting_both_targets": 4
         },
         "4": {
           "median_s": 4.5898905,
@@ -773,9 +772,9 @@
             249.86283111572266,
             248.78470611572266
           ],
-          "jvm_time_over_jolt": 10.69338986583667,
-          "jvm_memory_over_jolt": 9.810592219279659,
-          "processes_meeting_both_targets": 0
+          "jvm_time_over_jolt": 11.1262602418293,
+          "jvm_memory_over_jolt": 10.059076805806967,
+          "processes_meeting_both_targets": 4
         }
       }
     },
@@ -796,9 +795,9 @@
             234.47179412841797,
             235.50304412841797
           ],
-          "jvm_time_over_jolt": 9.867063754617506,
-          "jvm_memory_over_jolt": 10.396337991512398,
-          "processes_meeting_both_targets": 0
+          "jvm_time_over_jolt": 10.266484298616382,
+          "jvm_memory_over_jolt": 10.659658460805005,
+          "processes_meeting_both_targets": 4
         },
         "2": {
           "median_s": 4.909936,
@@ -815,9 +814,9 @@
             247.00304412841797,
             245.78429412841797
           ],
-          "jvm_time_over_jolt": 9.996360147667913,
-          "jvm_memory_over_jolt": 9.948077442756047,
-          "processes_meeting_both_targets": 0
+          "jvm_time_over_jolt": 10.401014633286463,
+          "jvm_memory_over_jolt": 10.200044281745344,
+          "processes_meeting_both_targets": 4
         }
       },
       "4fce7e4c81d0512b6a0a5a8d886bae1a37b0c10d@full": {
@@ -836,8 +835,8 @@
             239.19095611572266,
             239.76912689208984
           ],
-          "jvm_time_over_jolt": 10.34913972918042,
-          "jvm_memory_over_jolt": 10.213852516068622,
+          "jvm_time_over_jolt": 10.768074796729282,
+          "jvm_memory_over_jolt": 10.47255095777111,
           "processes_meeting_both_targets": 4
         },
         "2": {
@@ -855,9 +854,9 @@
             251.90970611572266,
             244.89410400390625
           ],
-          "jvm_time_over_jolt": 10.49146772379035,
-          "jvm_memory_over_jolt": 9.906510965370725,
-          "processes_meeting_both_targets": 1
+          "jvm_time_over_jolt": 10.91616425457155,
+          "jvm_memory_over_jolt": 10.1574250005419,
+          "processes_meeting_both_targets": 3
         }
       }
     }
@@ -1023,8 +1022,10 @@
           234.47179412841797,
           235.50304412841797
         ],
-        "both": 0,
-        "total": 8
+        "both": 8,
+        "total": 8,
+        "jvm_time_over_jolt": 10.284132167337027,
+        "jvm_memory_over_jolt": 10.653290977606696
       },
       "2": {
         "median_s": 4.9008755,
@@ -1049,8 +1050,10 @@
           247.00304412841797,
           245.78429412841797
         ],
-        "both": 2,
-        "total": 8
+        "both": 8,
+        "total": 8,
+        "jvm_time_over_jolt": 10.420243522713443,
+        "jvm_memory_over_jolt": 10.224735125950458
       }
     },
     "4fce7e4c81d0512b6a0a5a8d886bae1a37b0c10d@full": {
@@ -1078,7 +1081,9 @@
           239.76912689208984
         ],
         "both": 8,
-        "total": 8
+        "total": 8,
+        "jvm_time_over_jolt": 10.808687996309644,
+        "jvm_memory_over_jolt": 10.47255095777111
       },
       "2": {
         "median_s": 4.671932,
@@ -1103,8 +1108,10 @@
           251.90970611572266,
           244.89410400390625
         ],
-        "both": 3,
-        "total": 8
+        "both": 7,
+        "total": 8,
+        "jvm_time_over_jolt": 10.930877458083723,
+        "jvm_memory_over_jolt": 10.160961546780568
       }
     }
   },
@@ -1127,5 +1134,251 @@
     }
   },
   "all_JOB_answers": 19662,
-  "retail_and_generated_answers": 1640
+  "retail_and_generated_answers": 1640,
+  "jvm_commit": "fc56446e29e0384e4ce5e373c29b6c524c263255",
+  "previous_control_report_commit": "9c36535831dee337a86713133a61629db846dc79",
+  "control_measurements": {
+    "date": "2026-12-07",
+    "timezone": "Asia/Tokyo",
+    "host": {
+      "cpu": "Apple M4 Pro",
+      "cores": 14,
+      "ram_bytes": 25769803776,
+      "os": "27.0.1",
+      "arch": "arm64",
+      "java": "openjdk version \"25.0.4.1\" 2026-08-18 LTS\nOpenJDK Runtime Environment Temurin-25.0.4.1+1 (build 25.0.4.1+1-LTS)\nOpenJDK 64-Bit Server VM Temurin-25.0.4.1+1 (build 25.0.4.1+1-LTS, mixed mode, sharing)",
+      "native": "jolt v0.8.33",
+      "compiler": "Apple clang version 21.0.0 (clang-2100.4.1.1)",
+      "time_zone": "Asia/Tokyo"
+    },
+    "sql_rows": 74190187,
+    "sql_tables": 21,
+    "source_sql_sha256": "d4e5bc06ea7a5811fca7b2498435f038605248868d6e7bec796bd4e5554134cf",
+    "previous_jolt_measurement_report": "b6ff791796211a91df99297cb35ac4972f1c6148",
+    "jolt_output_window": [
+      "2026-12-07T17:06:26.630376+09:00",
+      "2026-12-07T17:10:56.390006+09:00"
+    ],
+    "jvm": {
+      "commit": "fc56446e29e0384e4ce5e373c29b6c524c263255",
+      "java": "openjdk version \"25.0.4.1\" 2026-08-18 LTS\nOpenJDK Runtime Environment Temurin-25.0.4.1+1 (build 25.0.4.1+1-LTS)\nOpenJDK 64-Bit Server VM Temurin-25.0.4.1+1 (build 25.0.4.1+1-LTS, mixed mode, sharing)",
+      "retained_processes": 4,
+      "warmup_processes": 1,
+      "query_seconds": 51.068316184500006,
+      "peak_footprint_MiB": 2507.966938018799,
+      "peak_RSS_MiB": 7274.703125,
+      "individual_query_s": [
+        53.026423995,
+        58.880088794,
+        49.110208374,
+        48.52562708
+      ],
+      "individual_footprint_MiB": [
+        2504.9669036865234,
+        2510.966972351074,
+        2190.06063079834,
+        2672.5138931274414
+      ],
+      "exact_answers_including_warmup": 565,
+      "process_finishes": {
+        "jvm-warm": "2026-12-07T17:19:56.979601+09:00",
+        "jvm-round1": "2026-12-07T17:20:56.458003+09:00",
+        "jvm-round2": "2026-12-07T17:22:02.468438+09:00",
+        "jvm-round3": "2026-12-07T17:22:58.127854+09:00",
+        "jvm-round4": "2026-12-07T17:23:53.078386+09:00"
+      }
+    },
+    "postgres": {
+      "version": "18.6",
+      "query_s": 155.390412,
+      "peak_footprint_MiB": 998.8338012695312,
+      "peak_RSS_MiB": 1000.28125,
+      "retained_answers": 113,
+      "retained_processes": 1,
+      "start": "2026-12-07T17:26:13.070582+09:00",
+      "end": "2026-12-07T17:28:48.573177+09:00",
+      "settings": {
+        "version": "PostgreSQL 18.6 (Homebrew) on aarch64-apple-darwin27.0.0, compiled by Apple clang version 21.0.0 (clang-2100.3.34.2), 64-bit",
+        "version_num": "180006",
+        "collation": "C",
+        "shared_buffers": "128MB",
+        "work_mem": "4MB",
+        "parallel_per_gather": "2",
+        "effective_cache_size": "4GB",
+        "jit": "on",
+        "jit_available": false,
+        "default_statistics_target": "100",
+        "io_method": "worker",
+        "autovacuum": "on"
+      },
+      "maintenance_before": {
+        "busy": 0,
+        "vacuums": 15,
+        "analyzes": 16
+      },
+      "maintenance_after": {
+        "busy": 0,
+        "vacuums": 15,
+        "analyzes": 16
+      }
+    },
+    "sqlite": {
+      "version": "3.51.1",
+      "driver": "sqlite-jdbc 3.51.1.0",
+      "start": "2026-12-07T17:42:48.364525+09:00",
+      "end": "2026-12-07T17:56:27.802381+09:00",
+      "query_s_or_lower_bound": 818.526831,
+      "peak_footprint_MiB": 117.00171661376953,
+      "peak_RSS_MiB": 1078.265625,
+      "retained_processes": 1,
+      "timeout_seconds": 60,
+      "retained_completed": 104,
+      "retained_matching": 95,
+      "timeouts": [
+        "8c",
+        "8d",
+        "10c",
+        "15c",
+        "15d",
+        "23a",
+        "23b",
+        "23c",
+        "28c"
+      ],
+      "different": [
+        "9a",
+        "9c",
+        "13b",
+        "17d",
+        "19a",
+        "19c",
+        "24a",
+        "24b",
+        "29c"
+      ],
+      "case_sensitive_confirmed": 9
+    },
+    "matching_across_all_four": {
+      "query_count": 95,
+      "queries": [
+        "1a",
+        "1b",
+        "1c",
+        "1d",
+        "2a",
+        "2b",
+        "2c",
+        "2d",
+        "3a",
+        "3b",
+        "3c",
+        "4a",
+        "4b",
+        "4c",
+        "5a",
+        "5b",
+        "5c",
+        "6a",
+        "6b",
+        "6c",
+        "6d",
+        "6e",
+        "6f",
+        "7a",
+        "7b",
+        "7c",
+        "8a",
+        "8b",
+        "9b",
+        "9d",
+        "10a",
+        "10b",
+        "11a",
+        "11b",
+        "11c",
+        "11d",
+        "12a",
+        "12b",
+        "12c",
+        "13a",
+        "13c",
+        "13d",
+        "14a",
+        "14b",
+        "14c",
+        "15a",
+        "15b",
+        "16a",
+        "16b",
+        "16c",
+        "16d",
+        "17a",
+        "17b",
+        "17c",
+        "17e",
+        "17f",
+        "18a",
+        "18b",
+        "18c",
+        "19b",
+        "19d",
+        "20a",
+        "20b",
+        "20c",
+        "21a",
+        "21b",
+        "21c",
+        "22a",
+        "22b",
+        "22c",
+        "22d",
+        "25a",
+        "25b",
+        "25c",
+        "26a",
+        "26b",
+        "26c",
+        "27a",
+        "27b",
+        "27c",
+        "28a",
+        "28b",
+        "29a",
+        "29b",
+        "30a",
+        "30b",
+        "30c",
+        "31a",
+        "31b",
+        "31c",
+        "32a",
+        "32b",
+        "33a",
+        "33b",
+        "33c"
+      ],
+      "sums_of_per_query_seconds": {
+        "jolt": 3.6786415000000003,
+        "jvm": 43.4912388985,
+        "postgres": 137.40041200000002,
+        "sqlite": 197.411376
+      }
+    },
+    "jolt_answers_cross_checked_with_fresh_jvm": 1356,
+    "report_before_refresh": {
+      "report_commit": "b6ff791796211a91df99297cb35ac4972f1c6148",
+      "jvm_seconds": 49.081488558000004,
+      "jvm_peak_physical_footprint_MiB": 2446.0138244628906,
+      "target_seconds": 4.9081488558,
+      "target_peak_MiB": 244.60138244628905,
+      "postgres": {
+        "query_s_or_lower_bound": 172.430359,
+        "peak_footprint_MiB": 999.8493576049805
+      },
+      "sqlite": {
+        "query_s_or_lower_bound": 846.09386,
+        "peak_footprint_MiB": 115.67354583740234
+      }
+    }
+  }
 }
