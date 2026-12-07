@@ -1276,7 +1276,7 @@ struct Plan {
       if (f.entity())
         project([](auto id) { return id; });
       else if (direct_reference(g, f))
-        project([&](auto id) { return f.col->raw(id); });
+        project([&reference = f](auto id) { return reference.col->raw(id); });
       else
         project([&](auto id) { return joinval(field, id); });
       if (found == domains.end() || next.count < found->second.count) {
