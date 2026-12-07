@@ -216,9 +216,8 @@ builds and JVM Datalevin. The charts also show the archived PostgreSQL 18.6 and
 SQLite 3.51.1 measurements from the same host, with each series dated.
 [Four-engine charts and measurements](results/2026-12-07-job-followup/README.md)
 
-The next Jolt-only run measures packed reference scans and join-domain publication on
-all 113 queries. It reuses the dated JVM, PostgreSQL and SQLite measurements.
-[Latest JOB measurements and charts](results/2026-12-07-job-operators/README.md)
+Two subsequent Jolt-only experiments kept the same JVM control. The first measured packed reference scans and join-domain publication. The second tested selective cast joins, reference indexes reused after reopen, and candidate spill. Jolt `20dff38b` ran all 113 queries in **7.032 s** against **49.081 s** for JVM `fc56446e`.
+[Packed scans and join domains](results/2026-12-07-job-operators/README.md) · [Latest measurements, memory and graphs](results/2026-12-07-job-joins-mapped/README.md)
 
 PostgreSQL was faster on 5c in both passes (76 ms versus 84 and 86 ms for
 Datalevin). Its other three wins on average, 12b, 27b and 32a, changed winner

@@ -2890,6 +2890,102 @@
         "result": "84fa1e5d took 7.923 s, 602c73e4 took 7.200 s, 53e8f253 took 7.743 s and deeedae5 took 7.014 s. Both operators reduced elapsed time together in eight of eight paired rounds (11.5% median-suite improvement). Final portable b685f6d7 took 7.003 s fresh and 5.912 s retained, with 0.428 GiB median peak physical footprint. Archived original JVM fc56446e took 49.081 s and 2.389 GiB. Integrated engine code and tests on codex/jolt-port. No other engine was benchmarked."
       },
       "verification": "Confirmed all 113 public queries against the saved JVM answers in every production pass. Verified balanced positions and predecessors, dated archived controls, checksums, both per-query tables, 100 ms process samples, chart labels and the final C++17 build. The report and all six chart files regenerated exactly from the 341-member archive."
+    },
+    {
+      "id": "JOLT-110",
+      "parent": "JOLT-109",
+      "role": "sol",
+      "state": "done",
+      "requires": [
+        "JOLT-109"
+      ],
+      "title": "Choose selective joins before broad cast-info and movie-info scans",
+      "paths": [
+        "examples/jolt/full/query.cpp",
+        "examples/jolt/full/join_order*.hpp",
+        "examples/jolt/full/test*",
+        "examples/jolt/test/*",
+        "examples/jolt/full/ref_access.hpp"
+      ],
+      "accept": "Use a live Jolt REPL over reopened revision 21 to explain high-work cast-info and movie-info cases. Implement a general, bounded join-order improvement when measured evidence supports it. Preserve semantics for sparse, missing and optional fields, cycles and shared variables. Record candidate or group order changes, correctness against the 113 saved JVM results, time and regressions. Only run Jolt.",
+      "evidence": {
+        "paths": [
+          "examples/jolt/full/query.cpp",
+          "examples/jolt/full/test_job_plan.cpp",
+          "examples/jolt/full/ref_access.hpp",
+          "examples/jolt/full/test_job_sparse_ref.cpp"
+        ],
+        "check": "Jolt v0.8.33 public d/q against private copied reopened revision-21 IMDb, two original-order passes per retained candidate and baseline recheck, all 452 results matched frozen JVM rows; final selected group trace and focused C++17 Plan test passed. No Java engine runs.",
+        "result": "Commit b0559e4585dbc28dd0fceee9bdcb509e7a697319 in codex/jolt-110-job-order. Bounded sample of mandatory string-IN producer delays broad one-literal leaves, reducing original-order retained 18c 209.769→166.916 ms, 25a 128.345→80.178, 25c 154.237→110.774; retained suite 6.002→5.829 s, largest measured slowdown 31c +10.435 ms. Name visits from 2,701,134 to 12,574 / 1,702 / 4,917 with same answers. Tested movie-info alternatives rejected on timing. Full evidence /private/tmp/datalevin-job-joins-mapped-m8ncbjpn/sol-evidence/finding.md. Additional commit c9b3b37d6643e4fb294c4263720767ec4ac01f1c chooses a more selective exact reference anchor after a bounded sample. In original registry order the worker verified all 226 fresh and retained answers. 10a/10b exact movie posting candidates reduced from 12,670,962 role-range checks each to 78,030/17,218. A separate speculative charge under the existing memory ceiling protects an ordinary 30a posting build. The first 19a pass inherited role-range index setup."
+      },
+      "verification": "Verified the two commits b0559e45 and c9b3b37d on the Jolt branch. Independently compiled and ran test_job_plan and test_job_sparse_ref under strict C++17, and reopened revision 21 in a fresh Jolt REPL to check 8c, 10a, 10b, 13d, 19a and 30a against the saved JVM answers. The full component and combined comparison is JOLT-112."
+    },
+    {
+      "id": "JOLT-111",
+      "parent": "JOLT-109",
+      "role": "luna",
+      "state": "done",
+      "requires": [
+        "JOLT-109"
+      ],
+      "title": "Map reusable reference indexes and reduce the remaining charged footprint",
+      "paths": [
+        "examples/jolt/full/*",
+        "examples/jolt/parity/transactional-job/*",
+        "src/datalevin/jolt/*",
+        "src/datalevin/core.jolt",
+        "examples/jolt/test/*"
+      ],
+      "accept": "Use the Jolt REPL and the 179.2 MiB exploratory mapped-index result. Implement an optional or automatic snapshot-correct file-backed reference-directory path with safe fallback for existing stores and concurrent readers. Include index preparation and reopen behavior, disk cost and validity across commits to the database. Investigate the further circa 22 MiB of charged-memory savings with comparable query behavior. Verify real d/q results against saved JVM answers, track footprint and RSS separately, and report the tradeoffs. Only run Jolt. Coordinate overlapping query.cpp edits with Sol.",
+      "evidence": {
+        "paths": [
+          "examples/jolt/full/ref_access.hpp",
+          "examples/jolt/full/test_ref_index.cpp",
+          "examples/jolt/full/prepare-ref-index",
+          "src/datalevin/jolt/transactional_columns.jolt",
+          "src/datalevin/core.jolt"
+        ],
+        "check": "Two fresh public Jolt REPL sessions, three 113-query passes each against the saved JVM answers, unchanged sidecar identity and C++17 regression passed.",
+        "result": "6e1281b9 binds aligned, checksummed reference directories to the reader snapshot. Six sidecars total 187,930,872 bytes. Luna measured 234.2 MiB peak charged memory with a 1 MiB candidate budget after reopening."
+      },
+      "verification": "Verified six actual mappings in live public read transactions at 8fa4cd79 and 20dff38b with 113/113 JVM matches each. Separately verified 452 answers while preparing and reopening the same six files with identical hashes and inodes. The unidentified-source regression protects private fallback."
+    },
+    {
+      "id": "JOLT-112",
+      "parent": "JOLT-109",
+      "role": "coordinator",
+      "state": "done",
+      "requires": [
+        "JOLT-110",
+        "JOLT-111"
+      ],
+      "title": "Compare both experiments across the 113 original JOB queries and saved JVM controls",
+      "paths": [
+        "benchmarks/JOB-bench/results/2026-12-07-job-joins-mapped/*",
+        "benchmarks/JOB-bench/results/2026-12-06-four-engines/jolt-jvm-design.md",
+        "benchmarks/JOB-bench/README.md",
+        "README.md",
+        "examples/jolt/board.json"
+      ],
+      "accept": "Remeasure only Jolt. Verify all public d/q results on reopened full IMDb against the archived JVM oracle, using per-commit fresh and same-handle runs and representative component controls. Report per-query and whole-suite time, peak charged memory, RSS, index disk and preparation cost, and explicit progress toward both 10× targets against JVM fc56446e. Reference exact SHAs and publish the updated chart.",
+      "evidence": {
+        "paths": [
+          "benchmarks/JOB-bench/results/2026-12-07-job-joins-mapped/README.md",
+          "benchmarks/JOB-bench/results/2026-12-07-job-joins-mapped/per-query.csv",
+          "benchmarks/JOB-bench/results/2026-12-07-job-joins-mapped/retained-per-query.csv",
+          "benchmarks/JOB-bench/results/2026-12-07-job-joins-mapped/memory-budget-per-query.csv",
+          "benchmarks/JOB-bench/results/2026-12-07-job-joins-mapped/summary.json",
+          "benchmarks/JOB-bench/results/2026-12-07-job-joins-mapped/memory-budget.json",
+          "benchmarks/JOB-bench/results/2026-12-07-job-joins-mapped/job-family-latency.svg",
+          "benchmarks/JOB-bench/results/2026-12-07-job-joins-mapped/job-query-latency.svg",
+          "benchmarks/JOB-bench/results/2026-12-07-job-joins-mapped/job-targets.svg",
+          "benchmarks/JOB-bench/results/2026-12-07-job-joins-mapped/captures.tar.gz",
+          "benchmarks/JOB-bench/results/2026-12-06-four-engines/jolt-jvm-design.md"
+        ],
+        "check": "All 113 original forms across 44 component/combined passes and 14 budget passes matched the archived JVM oracle at fc56446e. Independent native EDN checks, macOS sampled peaks and kernel counters, held-open live mappings, index file SHA-256 checks and per-query chart validation passed.",
+        "result": "Jolt 20dff38b median across eight fresh processes: 7.032 s, 274.2 MiB charged. Four fresh processes with a 1 MiB candidate budget: 7.388 s, 236.2 MiB. Each prepared index directory used 187930720 bytes. Saved JVM fc56446e: 49.081 s."
+      },
+      "verification": "Validated 6,554 original-order answers across both experiments, all archived control columns, native library digests, the capture manifest, and all four refreshed charts."
     }
   ]
 }
