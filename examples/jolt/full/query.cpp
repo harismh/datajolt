@@ -1260,8 +1260,25 @@ struct Plan {
     for (auto &[var, f] : g.joins) {
       Bits next;
       const auto field = f;
-      g.candidates.each([&](auto id) { next.add(joinval(field, id)); });
       auto found = domains.find(var);
+      auto project = [&](auto value) {
+        if (found != domains.end() && found->second.count) {
+          // Every survivor passed this domain constraint. Once projection has
+          // seen all input keys, this field's output cannot grow.
+          const auto limit = found->second.count;
+          g.candidates.any([&](auto id) {
+            next.add(value(id));
+            return next.count == limit;
+          });
+        } else
+          g.candidates.each([&](auto id) { next.add(value(id)); });
+      };
+      if (f.entity())
+        project([](auto id) { return id; });
+      else if (direct_reference(g, f))
+        project([&](auto id) { return f.col->raw(id); });
+      else
+        project([&](auto id) { return joinval(field, id); });
       if (found == domains.end() || next.count < found->second.count) {
         domains[var] = std::move(next);
         narrowed.push_back(var);
