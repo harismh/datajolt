@@ -622,10 +622,6 @@ class RefAccess {
   size_t directory_bytes = 0;
   size_t mapped_directory_bytes = 0, built_directory_bytes = 0;
   std::map<const Column *, std::unique_ptr<RefDirectory>> directories;
-  fs::path index_workspace() const {
-    const char *path = std::getenv("DATALEVIN_JOLT_REF_INDEX_DIR");
-    return path && *path ? fs::path(path) : fs::path{};
-  }
   const RefDirectory *directory(const Column &c,
                                 const std::vector<uint32_t> &keys) {
     std::lock_guard<std::mutex> guard(lock);
@@ -651,7 +647,7 @@ class RefAccess {
     // the immutable column available for a range scan.
     std::unique_ptr<RefDirectory> built;
     try {
-      built = std::make_unique<RefDirectory>(c, index_workspace());
+      built = std::make_unique<RefDirectory>(c, c.reference_directory);
     } catch (const std::bad_alloc &) {
       return nullptr;
     }
@@ -803,7 +799,7 @@ class RefAccess {
     }
   }
   fs::path zone_path(const Column &c) const {
-    const auto workspace = index_workspace();
+    const auto &workspace = c.reference_directory;
     if (workspace.empty() || (c.snapshot_identity.empty() &&
         (!c.values.identity.valid || !c.present.identity.valid)))
       return {};

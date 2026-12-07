@@ -24,15 +24,22 @@ inline void require(bool ok, const std::string &msg) {
     throw std::runtime_error(msg);
 }
 
+inline fs::path reference_index_directory(fs::path store, bool single_file = false) {
+  return single_file ? store.concat(".jolt-ref-index") : store / "jolt-ref-index";
+}
+
 struct BlobSource {
   fs::path directory;
+  fs::path reference_directory;
   std::string snapshot_identity;
   std::function<std::string_view(std::string_view)> borrow;
 
-  explicit BlobSource(fs::path directory) : directory(std::move(directory)) {}
+  explicit BlobSource(fs::path dir)
+      : directory(std::move(dir)), reference_directory(reference_index_directory(directory)) {}
   explicit BlobSource(std::function<std::string_view(std::string_view)> borrow,
-                      std::string snapshot_identity = {})
-      : snapshot_identity(std::move(snapshot_identity)), borrow(std::move(borrow)) {}
+                      std::string snapshot_identity = {}, fs::path index_dir = {})
+      : reference_directory(std::move(index_dir)),
+        snapshot_identity(std::move(snapshot_identity)), borrow(std::move(borrow)) {}
 };
 
 struct FileIdentity {
@@ -116,6 +123,7 @@ struct Column {
   Mapping values, present;
   std::vector<std::pair<uint64_t, uint64_t>> sparse_values;
   const Mapping *strings = nullptr;
+  fs::path reference_directory;
   std::string snapshot_identity;
   Column(std::string n, char t, std::vector<std::pair<uint64_t, uint64_t>> rows)
       : name(std::move(n)), type(t), value_bytes(8), lo(rows.empty() ? 0 : rows.front().first),
@@ -131,7 +139,7 @@ struct Column {
       : name(std::move(n)), type(t), value_bytes(bytes), lo(l), hi(h), count(c),
         values(source, std::to_string(a) + ".v"),
         present(source, std::to_string(a) + ".b"),
-        snapshot_identity(source.snapshot_identity) {
+        reference_directory(source.reference_directory), snapshot_identity(source.snapshot_identity) {
     require(valid_value_width(type, value_bytes), "Invalid value width in " + name);
     require(hi >= lo && (!count || hi - lo < UINT64_MAX),
             "Invalid entity domain in " + name);

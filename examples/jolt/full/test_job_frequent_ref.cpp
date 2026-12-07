@@ -29,7 +29,7 @@ int main() {
   group.hi = base + width - 3;
   group.required.push_back(&ref);
   group.joins.emplace("key", Field(&ref));
-  group.candidates.set_extent(group.lo, group.hi, store.candidate_bytes);
+  group.candidates.set_extent(group.lo, group.hi);
   Plan::Domains domains;
   domains["key"].add(key);
   plan.filter(group, domains, true);

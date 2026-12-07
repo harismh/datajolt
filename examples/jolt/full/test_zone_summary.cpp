@@ -39,9 +39,12 @@ struct ZoneHeaderCompat {
   uint64_t payload_offset, payload_bytes, payload_checksum;
   FileIdentity values, presence;
 };
-Receipt query_file(const fs::path &dir, const std::string &name = ":fact/ref") {
+Receipt query_file(const fs::path &dir, const std::string &name = ":fact/ref",
+                   const fs::path &index_dir = {}) {
   Column column(BlobSource(dir), 0, name, 'r', 4, base, base + width - 1,
                 width);
+  if (!index_dir.empty())
+    column.reference_directory = index_dir;
   RefAccess access;
   std::vector<uint64_t> rows;
   access.visit(column, base, base + width - 1, keys,
@@ -93,9 +96,8 @@ int main() {
   auto root = fs::temp_directory_path() /
       ("dtlv-zone-summary-" + std::to_string(::getpid()));
   auto source = root / "columns";
-  auto workspace = root / "indexes";
+  auto workspace = reference_index_directory(source);
   fs::create_directories(source);
-  ::setenv("DATALEVIN_JOLT_REF_INDEX_DIR", workspace.c_str(), 1);
   auto expected = std::vector<uint64_t>{base + 1, base + 1025};
   auto values = ordinary_values();
   auto present = ordinary_presence();
@@ -110,10 +112,8 @@ int main() {
   fs::create_directories(stable_b);
   fs::create_directories(rdi_a);
   fs::create_directories(rdi_b);
-  ::setenv("DATALEVIN_JOLT_REF_INDEX_DIR", stable_a.c_str(), 1);
-  assert(query_file(source, ":fact/stable").built == expected_bytes);
-  ::setenv("DATALEVIN_JOLT_REF_INDEX_DIR", stable_b.c_str(), 1);
-  assert(query_file(source, ":fact/stable").built == expected_bytes);
+  assert(query_file(source, ":fact/stable", stable_a).built == expected_bytes);
+  assert(query_file(source, ":fact/stable", stable_b).built == expected_bytes);
   assert(file_bytes(only_extension(stable_a, ".zone")) ==
          file_bytes(only_extension(stable_b, ".zone")));
   Column stable_column_a(BlobSource(source), 0, ":fact/stable-rdi", 'r', 4,
@@ -132,14 +132,12 @@ int main() {
                offsetof(ZoneHeaderCompat, values) + offsetof(FileIdentity, reserved));
   set_reserved(only_extension(rdi_a, ".rdi2"),
                offsetof(RefDirectory::Header, values) + offsetof(FileIdentity, reserved));
-  ::setenv("DATALEVIN_JOLT_REF_INDEX_DIR", stable_a.c_str(), 1);
-  auto legacy_zone = query_file(source, ":fact/stable");
+  auto legacy_zone = query_file(source, ":fact/stable", stable_a);
   assert(legacy_zone.matches == expected && legacy_zone.mapped == expected_bytes);
   Column legacy_column(BlobSource(source), 0, ":fact/stable-rdi", 'r', 4,
                        base, base + width - 1, width);
   RefDirectory legacy_directory(legacy_column, rdi_a);
   assert(legacy_directory.mapped_file() && legacy_directory.page_format);
-  ::setenv("DATALEVIN_JOLT_REF_INDEX_DIR", workspace.c_str(), 1);
 
   // First use builds and publishes. A fresh RefAccess maps the same file.
   auto first = query_file(source);
@@ -210,10 +208,8 @@ int main() {
 
   // Independent processes may publish the same immutable summary concurrently.
   auto concurrent_source = root / "concurrent";
-  auto concurrent_index = root / "concurrent-indexes";
   fs::create_directories(concurrent_source);
   write_column(concurrent_source, ordinary_values(), ordinary_presence());
-  ::setenv("DATALEVIN_JOLT_REF_INDEX_DIR", concurrent_index.c_str(), 1);
   std::vector<std::thread> threads;
   std::atomic<bool> good{true};
   for (size_t i = 0; i < 8; ++i)
@@ -238,7 +234,7 @@ int main() {
       return std::string_view(reinterpret_cast<const char *>(raw_values.data()),
                               raw_values.size() * sizeof(uint32_t));
     return std::string_view(reinterpret_cast<const char *>(bitmap.data()), bitmap.size());
-  }, snapshot_column_identity(false, {}, "column/21/"));
+  }, snapshot_column_identity(false, {}, "column/21/"), workspace);
   Column no_identity(borrowed, 0, ":fact/no-identity", 'r', 4, base,
                      base + width - 1, width);
   RefAccess borrowed_access;
@@ -249,5 +245,4 @@ int main() {
          borrowed_access.mapped_zone_summary_bytes() == 0);
 
   fs::remove_all(root);
-  ::unsetenv("DATALEVIN_JOLT_REF_INDEX_DIR");
 }

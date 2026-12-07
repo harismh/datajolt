@@ -1,4 +1,4 @@
-(ns ordered-min-fixture
+(ns minimum-fixture
   (:require [clojure.edn :as edn]
             [datalevin.core :as d]))
 
@@ -37,7 +37,7 @@
   (let [{:keys [facts schema]} (edn/read-string (slurp (str root "/manifest.edn")))]
     (with-open [conn (d/create-conn (str root "/store") schema {:wal? false})]
       (assert (= facts (:facts (d/fill-transactional-columns! conn (str root "/columns") facts))))))
-  (println "ORDERED-MINIMUM-FIXTURE-SEEDED"))
+  (println "MINIMUM-FIXTURE-SEEDED"))
 
 (defn check! [root]
   (doseq [phase [:opened :reopened]]
@@ -55,7 +55,7 @@
                 error (try (d/q broken db) nil (catch Exception e (ex-message e)))]
             (assert (= "Invalid subs arguments" error) (pr-str error))
             (assert (= [["A" -20]] (vec (d/q cycle-min db)))))))))
-  (println "ORDERED-MINIMUM-FIXTURE-VERIFIED"))
+  (println "MINIMUM-FIXTURE-VERIFIED"))
 
 (defn snapshot! [root]
   (let [store (str root "/store")
@@ -71,4 +71,4 @@
             (assert (= prior (vec (d/q cycle-min pinned))))))
         (assert (= prior (vec (d/q cycle-min old))))
         (assert (= current (vec (d/q cycle-min (d/db peer))))))))
-  (println "ORDERED-MINIMUM-SNAPSHOT-VERIFIED"))
+  (println "MINIMUM-SNAPSHOT-VERIFIED"))

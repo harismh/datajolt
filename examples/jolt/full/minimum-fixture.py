@@ -1,4 +1,4 @@
-"""Prepare typed facts for the ordered-MIN REPL probe."""
+"""Prepare typed facts for the minimum-join REPL checks."""
 from pathlib import Path
 from struct import pack
 import sys

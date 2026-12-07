@@ -165,13 +165,11 @@
   (println "REFERENCE-CHECK-PASSED"))
 
 (defn check-spill! [path usable?]
-  (with-open [db (bulk/open-db path)]
-    (if usable?
-      (doseq [[label query expected] cases]
-        (verify! [label :spill] expected (d/q query db)))
-      (do
-        (rejects! :spill-directory "Create candidate spill"
-                  #(d/q '[:find (min ?n) :where [?e :a/n ?n]] db))
-        (verify! :still-usable-after-spill-error '()
-                 (d/q '[:find (min ?v) :where [?e :part/empty ?v]] db)))))
+  (let [broad '[:find (min ?v) :where [?e :fact/scattered ?v]]
+        small '[:find (min ?v) :where [?e :dimension/selected ?v]]]
+    (with-open [db (bulk/open-db path)]
+      (if usable?
+        (verify! :spilled-reference-minimum [[1]] (d/q broad db))
+        (rejects! :spill-directory "Create candidate spill" #(d/q broad db)))
+      (verify! :same-handle-after-broad-query [[1]] (d/q small db))))
   (println "SPILL-CHECK-PASSED" usable?))

@@ -21,7 +21,7 @@ All 113 query means improved. The retained total improved **2.79×**. Query 6a f
 
 The baseline first pass across 6a's operators visited a 4,167,491-row person-name extent and a 36,244,344-row cast extent to retain two names and six cast rows. The engine now prioritizes groups with small known join domains. A bound entity can be addressed directly. A small reference domain can first skip 1,024-row blocks using their reference minima and maxima. For scattered values, an in-memory directory maps low reference bits to 16-bit row offsets within a 65,536-row tile. The evaluator rechecks the actual reference, presence and remaining query conditions on every candidate. Dense or optional references retain scan fallbacks. Validated percent-only LIKE patterns search ordered literal segments; a single-character wildcard uses the existing code-point matcher.
 
-The directory and ranges belong to the open immutable snapshot and contain no predicate results. Without a sidecar directory, both are built in memory on first use. With `DATALEVIN_JOLT_REF_INDEX_DIR`, validated per-column range summaries can also be reused after reopen; the range summaries for this corpus total about 2.44 MiB across 17 structures. The 256 MiB cap covers directory arrays; zone arrays are additional. A separate instrumented pass in the recorded query order allocated 238,905,954 bytes for eight directories and 2,866,448 bytes for 17 sets of block ranges. Building these took 0.235 s and 0.415 s respectively inside the queries that first requested them. The choice of which indexes exist and their build costs can change with query order.
+The directory and range summaries belong to a single snapshot. Jolt builds them when a query first needs them and can map them when the database reopens. In this early instrumented pass the executor allocated 238,905,954 bytes for eight reference directories and 2,866,448 bytes for 17 sets of ranges. Building them took 0.235 s and 0.415 s respectively inside the first queries that requested them. Query order can change which indexes a workload uses. [Current storage policy](#candidate-memory)
 
 The replay commands below also reproduce this benchmark. For the baseline use a checkout and library built from `f18aec83`, then use a separate process and output prefix for the optimized build. Both read the existing immutable snapshot. The [mapped-filter experiment](mapped-filter/README.md) records the separate native-region migration decision.
 
@@ -94,36 +94,23 @@ In a Jolt REPL started from `examples/jolt`, query the immutable snapshot direct
 ;; (["distributors"])
 ```
 
-### Optional persistent reference directories
+### Candidate memory
 
-Reference-to-row bucket directories and per-column min/max range summaries can be kept in a separate sidecar directory. Set `DATALEVIN_JOLT_REF_INDEX_DIR` before starting Jolt. The query path creates a directory only when a reference semijoin selects one and creates a range summary when a selected column needs block pruning; source columns and DLMDB files remain read-only. Sidecars include the column name and dimensions plus a snapshot identity (or stable source-file identity), payload bounds, and integrity checks. They are written through unique temporary files and atomic rename. On reopen, Jolt maps and validates matching data. A stale or damaged sidecar falls back to building the optional accelerator from the source column. If a borrowed source has no trustworthy identity, summaries remain process-local. Concurrent builders publish atomically, and readers use read-only mappings.
+The column executor uses **1 MiB per group of candidate rows**. A parallel scan charges its worker bitmap to the same group. When the candidates outgrow their allowance, Jolt streams the remaining work through an unlinked temporary file in the system temporary directory. A query can have several groups, and its process also holds columns and join keys. [Candidate storage](candidate_rows.hpp)
 
-Newly prepared `.rdi2` files checksum groups of 64 posting buckets and 4 KiB of row IDs at a time. A lookup validates its selected ranges before publishing any matches. Existing `.rdi` files remain readable with their tile checksums. The preparation tool reports disk bytes for both formats.
+### Reusing reference indexes
 
-For an immutable columns directory, prepare the eligible indexes explicitly:
+Open the database and run a query. As needed, Jolt builds reference-to-row indexes and summaries of the smallest and largest reference keys in each block. It saves them in `jolt-ref-index/` inside the database directory. For a single-file DLMDB environment, the adjacent directory is named `<database-file>.jolt-ref-index/`. Closing and reopening the same database lets the next process map these files automatically.
+
+The files identify the source column and snapshot. Concurrent builders publish by atomic rename. The reader validates a summary before use and checks the posting pages a lookup touches. Legacy `.rdi` files use tile checksums. Read-only deployments can use a matching cache that is already present. If the cache cannot be written or the snapshot has no stable identity, the query can build its lookups in memory. A database previously using a separate cache builds the files it needs in the new location on first use. Each revision has its own identity.
+
+For an immutable columns directory, this optional command prepares eligible reference indexes before the first query. Normal queries create their own range summaries.
 
 ```sh
-examples/jolt/full/prepare-ref-index "$WORK/imdb-columns" "$WORK/imdb-ref-index"
-DATALEVIN_JOLT_REF_INDEX_DIR="$WORK/imdb-ref-index" \
-  "$JOLT" repl
+examples/jolt/full/prepare-ref-index "$WORK/imdb-columns"
 ```
 
-For transactional databases, run the normal checked public `d/q` warm pass once with `DATALEVIN_JOLT_REF_INDEX_DIR` set. Indexes and range summaries are created lazily for columns selected by the workload. A later process on the same database and revision reuses those files; a new revision or a replaced database receives a distinct identity and builds its own sidecars when needed. Keeping the sidecar path stable is necessary for reuse. Remove old revision files when no readers need them. To explore a memory-oriented candidate-buffer setting without changing the default, set `DATALEVIN_JOLT_CANDIDATE_BYTES=1048576` alongside the index directory.
-
-If `DATALEVIN_JOLT_REF_INDEX_DIR` is unset, the existing in-memory accelerator and scan fallback are unchanged.
-
-Run `python3 examples/jolt/full/test_bulk.py` for a small independent cross-check. It rebuilds the native code and compares 21 queries against the ordinary Jolt DLMDB evaluator, including a cycle whose pairwise support admits a false witness, disconnected joins, UTF-16 minima, duplicate input rejection, malformed storage, and close/reopen ownership. A second 385,345-fact fixture checks 20 reordered public queries over clustered and scattered references, hash-bucket collisions, holes and tile boundaries.
-
-### Optional ordered minima
-
-Set `DATALEVIN_JOLT_ORDERED_MIN_DIR` to a writable directory and open a Jolt REPL in `examples/jolt`. Prepare the files once on the typed store’s immutable revision.
-
-```clojure
-(load-file "full/prepare-ordered-min.clj")
-(prepare-ordered-min/prepare! "/path/to/store")
-```
-
-Subsequent public queries using that directory can visit values in order and stop when each requested minimum has a complete join witness. The preparation records up to 256 scalar rows per eligible attribute plus exact reverse postings. `DATALEVIN_JOLT_ORDERED_MIN_REVERSE_BYTES` sets a total reverse-posting byte budget during preparation. Use a fresh directory for each preparation policy. A reader uses ordinary reduction when its requested files, ordering guarantees or witness budget do not suffice. [Preparation cost and workload results](../../../benchmarks/JOB-bench/results/2026-12-07-job-batched-ordered/README.md)
+Run `python3 examples/jolt/full/test_bulk.py` to compare 25 public queries with the ordinary Jolt DLMDB evaluator and exercise close/reopen ownership. A second, 963,291-fact fixture checks clustered and scattered references, hash-bucket collisions, holes, and tile boundaries. Its broad query spills at the fixed limit and its small query verifies that the same handle works after a scratch-file error.
 
 ## Jolt native regions for fact decoding and candidate filtering
 

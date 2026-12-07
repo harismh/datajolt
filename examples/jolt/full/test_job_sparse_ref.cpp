@@ -35,7 +35,7 @@ int main() {
   group.required.push_back(&reference);
   group.joins.emplace("a", Field(&reference));
   group.joins.emplace("b", Field(&reference));
-  group.candidates.set_extent(group.lo, group.hi, store.candidate_bytes);
+  group.candidates.set_extent(group.lo, group.hi);
   Plan::Domains domains;
   for (uint32_t key : {152, 153, 154, 155, 156})
     domains["a"].add(key);
@@ -62,7 +62,7 @@ int main() {
   scattered.hi = group.hi;
   scattered.required.push_back(&origin);
   scattered.joins.emplace("target", Field(&origin));
-  scattered.candidates.set_extent(scattered.lo, scattered.hi, store.candidate_bytes);
+  scattered.candidates.set_extent(scattered.lo, scattered.hi);
   Plan::Domains far_apart;
   for (uint32_t key : {1u, 152u, 90000000u, 100000000u, UINT32_MAX})
     far_apart["target"].add(key);

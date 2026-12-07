@@ -30,7 +30,7 @@ std::vector<uint64_t> scan(T first, T last, Field field, Bits domain,
   Group group;
   group.lo = base + 3;
   group.hi = base + width - 2;
-  group.candidates.set_extent(group.lo, group.hi, store.candidate_bytes);
+  group.candidates.set_extent(group.lo, group.hi);
   if (required)
     group.required.push_back(&ref);
   group.joins.emplace("a", field);

@@ -112,10 +112,11 @@ def reference_fixture(root, importer):
             out.write(struct.pack(">QBq", e, attr, v))
         for k in keys:
             put(k, 0, k)
-        for i in range(2 * 65536 + 17):
+        extent = 5 * 65536 + 17
+        for i in range(extent):
             entity = 200000 + i
             score = -i
-            has_score = 2 <= i < 2 * 65536 + 14 and i % 19 != 0
+            has_score = 2 <= i < extent - 3 and i % 19 != 0
             if has_score:
                 put(entity, 3, score)
             for col, ref in enumerate([1 + (i * 37) % 8192, 1 + i // 64]):
@@ -229,9 +230,8 @@ def run(args):
             if usable:
                 spill_dir.mkdir()
             flag = "true" if usable else "false"
-            probe = f'(load-file "full/test_bulk.clj")\n(bulk-test/check-spill! {json.dumps(str(store))} {flag})\n'
-            spill_env = {**env, "DATALEVIN_JOLT_CANDIDATE_BYTES": "1",
-                         "DATALEVIN_JOLT_SPILL_DIR": str(spill_dir)}
+            probe = f'(load-file "full/test_bulk.clj")\n(bulk-test/check-spill! {json.dumps(str(wide_store))} {flag})\n'
+            spill_env = {**env, "TMPDIR": str(spill_dir)}
             run = subprocess.run([args.jolt, "repl"], input=probe, cwd=EXAMPLE, env=spill_env,
                                  capture_output=True, text=True, timeout=30)
             check(run.returncode == 0 and f"SPILL-CHECK-PASSED {flag}" in run.stdout,

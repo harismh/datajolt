@@ -75,10 +75,10 @@ int main() {
   auto scratch = fs::temp_directory_path() /
       ("dtlv-candidate-batch-" + std::to_string(::getpid()));
   fs::create_directories(scratch);
-  ::setenv("DATALEVIN_JOLT_SPILL_DIR", scratch.c_str(), 1);
+  ::setenv("TMPDIR", scratch.c_str(), 1);
   narrow_batch_random_read_and_compact(scratch);
   wide_batches_and_tiny_budget(scratch);
   assert(fs::is_empty(scratch));
   fs::remove_all(scratch);
-  ::unsetenv("DATALEVIN_JOLT_SPILL_DIR");
+  ::unsetenv("TMPDIR");
 }

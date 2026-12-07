@@ -30,53 +30,55 @@ void check_packed_masks() {
 
 int main() {
   check_packed_masks();
+  static_assert(candidate_group_bytes == (1u << 20));
   constexpr uint64_t base = 101;
   constexpr uint64_t width = (1u << 20) + 128;
   constexpr uint64_t mid = base + width / 2, end = base + width;
   const auto caller = std::this_thread::get_id();
 
-  for (size_t budget : {size_t(1u << 20), size_t(32u << 20), size_t(64u << 10)}) {
-    const auto budget_string = std::to_string(budget);
-    ::setenv("DATALEVIN_JOLT_CANDIDATE_BYTES", budget_string.c_str(), 1);
-    Store store;
-    Plan plan(store, "I 1 vitem\nV i1\nA min vitem");
+  Store store;
+  Plan plan(store, "I 1 vitem\nV i1\nA min vitem");
+  struct ScanCase {
+    uint64_t width, stride;
+    bool worker, spills;
+  };
+  // A small input stays serial. A large input can use a worker only while
+  // its match mask fits. Dense matches spill even when the mask fits.
+  for (auto scan : {ScanCase{32768, 3, false, false}, ScanCase{width, 1, true, true},
+                    ScanCase{width, 17, true, false}, ScanCase{(1u << 23) + 128, 97, false, false}}) {
+    const auto finish = base + scan.width;
     Group group;
     group.lo = base;
-    group.hi = end - 1;
-    group.candidates.set_extent(base, end - 1, budget);
+    group.hi = finish - 1;
+    group.candidates.set_extent(base, group.hi);
     std::atomic<bool> used_worker{false};
-    plan.scan_packed(group, base, end,
+    plan.scan_packed(group, base, finish,
                      [&](uint64_t id) {
-                       if (id == mid && std::this_thread::get_id() != caller)
+                       if (id == base + scan.width / 2 && std::this_thread::get_id() != caller)
                          used_worker = true;
-                       return (id - base) % 3 != 1;
+                       return (id - base) % scan.stride == 0;
                      },
                      [&](uint64_t id) {
                        assert(std::this_thread::get_id() == caller);
                        group.candidates.add(id);
                      });
-    assert(used_worker == (budget >= (1u << 20)));
-    assert(group.candidates.spilled() == (budget < (32u << 20)));
+    assert(used_worker == scan.worker);
+    assert(group.candidates.spilled() == scan.spills);
     uint64_t expected = base;
     group.candidates.each([&](uint64_t row) {
       assert(row == expected);
-      ++expected;
-      if ((expected - base) % 3 == 1)
-        ++expected;
+      expected += scan.stride;
     });
-    assert(expected == end);
+    assert(expected >= finish && expected - scan.stride < finish);
   }
 
-  ::setenv("DATALEVIN_JOLT_CANDIDATE_BYTES", "1048576", 1);
-  Store store;
-  Plan plan(store, "I 1 vitem\nV i1\nA min vitem");
   {
     // The worker split and final batch both start at unusual row offsets.
     const auto begin = base + 3, finish = end - 4;
     Group group;
     group.lo = begin;
     group.hi = finish - 1;
-    group.candidates.set_extent(begin, finish - 1, store.candidate_bytes);
+    group.candidates.set_extent(begin, finish - 1);
     std::vector<char> occupancy(width / 8 + 1);
     std::vector<char> values(width * sizeof(uint32_t));
     auto occupied = [](uint64_t row) { return row % 7 != 3; };
@@ -124,7 +126,7 @@ int main() {
     Group near_budget;
     near_budget.lo = base;
     near_budget.hi = end - 1;
-    near_budget.candidates.set_extent(base, end - 1, store.candidate_bytes);
+    near_budget.candidates.set_extent(base, end - 1);
     std::atomic<bool> used_worker{false};
     plan.scan_packed(near_budget, base, end,
                      [&](uint64_t id) {
@@ -145,7 +147,7 @@ int main() {
     Group group;
     group.lo = base;
     group.hi = end - 1;
-    group.candidates.set_extent(base, end - 1, store.candidate_bytes);
+    group.candidates.set_extent(base, end - 1);
     std::atomic<bool> guest_failed{false};
     try {
       plan.scan_packed(group, base, end,

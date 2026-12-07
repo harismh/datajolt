@@ -2,7 +2,6 @@
 #include <algorithm>
 #include <array>
 #include <cerrno>
-#include <charconv>
 #include <cstdint>
 #include <cstring>
 #include <cstdio>
@@ -15,20 +14,7 @@
 #include <vector>
 
 namespace bulk {
-inline constexpr size_t default_candidate_bytes = 32u << 20;
-
-inline size_t candidate_budget() {
-  const char *text = std::getenv("DATALEVIN_JOLT_CANDIDATE_BYTES");
-  if (!text)
-    return default_candidate_bytes;
-  std::string input(text);
-  size_t size = 0;
-  auto end = input.data() + input.size();
-  auto parsed = std::from_chars(input.data(), end, size);
-  if (parsed.ec != std::errc{} || parsed.ptr != end || !size)
-    throw std::runtime_error("Invalid DATALEVIN_JOLT_CANDIDATE_BYTES");
-  return size;
-}
+inline constexpr size_t candidate_group_bytes = 1u << 20;
 
 // Row offsets stay in memory up to the per-group payload budget. Broad
 // intermediates switch to an unlinked, private scratch file. Compaction
@@ -40,7 +26,7 @@ class CandidateRows {
   };
   using File = std::unique_ptr<FILE, Close>;
   uint64_t base = 0;
-  size_t budget = default_candidate_bytes;
+  size_t budget = candidate_group_bytes;
   mutable size_t disk_count = 0;
   bool wide = false;
   mutable bool appending = false;
@@ -58,10 +44,8 @@ class CandidateRows {
                             action);
   }
   static File scratch() {
-    const char *dir = std::getenv("DATALEVIN_JOLT_SPILL_DIR");
-    if (!dir)
-      dir = std::getenv("TMPDIR");
-    if (!dir)
+    const char *dir = std::getenv("TMPDIR");
+    if (!dir || !*dir)
       dir = "/tmp";
     std::string path = std::string(dir) + "/dtlv-candidates-XXXXXX";
     int fd = ::mkstemp(path.data());
@@ -242,7 +226,7 @@ class CandidateRows {
 
 public:
   void set_extent(uint64_t lo, uint64_t hi,
-                  size_t bytes = default_candidate_bytes) {
+                  size_t bytes = candidate_group_bytes) {
     base = lo;
     wide = hi > lo && hi - lo > UINT32_MAX;
     budget = bytes;

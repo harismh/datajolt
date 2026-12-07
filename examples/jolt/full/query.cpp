@@ -3,13 +3,13 @@
 // witnesses.
 #include "candidate_rows.hpp"
 #include "join_domain.hpp"
-#include "ordered_minimum.hpp"
 #include "packed_scan.hpp"
 #include "ref_access.hpp"
 #include <algorithm>
 #include <thread>
 #include <atomic>
 #include <bit>
+#include <charconv>
 #include <cmath>
 #include <cstring>
 #include <deque>
@@ -38,9 +38,7 @@ namespace {
 }
 
 struct Store {
-  const size_t candidate_bytes = candidate_budget();
   RefAccess references;
-  OrderedMinFiles ordered_minima;
   std::vector<std::unique_ptr<Mapping>> pools;
   std::map<std::string, std::unique_ptr<Column>> columns;
   Store() = default;
@@ -196,40 +194,6 @@ int order(Val a, Val b) {
       return rank(a.s[i]) < rank(b.s[i]) ? -1 : 1;
     }
   return raw;
-}
-auto minimum_order(const Store &db, const Column *c) {
-  return [&db, c](uint64_t left, uint64_t right) {
-    const auto cmp = order(cell(db, c, left), cell(db, c, right));
-    return cmp < 0 || (!cmp && left < right);
-  };
-}
-
-std::string prepare_ordered_minima(Store &db) {
-  db.ordered_minima.ensure_workspace();
-  size_t prefixes = 0, references = 0, prefix_bytes = 0, reference_bytes = 0;
-  size_t reverse_budget = SIZE_MAX;
-  if (const char *raw = std::getenv("DATALEVIN_JOLT_ORDERED_MIN_REVERSE_BYTES")) {
-    const std::string_view limit(raw);
-    auto parsed = std::from_chars(limit.data(), limit.data() + limit.size(), reverse_budget);
-    require(parsed.ec == std::errc{} && parsed.ptr == limit.data() + limit.size(),
-            "Invalid ordered minimum reverse byte budget");
-  }
-  for (const auto &[_, column] : db.columns) {
-    const auto &c = *column;
-    if (c.type == 's' || c.type == 'l') {
-      const auto bytes = db.ordered_minima.prepare_prefix(c, minimum_order(db, &c));
-      prefixes += bytes != 0;
-      prefix_bytes += bytes;
-    } else if (c.type == 'r') {
-      const auto bytes = db.ordered_minima.prepare_reference(c, reverse_budget - reference_bytes);
-      references += bytes != 0;
-      reference_bytes += bytes;
-    }
-  }
-  return "{:prefixes " + std::to_string(prefixes) +
-         " :prefix-bytes " + std::to_string(prefix_bytes) +
-         " :references " + std::to_string(references) +
-         " :reference-bytes " + std::to_string(reference_bytes) + "}";
 }
 std::string unhex(const std::string &s) {
   require(s.size() % 2 == 0, "Invalid encoded text");
@@ -1011,7 +975,7 @@ struct Plan {
         g.lo = std::max(g.lo, c->lo);
         g.hi = std::min(g.hi, c->hi);
       }
-      g.candidates.set_extent(g.lo, g.hi, db.candidate_bytes);
+      g.candidates.set_extent(g.lo, g.hi);
     }
     current_rows.resize(groups.size());
     for (const auto *pred : cross_predicates) {
@@ -1216,7 +1180,7 @@ struct Plan {
     const auto bytes = blocks * sizeof(uint64_t);
     auto serial = [&] { scan(begin, end, emit); };
     if (end - begin < minimum_rows || !g.candidates.empty() ||
-        bytes > db.candidate_bytes / 2) {
+        bytes > candidate_group_bytes / 2) {
       serial();
       return;
     }
@@ -1253,7 +1217,7 @@ struct Plan {
       return;
     }
 
-    g.candidates.set_budget(db.candidate_bytes - bytes);
+    g.candidates.set_budget(candidate_group_bytes - bytes);
     try {
       constexpr size_t cancellation_stride = 4096;
       for (auto block = begin; block < middle; block += cancellation_stride) {
@@ -1265,7 +1229,7 @@ struct Plan {
       if (error) {
         // Check the second range serially to preserve left-to-right errors.
         scan(middle, end, emit);
-        g.candidates.set_budget(db.candidate_bytes);
+        g.candidates.set_budget(candidate_group_bytes);
         return;
       }
       for (size_t i = 0; i < blocks; ++i) {
@@ -1281,7 +1245,7 @@ struct Plan {
         worker.join();
       throw;
     }
-    g.candidates.set_budget(db.candidate_bytes);
+    g.candidates.set_budget(candidate_group_bytes);
   }
 
   template <class Matches, class Emit>
@@ -1914,233 +1878,7 @@ struct Plan {
     return s;
   }
 
-  bool ordered_predicate(const Expr &expr) const {
-    if (expr.type != 'c')
-      return std::string("vnisdkb").find(expr.type) != std::string::npos;
-    if (expr.text == "like" || expr.text == "not-like")
-      return expr.args.size() == 2 && expr.args[0].type == 'v' &&
-             expr.args[1].type == 's' &&
-             bound_field(expr.args[0].text).field.type() == 's';
-    if (expr.text == "in" || expr.text == "not-in")
-      return expr.args.size() == 2 && expr.args[0].type == 'v' &&
-             expr.args[1].type == 'l';
-    if (expr.text == "missing?")
-      return expr.args.size() == 3 && expr.args[0].type == '$' &&
-             expr.args[1].type == 'v' && expr.args[2].type == 'k';
-    return (expr.text == "and" || expr.text == "or" || expr.text == "not" ||
-            expr.text == "=" || expr.text == "not=" || expr.text == "<" ||
-            expr.text == "<=" || expr.text == ">" || expr.text == ">=") &&
-           std::all_of(expr.args.begin(), expr.args.end(),
-                       [&](const Expr &arg) { return ordered_predicate(arg); });
-  }
-
-  bool ordered_shape() const {
-    if (groups.size() < 2 || groups.size() > 16 || minima.empty() || minima.size() > 16 ||
-        !functions.empty() || !negatives.empty() || !with.empty() ||
-        !having.empty() || limit || offset || !sorting.empty())
-      return false;
-    if (!std::all_of(predicates.begin(), predicates.end(),
-                     [&](const Expr &e) { return ordered_predicate(e); }))
-      return false;
-    for (const auto &g : groups) {
-      if (g.inline_rows || g.joins.empty() || g.hi < g.lo)
-        return false;
-      for (const auto &[_, f] : g.joins)
-        if (!f.entity() && (!f.col || f.col->type != 'r' || f.optional ||
-                            f.shift || f.computed || f.relation_type))
-          return false;
-    }
-    std::vector<bool> reachable(groups.size());
-    reachable[0] = true;
-    for (size_t pass = 0; pass < groups.size(); ++pass)
-      for (const auto &[_, owners] : occurrences)
-        if (std::any_of(owners.begin(), owners.end(),
-                        [&](auto i) { return reachable[i]; }))
-          for (auto i : owners)
-            reachable[i] = true;
-    return std::all_of(reachable.begin(), reachable.end(),
-                       [](bool value) { return value; });
-  }
-
-  bool ordered_local(const Group &g, uint64_t id) const {
-    if (id < g.lo || id > g.hi)
-      return false;
-    for (const auto *c : g.required)
-      if (!c->has(id))
-        return false;
-    for (const auto &[c, value] : g.literals)
-      if (order(cell(db, c, id), constant(value)))
-        return false;
-    for (const auto &[left, right] : g.repeated)
-      if (order(field(db, left, id), field(db, right, id)))
-        return false;
-    return std::all_of(g.compiled.begin(), g.compiled.end(),
-                       [&](const Test &t) { return truth(t.f(id)); });
-  }
-
-  struct OrderedWork {
-    static constexpr size_t row_limit = 4096, seek_limit = 256;
-    size_t roots = 0, rows = 0, seeks = 0, witnesses = 0;
-    const char *stop = nullptr;
-    bool row() {
-      if (rows == row_limit) {
-        stop = "row-budget";
-        return false;
-      }
-      ++rows;
-      return true;
-    }
-    bool seek() {
-      if (seeks == seek_limit) {
-        stop = "seek-budget";
-        return false;
-      }
-      ++seeks;
-      return true;
-    }
-  };
-
-  struct OrderedStep {
-    size_t group = 0;
-    uint64_t start = 0, size = 0;
-    std::optional<OrderedMinFiles::Posting> posting;
-    uint64_t row(uint64_t i) const {
-      return posting ? posting->at(static_cast<uint32_t>(i)) : start + i;
-    }
-  };
-
-  std::optional<OrderedStep> ordered_step(const std::vector<bool> &visited,
-                                         const Bindings &bindings,
-                                         OrderedWork &work) {
-    for (size_t i = 0; i < groups.size(); ++i)
-      if (!visited[i])
-        if (auto it = bindings.find(groups[i].entity); it != bindings.end())
-          return OrderedStep{i, it->second, 1, {}};
-    std::optional<OrderedStep> best;
-    for (size_t i = 0; i < groups.size(); ++i) {
-      if (visited[i])
-        continue;
-      const auto &g = groups[i];
-      const auto width = g.hi - g.lo + 1;
-      for (const auto &[var, f] : g.joins) {
-        auto bound = bindings.find(var);
-        if (bound == bindings.end())
-          continue;
-        if (width <= 64) {
-          if (!best || width < best->size)
-            best = OrderedStep{i, g.lo, width, {}};
-        } else {
-          if (!work.seek())
-            return std::nullopt;
-          if (auto rows = db.ordered_minima.posting(*f.col, bound->second)) {
-            if (!rows->size)
-              return OrderedStep{i, 0, 0, rows};
-            if (!best || rows->size < best->size)
-              best = OrderedStep{i, 0, rows->size, rows};
-          }
-        }
-      }
-    }
-    return best;
-  }
-
-  bool ordered_witness(std::vector<bool> &visited, const Bindings &bindings,
-                       size_t remaining, OrderedWork &work) {
-    if (!remaining)
-      return true;
-    auto step = ordered_step(visited, bindings, work);
-    if (!step) {
-      if (!work.stop)
-        work.stop = "no-witness-access";
-      return false;
-    }
-    const auto i = step->group;
-    visited[i] = true;
-    bool found = false;
-    for (uint64_t pos = 0; pos < step->size && !work.stop; ++pos) {
-      if (!work.row())
-        break;
-      const auto row = step->row(pos);
-      if (!ordered_local(groups[i], row))
-        continue;
-      auto next = bindings;
-      current_rows[i] = row;
-      if (extend(i, row, next) && passes_global(visited) &&
-          ordered_witness(visited, next, remaining - 1, work)) {
-        found = true;
-        break;
-      }
-    }
-    visited[i] = false;
-    return found;
-  }
-
-  std::optional<std::string> ordered_minimum() {
-    if (!db.ordered_minima.enabled())
-      return std::nullopt;
-    OrderedWork work;
-    auto trace = [&](const char *reason) {
-      if (std::getenv("DATALEVIN_JOLT_ORDERED_MIN_TRACE"))
-        std::fprintf(stderr,
-                     "JOLT-ORDERED-MIN %s roots=%zu rows=%zu seeks=%zu witnesses=%zu\n",
-                     reason, work.roots, work.rows, work.seeks, work.witnesses);
-    };
-    auto fallback = [&](const char *reason) -> std::optional<std::string> {
-      trace(reason);
-      return std::nullopt;
-    };
-    if (!ordered_shape())
-      return fallback("shape");
-    std::vector<std::pair<size_t, std::vector<uint64_t>>> paths;
-    for (const auto &m : minima) {
-      const auto i = occurrences.at(m.var).front();
-      const auto *c = groups[i].vars.at(m.var).col;
-      if (!c || (c->type != 's' && c->type != 'l'))
-        return fallback("value-order");
-      auto rows = db.ordered_minima.prefix(*c, minimum_order(db, c));
-      if (!rows)
-        return fallback("no-prefix");
-      paths.emplace_back(i, std::move(*rows));
-    }
-    std::string result = "([";
-    for (size_t n = 0; n < paths.size(); ++n) {
-      const auto &[i, rows] = paths[n];
-      const auto &g = groups[i];
-      const auto &column = g.vars.at(minima[n].var);
-      std::vector<bool> visited(groups.size());
-      visited[i] = true;
-      bool found = false;
-      // Share the work budget across the independent projected minima.
-      for (const auto id : rows) {
-        if (!work.row())
-          break;
-        ++work.roots;
-        if (!ordered_local(g, id))
-          continue;
-        Bindings bindings;
-        current_rows[i] = id;
-        if (extend(i, id, bindings) && passes_global(visited) &&
-            ordered_witness(visited, bindings, groups.size() - 1, work)) {
-          if (n)
-            result += ' ';
-          result += print(field(db, column, id));
-          found = true;
-          ++work.witnesses;
-          break;
-        }
-        if (work.stop)
-          break;
-      }
-      if (!found)
-        return fallback(work.stop ? work.stop : "prefix-exhausted");
-    }
-    trace("found");
-    return result + "])";
-  }
-
   std::string execute() {
-    if (auto ordered = ordered_minimum())
-      return *ordered;
     if (!reduce())
       return "()";
     bool cycle = cyclic() || !global_filters.empty();
@@ -2239,9 +1977,7 @@ extern "C" const char *dtlv_bulk_query(void *ptr, const char *wire) {
     require(ptr != nullptr, "Closed bulk snapshot");
     auto &store = *static_cast<Store *>(ptr);
     constexpr std::string_view count_prefix = "COUNT\n";
-    if (std::string_view(wire) == "PREPARE-ORDERED-MIN\n") {
-      result = prepare_ordered_minima(store);
-    } else if (std::string_view(wire).substr(0, count_prefix.size()) == count_prefix) {
+    if (std::string_view(wire).substr(0, count_prefix.size()) == count_prefix) {
       result = std::to_string(stats_count(store, wire + count_prefix.size()));
     } else {
       Plan plan(store, wire);
@@ -2289,9 +2025,13 @@ extern "C" void *dtlv_bulk_open_txn_snapshot(MDB_txn *txn, MDB_dbi dbi,
                  << static_cast<uint64_t>(info.st_size) << ':'
                  << static_cast<int64_t>(mtime_sec) << ':'
                  << static_cast<int64_t>(mtime_nsec);
-    }
+      }
     }
     const std::string snapshot = stable_environment ? identity.str() : "";
+    fs::path index_dir;
+    unsigned env_flags = 0;
+    if (stable_environment && mdb_env_get_flags(env, &env_flags) == 0)
+      index_dir = reference_index_directory(env_path, (env_flags & MDB_NOSUBDIR) != 0);
     auto add_group = [&](const std::string &prefix) {
       store->add(BlobSource([txn, dbi, prefix](std::string_view name) {
         std::string key = prefix + std::string(name);
@@ -2300,7 +2040,7 @@ extern "C" void *dtlv_bulk_open_txn_snapshot(MDB_txn *txn, MDB_dbi dbi,
         require(rc == 0, "Cannot borrow column " + std::string(name) + ": " +
                              mdb_strerror(rc));
         return std::string_view(static_cast<const char *>(v.mv_data), v.mv_size);
-      }, snapshot_column_identity(stable_environment, snapshot, prefix)));
+      }, snapshot_column_identity(stable_environment, snapshot, prefix), index_dir));
     };
     if (!*groups)
       add_group("column/");

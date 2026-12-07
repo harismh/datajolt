@@ -4,9 +4,8 @@
 
 int main(int argc, char **argv) {
   try {
-    require(argc == 3, "Usage: prepare-ref-index COLUMNS-DIRECTORY INDEX-DIRECTORY");
-    require(::setenv("DATALEVIN_JOLT_REF_INDEX_DIR", argv[2], 1) == 0,
-            "Cannot configure reference index directory");
+    require(argc == 2, "Usage: prepare-ref-index COLUMNS-DIRECTORY");
+    const auto index_dir = reference_index_directory(argv[1]);
     Store store(argv[1]);
     size_t indexed = 0, bytes = 0;
     for (const auto &[name, column] : store.columns)
@@ -18,10 +17,12 @@ int main(int argc, char **argv) {
         }
       }
     uint64_t disk_bytes = 0;
-    for (const auto &entry : fs::directory_iterator(argv[2])) {
-      const auto extension = entry.path().extension();
-      if (entry.is_regular_file() && (extension == ".rdi" || extension == ".rdi2"))
-        disk_bytes += entry.file_size();
+    if (indexed) {
+      for (const auto &entry : fs::directory_iterator(index_dir)) {
+        const auto extension = entry.path().extension();
+        if (entry.is_regular_file() && (extension == ".rdi" || extension == ".rdi2"))
+          disk_bytes += entry.file_size();
+      }
     }
     std::cout << "prepared " << indexed << " directories; resident budget "
               << bytes << " bytes; mapped index files " << disk_bytes << " bytes\n";

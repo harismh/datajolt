@@ -30,12 +30,11 @@ std::vector<uint64_t> visit(const fs::path &source,
 int main() {
   auto root = fs::temp_directory_path() /
       ("dtlv-ref-index-" + std::to_string(::getpid()));
-  auto source = root / "columns", sidecar = root / "indexes";
+  auto source = root / "columns", sidecar = reference_index_directory(source);
   fs::create_directories(source);
   fs::create_directories(sidecar);
   auto values = std::vector<uint32_t>{1, 5, 9, 5, 13, 9, 17, 5};
   write_column(source, values);
-  ::setenv("DATALEVIN_JOLT_REF_INDEX_DIR", sidecar.c_str(), 1);
   {
     Column column(source, 0, ":test/ref", 'r', 4, 100, 107, 8);
     RefAccess access;
@@ -74,7 +73,7 @@ int main() {
 
   // Reopen a multi-tile sidecar with independent checksums for selected rows.
   const auto large = root / "large";
-  const auto paged = root / "paged";
+  const auto paged = reference_index_directory(large);
   fs::create_directories(large);
   const auto width = 2 * RefDirectory::tile_rows + 193;
   std::vector<uint32_t> rows(width);
@@ -161,7 +160,6 @@ int main() {
       assert(emitted == 0);
     }
   }
-  ::setenv("DATALEVIN_JOLT_REF_INDEX_DIR", paged.c_str(), 1);
   RefAccess fallback;
   std::vector<uint64_t> recovered;
   fallback.visit(column, 1, width, {127}, [&](uint64_t id) {
@@ -170,14 +168,19 @@ int main() {
   });
   assert(recovered == sparse);
 
-  ::setenv("DATALEVIN_JOLT_REF_INDEX_DIR", sidecar.c_str(), 1);
   // Same path and dimensions, different contents: file identity invalidates
   // the old sidecar and the reopened reader returns only new matches.
   values = {2, 2, 5, 2, 2, 2, 2, 2};
   write_column(source, values);
   assert((visit(source, {5, 9}) == std::vector<uint64_t>{102}));
+  // A read-only or unavailable cache still leaves the immutable column queryable.
+  const auto blocked = root / "blocked";
+  fs::create_directories(blocked);
+  write_column(blocked, values);
+  std::ofstream(reference_index_directory(blocked)) << "occupied";
+  assert((visit(blocked, {5, 9}) == std::vector<uint64_t>{102}));
+  assert(reference_index_directory(root / "file.db", true) == root / "file.db.jolt-ref-index");
   fs::remove_all(root);
-  ::unsetenv("DATALEVIN_JOLT_REF_INDEX_DIR");
 
   // The production helper must not turn a group prefix into an identity when
   // the underlying LMDB environment could not be fingerprinted.
@@ -190,7 +193,6 @@ int main() {
       ("dtlv-borrowed-ref-" + std::to_string(::getpid()));
   auto borrowed_index = borrowed_root / "indexes";
   fs::create_directories(borrowed_root);
-  ::setenv("DATALEVIN_JOLT_REF_INDEX_DIR", borrowed_index.c_str(), 1);
   auto borrowed_values = [&](std::vector<uint32_t> &data) {
     std::vector<char> bits(1, static_cast<char>(0xff));
     BlobSource borrowed(
@@ -200,7 +202,7 @@ int main() {
                                     data.size() * sizeof(uint32_t));
           return std::string_view(bits.data(), bits.size());
         },
-        missing);
+        missing, borrowed_index);
     Column column(borrowed, 0, ":same/ref", 'r', 4, 200, 207, 8);
     RefAccess access;
     const auto bytes = RefDirectory::bytes(8);
@@ -217,5 +219,4 @@ int main() {
   assert((borrowed_values(second_values) == std::vector<uint64_t>{202}));
   assert(!fs::exists(borrowed_index));
   fs::remove_all(borrowed_root);
-  ::unsetenv("DATALEVIN_JOLT_REF_INDEX_DIR");
 }

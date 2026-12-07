@@ -3414,15 +3414,13 @@
       "accept": "At the public Jolt REPL compare current reduction with a bounded value-ordered scan that tests complete join witnesses. Select the path from index order and plan shape. Preserve value comparison semantics, independent minima from different rows, empty results, ties, cycles and snapshot visibility. Bound failed probes and fall back exactly to the existing executor. Measure any new index's construction time and bytes as well as query execution. Check a selective and an adversarial held-out schema, including an absent or late witness, and capture plan and row counts. 8c and 17e are diagnostics only. Benchmark only Jolt on all 113 original JOB queries at 32 MiB and 1 MiB per group. Compare complete answers to saved JVM fc56446e, use commit SHAs, and report elapsed time and peak charged memory. Retain reproducible negative results and integrate only a repeatable general gain.",
       "evidence": {
         "paths": [
-          "examples/jolt/full/ordered_minimum.hpp",
-          "examples/jolt/full/query.cpp",
-          "examples/jolt/full/prepare-ordered-min.clj",
-          "examples/jolt/full/ordered-min-fixture.clj",
-          "examples/jolt/full/ordered-min-fixture.py",
+          "examples/jolt/full/minimum-fixture.clj",
+          "examples/jolt/full/minimum-fixture.py",
+          "benchmarks/JOB-bench/results/2026-12-07-job-batched-ordered/captures.tar.gz",
           "benchmarks/JOB-bench/results/2026-12-07-job-batched-ordered/README.md"
         ],
         "check": "Used the public Jolt REPL to validate independent minima with complete join witnesses, ordered Unicode strings, cycles, no witness and late witnesses, ties, nulls, errors, fallback and historical views.",
-        "result": "3a984d47 took 5.612 and 6.159 seconds at the 32 and 1 MiB budgets. Optional preparation requires 729,073,691 bytes for full assets, including 102,667 bytes of scalar prefixes. The zero-reverse-byte candidate was slower at both budgets."
+        "result": "The retired prototype at 3a984d47 took 5.612 and 6.159 seconds at the 32 and 1 MiB budgets. Its preparation required 729,073,691 bytes for full assets, including 102,667 bytes of scalar prefixes. The zero-reverse-byte candidate was slower at both budgets."
       },
       "verification": "2,712 answers checked for 4f64432b, full and prefix-only configurations at both budgets. Independent Python enumeration matched 900 fresh and reopened answers on three additional seeds. The native and public suites passed on release 4fce7e4c; per-query timings and prep cost are in the report."
     },
