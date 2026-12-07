@@ -221,13 +221,17 @@
       (when-not (and condition (number? lo) (number? hi) (= (scalar-type lo) (scalar-type hi))
                      (vector? path) (seq path) (every? segment? path))
         (invalid "Unsupported Idoc range query" form))
-      {:range [lo hi]
-       :range-path (when (every? #(and (not (integer? %)) (not (#{:* :?} %))) path) path)
-       :matches? #(range-matches? % path lo hi condition)
-       :matches-posting? (fn [posting-path value]
-                           (and (= (scalar-type lo) (scalar-type value))
-                                (condition (compare lo value))
-                                (condition (compare value hi))
-                                (path-matches? path posting-path)))})
+      (let [type (scalar-type lo)
+            matches-number? (fn [value]
+                              (and (= type (scalar-type value))
+                                   (condition (compare lo value))
+                                   (condition (compare value hi))))]
+        {:range [lo hi]
+         :range-path (when (every? #(and (not (integer? %)) (not (#{:* :?} %))) path) path)
+         :matches-number? matches-number?
+         :matches? #(range-matches? % path lo hi condition)
+         :matches-posting? (fn [posting-path value]
+                             (and (matches-number? value)
+                                  (path-matches? path posting-path)))}))
 
     :else (invalid "Unsupported Idoc query" form)))
