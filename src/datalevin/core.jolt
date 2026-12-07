@@ -1489,11 +1489,10 @@
     (throw (ex-info "Unsupported explain options" {:options options})))
   (when-not (instance? Database database)
     (throw (ex-info "Explain requires a transactional database snapshot" {})))
-  (let [plan (query/access-plan query-form args)
-        eligible (when plan
-                   (or (with-snapshot-txn database #(access-eligible? %1 %2 database plan))
-                       (access-eligible? nil nil database plan)))
-        report (when eligible (select-keys plan [:method :mode :direction :primary-index :limit]))]
+  (let [plans (query/access-alternatives (query/access-plan query-form args))
+        eligible (fn [txn h] (some #(when (access-eligible? txn h database %) %) plans))
+        plan (when (seq plans) (or (with-snapshot-txn database eligible) (eligible nil nil)))
+        report (when plan (select-keys plan [:method :mode :direction :primary-index :limit]))]
     {:access-path-selected? (boolean report)
      :selected-plan-alternative report
      :preferred-access-plan report}))
