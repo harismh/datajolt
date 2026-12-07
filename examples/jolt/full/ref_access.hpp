@@ -890,19 +890,74 @@ public:
     const RefDirectory *index = nullptr;
     if (keys.size() <= 32 && examined > (hi - lo + 1) / 8)
       index = directory(ref, keys);
-    if (index) {
-      try {
-        index->visit(ref, lo, hi, keys, emit);
-      } catch (const RefDirectory::Corrupt &) {
-        // An invalid mapped accelerator is never allowed to lose candidates.
-        for (auto [start, end] : ranges)
-          for (auto id = start; id < end; id++)
-            emit(id);
-      }
-    } else {
+
+    auto scan = [&](uint64_t start, uint64_t end) {
+      for (auto id = start; id < end; ++id)
+        emit(id);
+    };
+    if (!index) {
       for (auto [start, end] : ranges)
-        for (auto id = start; id < end; id++)
-          emit(id);
+        scan(start, end);
+      return;
+    }
+
+    // Directory slices are bucket postings, so include hash collisions in
+    // the cost. Zone ranges shrink the competing packed scan per tile.
+    std::vector<uint32_t> buckets;
+    for (auto key : keys)
+      buckets.push_back(key % RefDirectory::buckets);
+    std::sort(buckets.begin(), buckets.end());
+    buckets.erase(std::unique(buckets.begin(), buckets.end()), buckets.end());
+    size_t range = 0;
+    const auto first = (lo - ref.lo) / RefDirectory::tile_rows;
+    const auto last = (hi - ref.lo) / RefDirectory::tile_rows;
+    for (auto tile = first; tile <= last && range < ranges.size(); ++tile) {
+      const auto origin = ref.lo + tile * RefDirectory::tile_rows;
+      const auto end = origin + RefDirectory::tile_rows;
+      if (ranges[range].first >= end)
+        continue;
+      size_t r = range;
+      uint64_t scan_rows = 0;
+      while (r < ranges.size() && ranges[r].first < end) {
+        scan_rows += std::min(end, ranges[r].second) -
+                     std::max(origin, ranges[r].first);
+        ++r;
+      }
+
+      bool use_postings = false;
+      const auto *offsets = index->read_offsets + tile * (RefDirectory::buckets + 1);
+      // Cold mapped postings must validate a whole tile. Small remaining
+      // scan slices are cheaper even if the index would emit no rows.
+      constexpr uint64_t cold_scan_minimum = RefDirectory::tile_rows / 2;
+      const bool cold = index->persistent &&
+          !index->validated[tile].load(std::memory_order_acquire);
+      if (!cold || scan_rows >= cold_scan_minimum) {
+        try {
+          index->validate(tile, index->validated_count);
+          uint64_t posting_rows = 0;
+          for (auto bucket : buckets)
+            posting_rows += offsets[bucket + 1] - offsets[bucket];
+          // A posting needs an extra read, and subsequent packed value
+          // reads can miss cache lines. Charge each hit at four scan rows.
+          use_postings = 4 * (posting_rows + buckets.size()) < scan_rows;
+        } catch (const RefDirectory::Corrupt &) {
+          // No rows from this tile have been emitted.
+        }
+      }
+
+      if (use_postings) {
+        for (auto bucket : buckets)
+          for (auto i = offsets[bucket]; i < offsets[bucket + 1]; ++i) {
+            const auto id = origin + index->read_rows[i];
+            if (id >= lo && id <= hi)
+              emit(id);
+          }
+      } else {
+        for (auto i = range; i < r; ++i)
+          scan(std::max(origin, ranges[i].first), std::min(end, ranges[i].second));
+      }
+      while (range < r && ranges[range].second <= end)
+        ++range;
     }
   }
 };
