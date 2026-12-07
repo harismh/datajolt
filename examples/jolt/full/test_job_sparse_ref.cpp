@@ -14,6 +14,9 @@ int main() {
   values[102] = 153;
   values[103] = 152 + RefDirectory::buckets;
   values[64000] = 152;
+  values[109] = UINT32_MAX;
+  values[110] = 1;
+  values[111] = 90000001;
   present[101 / 8] = static_cast<char>(0xff ^ (1 << (101 % 8)));
   const BlobSource source([&](std::string_view name) {
     if (name == "0.v")
@@ -42,6 +45,33 @@ int main() {
   std::vector<uint64_t> matches;
   group.candidates.each([&](uint64_t id) { matches.push_back(id); });
   assert((matches == std::vector<uint64_t>{base + 100, base + 64000}));
+
+  std::vector<char> gaps(width / 8, 0);
+  for (const auto row : {100, 109, 110, 64000})
+    gaps[row / 8] |= 1u << (row % 8);
+  const BlobSource sparse_source([&](std::string_view name) {
+    if (name == "0.v")
+      return std::string_view(reinterpret_cast<const char *>(values.data()),
+                              values.size() * sizeof(uint32_t));
+    return std::string_view(gaps.data(), gaps.size());
+  });
+  const Column origin(sparse_source, 0, "shipment/origin", 'r', 4, base,
+                      base + width - 1, 4);
+  Group scattered;
+  scattered.lo = group.lo;
+  scattered.hi = group.hi;
+  scattered.required.push_back(&origin);
+  scattered.joins.emplace("target", Field(&origin));
+  scattered.candidates.set_extent(scattered.lo, scattered.hi, store.candidate_bytes);
+  Plan::Domains far_apart;
+  for (uint32_t key : {1u, 152u, 90000000u, 100000000u, UINT32_MAX})
+    far_apart["target"].add(key);
+  plan.filter(scattered, far_apart, true);
+  std::vector<uint64_t> distant_matches;
+  scattered.candidates.each([&](uint64_t id) { distant_matches.push_back(id); });
+  std::sort(distant_matches.begin(), distant_matches.end());
+  assert((distant_matches ==
+          std::vector<uint64_t>{base + 100, base + 109, base + 110, base + 64000}));
 
   ExactRefLimits limits;
   limits.min_column_rows = 1;

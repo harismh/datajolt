@@ -17,6 +17,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <vector>
 #include <set>
 #include <sstream>
@@ -1259,15 +1260,6 @@ struct Plan {
           };
           // Zone ranges and directory buckets can contain nonmembers. Check
           // the packed anchor before running the generic checks for the row.
-          auto prefilter = [&](uint64_t id) {
-            const auto row = id - column.lo;
-            if ((present[row >> 3] & (1u << (row & 7))) == 0)
-              return;
-            uint32_t value;
-            std::memcpy(&value, column.values.data + row * sizeof(value), sizeof(value));
-            if (keys->has(value))
-              matched(id);
-          };
           if (keys->count == 1) {
             const auto key = keys->keys.front();
             db.references.visit(column, g.lo, g.hi, keys->keys, [&](uint64_t id) {
@@ -1278,7 +1270,33 @@ struct Plan {
                 matched(id);
             }, matched);
           } else {
-            db.references.visit(column, g.lo, g.hi, keys->keys, prefilter, matched);
+            // Prefer presence first for hole-heavy columns. On mostly
+            // populated columns a narrow domain usually rejects more rows.
+            auto scan = [&](auto presence_first) {
+              db.references.visit(
+                  column, g.lo, g.hi, keys->keys,
+                  [&](uint64_t id) {
+                    const auto row = id - column.lo;
+                    auto occupied = [&] {
+                      return (present[row >> 3] & (1u << (row & 7))) != 0;
+                    };
+                    if constexpr (decltype(presence_first)::value) {
+                      if (!occupied())
+                        return;
+                    }
+                    uint32_t value;
+                    std::memcpy(&value, column.values.data + row * sizeof(value),
+                                sizeof(value));
+                    if (keys->has_narrow_bitmap(value) &&
+                        (decltype(presence_first)::value || occupied()))
+                      matched(id);
+                  },
+                  matched);
+            };
+            if (column.count < (column.hi - column.lo + 1) / 2)
+              scan(std::true_type{});
+            else
+              scan(std::false_type{});
           }
         }
       } else if (dense_reference) {
