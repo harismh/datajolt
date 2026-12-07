@@ -30,7 +30,7 @@
 #endif
 using namespace bulk;
 namespace {
-std::string snapshot_column_identity(bool stable, std::string_view snapshot,
+[[maybe_unused]] std::string snapshot_column_identity(bool stable, std::string_view snapshot,
                                     std::string_view prefix) {
   return stable ? std::string(snapshot) + "|" + std::string(prefix) : std::string{};
 }
@@ -116,7 +116,7 @@ Val real(double value) { return {Double, 0, {}, value}; }
 Val num(int64_t i) { return {Int, i, {}}; }
 Val boolean(bool x) { return {Bool, x, {}}; }
 bool truth(Val v) { return v.k != Nil && (v.k != Bool || v.i); }
-Val cell(const Store &store, const Column *c, uint64_t e) {
+Val cell(const Store &, const Column *c, uint64_t e) {
   if (!c || !c->has(e))
     return {};
   uint64_t raw = c->raw(e);

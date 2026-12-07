@@ -12,7 +12,7 @@ cxx=${CXX:-c++}
 case $(uname -s) in
   Darwin)
     library="$build/libdtlv_transactional.dylib"
-    "$cxx" -std=c++20 -O3 -DDTLV_TRANSACTIONAL -dynamiclib -I"$DLMDB_INCLUDE_DIR" \
+    "$cxx" -std=c++20 -O3 -pthread -DDTLV_TRANSACTIONAL -dynamiclib -I"$DLMDB_INCLUDE_DIR" \
       "$repo/examples/jolt/full/query.cpp" "$DATALEVIN_DLMDB_LIBRARY" -o "$library"
     link_name=$(otool -D "$DATALEVIN_DLMDB_LIBRARY" | sed -n '2p')
     if [ "$link_name" != "$DATALEVIN_DLMDB_LIBRARY" ]; then
@@ -21,7 +21,7 @@ case $(uname -s) in
     ;;
   Linux)
     library="$build/libdtlv_transactional.so"
-    "$cxx" -std=c++20 -O3 -DDTLV_TRANSACTIONAL -shared -fPIC -I"$DLMDB_INCLUDE_DIR" \
+    "$cxx" -std=c++20 -O3 -pthread -DDTLV_TRANSACTIONAL -shared -fPIC -I"$DLMDB_INCLUDE_DIR" \
       "$repo/examples/jolt/full/query.cpp" "$DATALEVIN_DLMDB_LIBRARY" \
       -Wl,-rpath,"$(dirname "$DATALEVIN_DLMDB_LIBRARY")" -o "$library"
     ;;
