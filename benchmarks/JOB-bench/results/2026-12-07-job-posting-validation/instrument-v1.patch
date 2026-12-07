@@ -1,0 +1,35 @@
+--- ref_access.hpp
++++ ref_access.hpp
+@@ -10,0 +11 @@
++#include <chrono>
+@@ -302 +303,2 @@
+-    if (validated[tile].load(std::memory_order_acquire))
++    if (validated[tile].load(std::memory_order_acquire)) {
++      std::fprintf(stderr, "RDI-REPEAT\n");
+@@ -303,0 +306 @@
++    }
+@@ -312,2 +315,14 @@
+-    bool valid = tile < tiles && first <= last && last <= read_row_count &&
+-        checksum(block, buckets + 1, read_rows + first, last - first) == read_checksums[tile];
++    using Clock = std::chrono::steady_clock;
++    auto start_offsets = Clock::now();
++    const bool in_range = tile < tiles && first <= last && last <= read_row_count;
++    auto offset_hash = checksum(block, buckets + 1, nullptr, 0);
++    auto start_rows = Clock::now();
++    if (in_range) {
++      auto p = reinterpret_cast<const unsigned char *>(read_rows + first);
++      for (size_t i = 0; i < (last - first) * sizeof(uint16_t); ++i) {
++        offset_hash ^= p[i];
++        offset_hash *= 1099511628211ull;
++      }
++    }
++    auto end_hash = Clock::now();
++    bool valid = in_range && offset_hash == read_checksums[tile];
+@@ -327,0 +343,7 @@
++    auto end_structure = Clock::now();
++    const auto ns = [](auto from, auto to) {
++      return (long long)std::chrono::duration_cast<std::chrono::nanoseconds>(to - from).count();
++    };
++    std::fprintf(stderr, "RDI-FIRST %zu %zu %lld %lld %lld\n", (buckets + 1) * sizeof(uint32_t),
++                 size_t(last - first) * sizeof(uint16_t), ns(start_offsets, start_rows),
++                 ns(start_rows, end_hash), ns(end_hash, end_structure));

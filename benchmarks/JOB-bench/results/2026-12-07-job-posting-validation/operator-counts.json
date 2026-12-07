@@ -1,0 +1,1733 @@
+{
+  "baseline": {
+    "offset_bytes": 20927476,
+    "row_bytes": 166842436,
+    "offset_hash_ns": 21635931,
+    "row_hash_ns": 373673014,
+    "structure_ns": 52632844,
+    "first_tiles": 1277,
+    "cached_tiles": 28484
+  },
+  "candidate-prepare": {
+    "engine": "jolt",
+    "mode": "fresh",
+    "commit": "dd928e762391ff20e4a13493efd313f84fc3291e",
+    "kernel_sha256": "ac67efc31d227b657a65982166c70cd60fe7de55b8981ea14b95b12bb9f8417f",
+    "query_forms_sha256": "4ea20542c371b529017b865dcc6603829cae259c51e074d3a810b3a30b3f24b1",
+    "oracle_sha256": "effe526eb16cd33e9d5d48aec23e8b86a7428aecf827ea008192acebce88cc05",
+    "query_seconds": {
+      "fresh": 6.204251
+    },
+    "wall_seconds": 7.325666374992579,
+    "peak": {
+      "resident_bytes": 2961113088,
+      "physical_footprint_bytes": 469994664
+    },
+    "samples": 67
+  },
+  "held-out": {
+    "held-damaged-1MiB": {
+      "exact_answers": 32,
+      "fallbacks": 16,
+      "counts": [
+        96,
+        24960,
+        84791,
+        1056,
+        252,
+        1032192,
+        1210120,
+        1022
+      ]
+    },
+    "held-damaged-32MiB": {
+      "exact_answers": 32,
+      "fallbacks": 16,
+      "counts": [
+        96,
+        24960,
+        1570870,
+        1056,
+        252,
+        1032192,
+        5727747,
+        1022
+      ]
+    },
+    "held-v2-1MiB": {
+      "exact_answers": 32,
+      "fallbacks": 0,
+      "counts": [
+        96,
+        24960,
+        81630,
+        1056,
+        252,
+        1032192,
+        1185588,
+        1036
+      ]
+    },
+    "held-v2-32MiB": {
+      "exact_answers": 32,
+      "fallbacks": 0,
+      "counts": [
+        96,
+        24960,
+        1683211,
+        1056,
+        252,
+        1032192,
+        5997416,
+        1036
+      ]
+    }
+  },
+  "page-validation": {
+    "profile": {
+      "engine": "jolt",
+      "mode": "live",
+      "commit": "dd928e762391ff20e4a13493efd313f84fc3291e",
+      "kernel_sha256": "c026fc65fdf4aa18e1651b882bd07d58f2024292cd1882377fc57703c917eb9a",
+      "query_forms_sha256": "4ea20542c371b529017b865dcc6603829cae259c51e074d3a810b3a30b3f24b1",
+      "oracle_sha256": "effe526eb16cd33e9d5d48aec23e8b86a7428aecf827ea008192acebce88cc05",
+      "query_seconds": {
+        "warm": 6.066203,
+        "pass1": 4.891191,
+        "pass2": 4.792071
+      },
+      "wall_seconds": 16.64667733409442,
+      "peak": {
+        "resident_bytes": 2967158784,
+        "physical_footprint_bytes": 296438952
+      },
+      "samples": 154
+    },
+    "counts": {
+      "warm": {
+        "offset_checks": 25674,
+        "offset_bytes": 6675240,
+        "offset_ns": 61875957,
+        "cached_offset_checks": 44530,
+        "row_checks": 21560,
+        "row_bytes": 88305120,
+        "row_ns": 367135321,
+        "cached_row_checks": 50195
+      },
+      "pass1": {
+        "offset_checks": 0,
+        "offset_bytes": 0,
+        "offset_ns": 0,
+        "cached_offset_checks": 70320,
+        "row_checks": 0,
+        "row_bytes": 0,
+        "row_ns": 0,
+        "cached_row_checks": 72191
+      },
+      "pass2": {
+        "offset_checks": 0,
+        "offset_bytes": 0,
+        "offset_ns": 0,
+        "cached_offset_checks": 70320,
+        "row_checks": 0,
+        "row_bytes": 0,
+        "row_ns": 0,
+        "cached_row_checks": 72191
+      }
+    }
+  },
+  "held-out-production": [
+    {
+      "cap_mib": 32,
+      "version": "v1",
+      "round": 1,
+      "clocks": [
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "skewed-0",
+          "ns": 107157000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "skewed-1",
+          "ns": 5316000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "dense-2",
+          "ns": 32908000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "dense-3",
+          "ns": 34127000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "sparse-4",
+          "ns": 319000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "sparse-5",
+          "ns": 139000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "missing-6",
+          "ns": 112000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "missing-7",
+          "ns": 106000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "skewed-0",
+          "ns": 5202000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "skewed-1",
+          "ns": 5236000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "dense-2",
+          "ns": 33011000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "dense-3",
+          "ns": 32650000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "sparse-4",
+          "ns": 328000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "sparse-5",
+          "ns": 149000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "missing-6",
+          "ns": 114000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "missing-7",
+          "ns": 104000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "skewed-0",
+          "ns": 15450000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "skewed-1",
+          "ns": 5695000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "dense-2",
+          "ns": 33351000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "dense-3",
+          "ns": 33875000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "sparse-4",
+          "ns": 322000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "sparse-5",
+          "ns": 148000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "missing-6",
+          "ns": 121000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "missing-7",
+          "ns": 109000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "skewed-0",
+          "ns": 5435000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "skewed-1",
+          "ns": 5422000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "dense-2",
+          "ns": 33616000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "dense-3",
+          "ns": 34370000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "sparse-4",
+          "ns": 329000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "sparse-5",
+          "ns": 149000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "missing-6",
+          "ns": 120000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "missing-7",
+          "ns": 109000
+        }
+      ]
+    },
+    {
+      "cap_mib": 32,
+      "version": "v2",
+      "round": 1,
+      "clocks": [
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "skewed-0",
+          "ns": 16457000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "skewed-1",
+          "ns": 5406000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "dense-2",
+          "ns": 40007000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "dense-3",
+          "ns": 38893000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "sparse-4",
+          "ns": 339000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "sparse-5",
+          "ns": 145000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "missing-6",
+          "ns": 118000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "missing-7",
+          "ns": 110000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "skewed-0",
+          "ns": 5118000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "skewed-1",
+          "ns": 5039000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "dense-2",
+          "ns": 38748000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "dense-3",
+          "ns": 39104000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "sparse-4",
+          "ns": 270000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "sparse-5",
+          "ns": 140000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "missing-6",
+          "ns": 103000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "missing-7",
+          "ns": 99000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "skewed-0",
+          "ns": 7770000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "skewed-1",
+          "ns": 5114000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "dense-2",
+          "ns": 38967000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "dense-3",
+          "ns": 38318000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "sparse-4",
+          "ns": 294000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "sparse-5",
+          "ns": 131000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "missing-6",
+          "ns": 111000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "missing-7",
+          "ns": 101000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "skewed-0",
+          "ns": 4898000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "skewed-1",
+          "ns": 4883000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "dense-2",
+          "ns": 39352000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "dense-3",
+          "ns": 39979000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "sparse-4",
+          "ns": 252000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "sparse-5",
+          "ns": 117000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "missing-6",
+          "ns": 104000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "missing-7",
+          "ns": 97000
+        }
+      ]
+    },
+    {
+      "cap_mib": 1,
+      "version": "v1",
+      "round": 1,
+      "clocks": [
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "skewed-0",
+          "ns": 16839000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "skewed-1",
+          "ns": 5002000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "dense-2",
+          "ns": 34175000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "dense-3",
+          "ns": 34293000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "sparse-4",
+          "ns": 303000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "sparse-5",
+          "ns": 155000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "missing-6",
+          "ns": 113000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "missing-7",
+          "ns": 108000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "skewed-0",
+          "ns": 5085000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "skewed-1",
+          "ns": 4874000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "dense-2",
+          "ns": 33600000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "dense-3",
+          "ns": 34028000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "sparse-4",
+          "ns": 291000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "sparse-5",
+          "ns": 149000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "missing-6",
+          "ns": 109000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "missing-7",
+          "ns": 101000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "skewed-0",
+          "ns": 15496000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "skewed-1",
+          "ns": 5257000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "dense-2",
+          "ns": 34470000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "dense-3",
+          "ns": 33722000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "sparse-4",
+          "ns": 274000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "sparse-5",
+          "ns": 131000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "missing-6",
+          "ns": 111000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "missing-7",
+          "ns": 103000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "skewed-0",
+          "ns": 5084000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "skewed-1",
+          "ns": 4949000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "dense-2",
+          "ns": 34646000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "dense-3",
+          "ns": 33839000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "sparse-4",
+          "ns": 278000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "sparse-5",
+          "ns": 154000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "missing-6",
+          "ns": 112000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "missing-7",
+          "ns": 102000
+        }
+      ]
+    },
+    {
+      "cap_mib": 1,
+      "version": "v2",
+      "round": 1,
+      "clocks": [
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "skewed-0",
+          "ns": 9545000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "skewed-1",
+          "ns": 5268000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "dense-2",
+          "ns": 42158000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "dense-3",
+          "ns": 42764000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "sparse-4",
+          "ns": 331000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "sparse-5",
+          "ns": 143000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "missing-6",
+          "ns": 115000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "missing-7",
+          "ns": 117000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "skewed-0",
+          "ns": 5127000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "skewed-1",
+          "ns": 5110000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "dense-2",
+          "ns": 40392000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "dense-3",
+          "ns": 40221000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "sparse-4",
+          "ns": 304000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "sparse-5",
+          "ns": 154000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "missing-6",
+          "ns": 118000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "missing-7",
+          "ns": 111000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "skewed-0",
+          "ns": 7747000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "skewed-1",
+          "ns": 5253000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "dense-2",
+          "ns": 40224000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "dense-3",
+          "ns": 40207000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "sparse-4",
+          "ns": 241000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "sparse-5",
+          "ns": 123000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "missing-6",
+          "ns": 102000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "missing-7",
+          "ns": 101000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "skewed-0",
+          "ns": 4999000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "skewed-1",
+          "ns": 5272000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "dense-2",
+          "ns": 41280000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "dense-3",
+          "ns": 40932000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "sparse-4",
+          "ns": 247000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "sparse-5",
+          "ns": 121000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "missing-6",
+          "ns": 105000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "missing-7",
+          "ns": 97000
+        }
+      ]
+    },
+    {
+      "cap_mib": 32,
+      "version": "v2",
+      "round": 2,
+      "clocks": [
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "skewed-0",
+          "ns": 9092000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "skewed-1",
+          "ns": 4943000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "dense-2",
+          "ns": 39978000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "dense-3",
+          "ns": 40926000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "sparse-4",
+          "ns": 315000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "sparse-5",
+          "ns": 146000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "missing-6",
+          "ns": 115000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "missing-7",
+          "ns": 109000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "skewed-0",
+          "ns": 5258000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "skewed-1",
+          "ns": 5301000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "dense-2",
+          "ns": 40703000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "dense-3",
+          "ns": 40101000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "sparse-4",
+          "ns": 269000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "sparse-5",
+          "ns": 348000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "missing-6",
+          "ns": 165000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "missing-7",
+          "ns": 121000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "skewed-0",
+          "ns": 7613000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "skewed-1",
+          "ns": 5395000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "dense-2",
+          "ns": 38108000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "dense-3",
+          "ns": 40126000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "sparse-4",
+          "ns": 325000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "sparse-5",
+          "ns": 148000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "missing-6",
+          "ns": 115000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "missing-7",
+          "ns": 108000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "skewed-0",
+          "ns": 5292000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "skewed-1",
+          "ns": 4666000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "dense-2",
+          "ns": 39035000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "dense-3",
+          "ns": 38072000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "sparse-4",
+          "ns": 318000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "sparse-5",
+          "ns": 139000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "missing-6",
+          "ns": 113000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "missing-7",
+          "ns": 101000
+        }
+      ]
+    },
+    {
+      "cap_mib": 32,
+      "version": "v1",
+      "round": 2,
+      "clocks": [
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "skewed-0",
+          "ns": 16893000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "skewed-1",
+          "ns": 5404000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "dense-2",
+          "ns": 31817000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "dense-3",
+          "ns": 33772000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "sparse-4",
+          "ns": 304000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "sparse-5",
+          "ns": 137000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "missing-6",
+          "ns": 113000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "missing-7",
+          "ns": 103000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "skewed-0",
+          "ns": 4972000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "skewed-1",
+          "ns": 4761000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "dense-2",
+          "ns": 32357000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "dense-3",
+          "ns": 32043000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "sparse-4",
+          "ns": 272000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "sparse-5",
+          "ns": 136000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "missing-6",
+          "ns": 107000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "missing-7",
+          "ns": 103000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "skewed-0",
+          "ns": 15254000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "skewed-1",
+          "ns": 4972000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "dense-2",
+          "ns": 33460000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "dense-3",
+          "ns": 33282000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "sparse-4",
+          "ns": 241000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "sparse-5",
+          "ns": 123000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "missing-6",
+          "ns": 108000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "missing-7",
+          "ns": 99000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "skewed-0",
+          "ns": 4839000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "skewed-1",
+          "ns": 5044000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "dense-2",
+          "ns": 32529000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "dense-3",
+          "ns": 33545000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "sparse-4",
+          "ns": 222000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "sparse-5",
+          "ns": 115000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "missing-6",
+          "ns": 103000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "missing-7",
+          "ns": 97000
+        }
+      ]
+    },
+    {
+      "cap_mib": 1,
+      "version": "v2",
+      "round": 2,
+      "clocks": [
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "skewed-0",
+          "ns": 8959000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "skewed-1",
+          "ns": 5227000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "dense-2",
+          "ns": 40526000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "dense-3",
+          "ns": 41993000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "sparse-4",
+          "ns": 353000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "sparse-5",
+          "ns": 180000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "missing-6",
+          "ns": 131000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "missing-7",
+          "ns": 124000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "skewed-0",
+          "ns": 5373000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "skewed-1",
+          "ns": 5372000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "dense-2",
+          "ns": 42841000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "dense-3",
+          "ns": 41900000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "sparse-4",
+          "ns": 273000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "sparse-5",
+          "ns": 148000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "missing-6",
+          "ns": 115000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "missing-7",
+          "ns": 215000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "skewed-0",
+          "ns": 7408000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "skewed-1",
+          "ns": 5189000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "dense-2",
+          "ns": 41472000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "dense-3",
+          "ns": 41112000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "sparse-4",
+          "ns": 316000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "sparse-5",
+          "ns": 167000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "missing-6",
+          "ns": 118000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "missing-7",
+          "ns": 108000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "skewed-0",
+          "ns": 5284000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "skewed-1",
+          "ns": 5327000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "dense-2",
+          "ns": 42670000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "dense-3",
+          "ns": 41679000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "sparse-4",
+          "ns": 345000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "sparse-5",
+          "ns": 159000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "missing-6",
+          "ns": 122000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "missing-7",
+          "ns": 110000
+        }
+      ]
+    },
+    {
+      "cap_mib": 1,
+      "version": "v1",
+      "round": 2,
+      "clocks": [
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "skewed-0",
+          "ns": 17692000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "skewed-1",
+          "ns": 5487000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "dense-2",
+          "ns": 34686000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "dense-3",
+          "ns": 34450000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "sparse-4",
+          "ns": 297000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "sparse-5",
+          "ns": 140000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "missing-6",
+          "ns": 107000
+        },
+        {
+          "handle": "opened",
+          "phase": "first",
+          "case": "missing-7",
+          "ns": 105000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "skewed-0",
+          "ns": 4991000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "skewed-1",
+          "ns": 5074000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "dense-2",
+          "ns": 34229000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "dense-3",
+          "ns": 34922000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "sparse-4",
+          "ns": 306000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "sparse-5",
+          "ns": 134000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "missing-6",
+          "ns": 110000
+        },
+        {
+          "handle": "opened",
+          "phase": "retained",
+          "case": "missing-7",
+          "ns": 104000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "skewed-0",
+          "ns": 15406000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "skewed-1",
+          "ns": 4810000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "dense-2",
+          "ns": 34351000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "dense-3",
+          "ns": 34185000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "sparse-4",
+          "ns": 315000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "sparse-5",
+          "ns": 140000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "missing-6",
+          "ns": 108000
+        },
+        {
+          "handle": "reopened",
+          "phase": "first",
+          "case": "missing-7",
+          "ns": 102000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "skewed-0",
+          "ns": 5153000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "skewed-1",
+          "ns": 4889000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "dense-2",
+          "ns": 33563000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "dense-3",
+          "ns": 33850000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "sparse-4",
+          "ns": 305000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "sparse-5",
+          "ns": 134000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "missing-6",
+          "ns": 111000
+        },
+        {
+          "handle": "reopened",
+          "phase": "retained",
+          "case": "missing-7",
+          "ns": 102000
+        }
+      ]
+    }
+  ]
+}
