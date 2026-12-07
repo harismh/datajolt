@@ -122,6 +122,18 @@
         (lmdb/reduce-entries native lower upper
           (fn [out _ raw] (step out (edn/read-string raw))) init)))))
 
+(defn reduce-ave-entities
+  "Reduce the entity column of exact AVE postings without decoding their values."
+  [native lower step init]
+  (lmdb/reduce-entries
+    native lower (ave/upper-bound lower)
+    (fn [out _ ^String raw]
+      (let [end (.indexOf raw " ")
+            eid (when (and (> end 1) (= \[ (.charAt raw 0)))
+                  (parse-long (.substring raw 1 end)))]
+        (step out (or eid (first (edn/read-string raw))))))
+    init))
+
 (defn exact-index-value? [schema attr value]
   (and (not (get-in schema [attr :db/noindex]))
        (or (not= :db.type/double (get-in schema [attr :db/valueType]))
@@ -174,6 +186,11 @@
     :compact (refs-in-map raw local-field local-token field)
     ::fallback))
 
+(defn- entity-refs [raw fields attr]
+  (when raw
+    (let [value (project-refs raw fields)]
+      (if (= ::fallback value) (get (attrs (edn/read-string raw)) attr) value))))
+
 (defn current-ref-reader [schema]
   ;; With scalar values, a keyword followed by an opening set cannot be a
   ;; nested map entry. The keyed entity record remains the source of truth.
@@ -185,9 +202,11 @@
               fields {:field field :token (str field " #{")
                       :local-field local-name :local-token (str local-name " #{")
                       :namespace-map (when-let [ns (namespace attr)] (str "#:" ns "{"))}]
-          (fn [native eid]
-            (when-let [raw (lmdb/lookup native (str "e/" eid))]
-              (let [value (project-refs raw fields)]
-                (if (= ::fallback value)
-                  (get (attrs (edn/read-string raw)) attr)
-                  value)))))))))
+          (fn
+            ([raw] (entity-refs raw fields attr))
+            ([native eid] (entity-refs (lmdb/lookup native (str "e/" eid)) fields attr))))))))
+
+(defn with-current-refs [native project run]
+  (lmdb/with-text-lookup native
+    (fn [lookup]
+      (run (fn [eid] (project (lookup (str "e/" eid))))))))

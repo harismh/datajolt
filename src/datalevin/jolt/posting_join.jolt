@@ -11,7 +11,12 @@
                 init (sparse/visit-ave txn lower))))))
 
 (defn- read-posting [txn schema attr value maximum]
-  (read-bounded txn schema attr value maximum (fn [ids [e]] (conj ids e)) #{}))
+  (when (sparse/exact-index-value? schema attr value)
+    (when-let [lower (sparse/av-bound txn schema attr value)]
+      (sparse/reduce-ave-entities txn lower
+        (fn [ids eid]
+          (if (< (count ids) maximum) (conj ids eid) (reduced nil)))
+        #{}))))
 
 (defn- group-values [ids values-for]
   ;; Cap expanded [value entity] entries separately for cardinality-many attributes.
@@ -87,7 +92,7 @@
   (let [ref-reader (sparse/current-ref-reader schema)
         groups (fn [ids attr]
                  (if-let [project (when ref-reader (ref-reader attr))]
-                   (group-values ids #(project txn %))
+                   (sparse/with-current-refs txn project #(group-values ids %))
                    (group-posting txn ids attr)))]
     (fn [a b c d value]
       (when-some [left (read-posting txn schema a value 8192)]

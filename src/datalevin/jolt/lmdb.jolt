@@ -235,6 +235,33 @@
           (check :get rc)
           (read-text v))))))
 
+(defn with-text-lookup
+  "Run synchronous point lookups with a reusable cursor and native key/result slots."
+  [[txn dbi key-limit :as native] run]
+  (with-open [arena (ffi/confined-arena)]
+    (let [out (ffi/alloc arena :pointer)
+          k (ffi/alloc arena mdb-val)
+          v (ffi/alloc arena mdb-val)
+          data (ffi/alloc arena key-limit)]
+      (ffi/write k mdb-val {:size 0 :data data})
+      (check :cursor-open (open-cursor txn dbi out))
+      (let [cursor (ffi/read out :pointer)]
+        (try
+          (run (fn [^String key]
+                 (let [bytes (.getBytes key "UTF-8")
+                       size (alength bytes)]
+                   (if (> size key-limit)
+                     (lookup native key)
+                     (do
+                       (ffi/write-bytes data bytes)
+                       ;; MDB_SET leaves the input pointer in MDB_val unchanged.
+                       (ffi/write k :size_t size)
+                       (let [rc (cursor-get cursor k v 15)] ; MDB_SET
+                         (when-not (= rc not-found)
+                           (check :get rc)
+                           (read-text v))))))))
+          (finally (close-cursor cursor)))))))
+
 (defn store! [txn key value]
   (put-bytes! txn (.getBytes ^String key "UTF-8") (when value (.getBytes ^String value "UTF-8")) 0))
 
