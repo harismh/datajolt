@@ -216,8 +216,10 @@ builds and JVM Datalevin. The charts also show the archived PostgreSQL 18.6 and
 SQLite 3.51.1 measurements from the same host, with each series dated.
 [Four-engine charts and measurements](results/2026-12-07-job-followup/README.md)
 
-Two subsequent Jolt-only experiments kept the same JVM control. The first measured packed reference scans and join-domain publication. The second tested selective cast joins, reference indexes reused after reopen, and candidate spill. Jolt `20dff38b` ran all 113 queries in **7.032 s** against **49.081 s** for JVM `fc56446e`.
-[Packed scans and join domains](results/2026-12-07-job-operators/README.md) · [Latest measurements, memory and graphs](results/2026-12-07-job-joins-mapped/README.md)
+The latest Jolt-only experiment measured all 113 queries in **6.346 s** at `b4480dfc`, **7.73×** the query speed of the archived original JVM `fc56446e` at **49.081 s**. It reports every family, the result after excluding the profiled families, reordered runs and a separate DSB sample.
+[Reference scan and range-summary results](results/2026-12-07-job-range-scans/README.md) · [All 113 queries](results/2026-12-07-job-range-scans/job-query-latency.svg) · [Earlier join-order and mapped-index results](results/2026-12-07-job-joins-mapped/README.md) · [Packed scans and join domains](results/2026-12-07-job-operators/README.md)
+
+![IMDb JOB time for each of the 33 query families, with Jolt in orange and the saved JVM in green.](results/2026-12-07-job-range-scans/job-family-latency.svg)
 
 PostgreSQL was faster on 5c in both passes (76 ms versus 84 and 86 ms for
 Datalevin). Its other three wins on average, 12b, 27b and 32a, changed winner
