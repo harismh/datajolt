@@ -3364,6 +3364,63 @@
         "result": "Integrated 4f64432b vs 885f1481, 6.403 to 5.748 s at 32 MiB and 6.512 to 6.458 s at 1 MiB. The default improved 89 of 113 queries and 29 of 33 families. Both bodies use current Jolt v0.8.33."
       },
       "verification": "Coordinator independently verified 9,040 exact JOB results over 80 full Jolt processes, 2,880 held-out answers over six seeded layouts, public bulk/layout/embedded suites and historical/error checks. Charged footprints 282.4 and 237.4 MiB. Recorded serial fallback regressions. Raw runs, chart and controls at benchmarks/JOB-bench/results/2026-12-07-job-scan-experiments."
+    },
+    {
+      "id": "JOLT-125",
+      "parent": "JOLT-124",
+      "role": "sol",
+      "state": "active",
+      "requires": [
+        "JOLT-124"
+      ],
+      "title": "Reduce first-use verification of mapped posting indexes",
+      "paths": [
+        "examples/jolt/full/**",
+        "src/datalevin/jolt/**",
+        "examples/jolt/test/**",
+        "examples/jolt/parity/transactional-job/**",
+        "benchmarks/JOB-bench/results/**"
+      ],
+      "accept": "In a Jolt REPL on reopened snapshots, instrument first and repeated posting reads at 4f64432b. Record bytes and time spent validating offsets and row IDs separately from query work. Prototype smaller independently checksummed posting ranges or pages and validate each range before use. Preserve snapshot identity, old index files, bounds checking, corruption fallback without partial or duplicate results, and concurrent readers. Use a held-out sparse and dense access pattern including deliberately damaged index data. Compare original and reversed query order so first-use cost remains in the comparison. Account for preparation time, on-disk bytes, query time and process footprint. Benchmark only Jolt on all 113 original JOB queries at 32 MiB and 1 MiB per group. Compare complete answers to saved JVM fc56446e, use commit SHAs, and report elapsed time and peak charged memory. Retain reproducible negative results and integrate only a repeatable general gain.",
+      "claim": "c5d6b19b363e4ee8a296b00f3a23554e"
+    },
+    {
+      "id": "JOLT-126",
+      "parent": "JOLT-124",
+      "role": "sol",
+      "state": "active",
+      "requires": [
+        "JOLT-124"
+      ],
+      "title": "Probe ordered minima for a complete matching join before full reduction",
+      "paths": [
+        "examples/jolt/full/**",
+        "src/datalevin/jolt/**",
+        "examples/jolt/test/**",
+        "examples/jolt/parity/transactional-job/**",
+        "benchmarks/JOB-bench/results/**"
+      ],
+      "accept": "At the public Jolt REPL compare current reduction with a bounded value-ordered scan that tests complete join witnesses. Select the path from index order and plan shape. Preserve value comparison semantics, independent minima from different rows, empty results, ties, cycles and snapshot visibility. Bound failed probes and fall back exactly to the existing executor. Measure any new index's construction time and bytes as well as query execution. Check a selective and an adversarial held-out schema, including an absent or late witness, and capture plan and row counts. 8c and 17e are diagnostics only. Benchmark only Jolt on all 113 original JOB queries at 32 MiB and 1 MiB per group. Compare complete answers to saved JVM fc56446e, use commit SHAs, and report elapsed time and peak charged memory. Retain reproducible negative results and integrate only a repeatable general gain.",
+      "claim": "dc87a308e03b416d8d86fefeb3758fe4"
+    },
+    {
+      "id": "JOLT-127",
+      "parent": "JOLT-124",
+      "role": "sol",
+      "state": "active",
+      "requires": [
+        "JOLT-124"
+      ],
+      "title": "Evaluate packed reference predicates in batches before residual checks",
+      "paths": [
+        "examples/jolt/full/**",
+        "src/datalevin/jolt/**",
+        "examples/jolt/test/**",
+        "examples/jolt/parity/transactional-job/**",
+        "benchmarks/JOB-bench/results/**"
+      ],
+      "accept": "In a Jolt REPL measure the scalar packed scan at 4f64432b. Prototype batched fixed-width equality and column-presence checks, feeding only matching rows to the remaining predicates. Preserve deterministic order, nils/holes, error and snapshot semantics, odd lengths and alignment, budget/spill behavior and a portable fallback. Compare eligible scalar and two-worker scans and recheck the previously regressed wide-reference serial layout, below-threshold sizes and independent sparse/dense inputs. Record where the batched operator ran and its end-to-end effect. Benchmark only Jolt on all 113 original JOB queries at 32 MiB and 1 MiB per group. Compare complete answers to saved JVM fc56446e, use commit SHAs, and report elapsed time and peak charged memory. Retain reproducible negative results and integrate only a repeatable general gain.",
+      "claim": "db0235c6a3de46e3bb79c3885100593c"
     }
   ]
 }
