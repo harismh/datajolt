@@ -66,12 +66,14 @@ public:
     return page && ((*page)[(x & 65535) >> 6] & (uint64_t(1) << (x & 63)));
   }
   // For scan loops that have already selected the bitmap representation.
-  bool has_narrow_bitmap(uint32_t value) const {
+  uint64_t narrow_bitmap_word(uint32_t value) const {
     const auto page = value >> page_shift;
     if (page >= pages.size() || !pages[page])
-      return false;
-    return ((*pages[page])[(value & 65535) >> 6] &
-            (uint64_t(1) << (value & 63))) != 0;
+      return 0;
+    return (*pages[page])[(value & 65535) >> 6];
+  }
+  bool has_narrow_bitmap(uint32_t value) const {
+    return (narrow_bitmap_word(value) & (uint64_t(1) << (value & 63))) != 0;
   }
   void add(uint64_t x) {
     if (x > UINT32_MAX && !wide) {

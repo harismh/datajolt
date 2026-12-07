@@ -4,6 +4,9 @@
 #include "candidate_rows.hpp"
 #include "join_domain.hpp"
 #include "packed_scan.hpp"
+#ifdef DTLV_JOLT_REFERENCE_SCAN
+#include "native-reference-scan/bridge.hpp"
+#endif
 #include "ref_access.hpp"
 #include <algorithm>
 #include <thread>
@@ -1321,13 +1324,21 @@ struct Plan {
                 if (c != &column && selected)
                   selected &= packed_presence(c->present.data, lo - c->lo, n);
               const char *values = column.values.data + (lo - column.lo) * sizeof(uint32_t);
-              if constexpr (decltype(singleton)::value) {
+#ifdef DTLV_JOLT_REFERENCE_SCAN
+              constexpr bool domain_filtered = true;
+              if (selected)
+                selected = region_reference_mask(values, n, selected, keys,
+                    decltype(singleton)::value ? static_cast<int64_t>(keys.keys.front()) : -1);
+#else
+              constexpr bool domain_filtered = decltype(singleton)::value;
+              if constexpr (domain_filtered) {
                 if (selected)
                   selected &= packed_equal(values, n, keys.keys.front());
               }
+#endif
               while (selected) {
                 const auto bit = __builtin_ctzll(selected);
-                if ((decltype(singleton)::value || keys.has_narrow_bitmap(packed_reference(values, bit))) &&
+                if ((domain_filtered || keys.has_narrow_bitmap(packed_reference(values, bit))) &&
                     keep(lo + bit, proven, true))
                   accept(lo + bit);
                 selected &= selected - 1;
