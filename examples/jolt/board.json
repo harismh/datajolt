@@ -3369,7 +3369,7 @@
       "id": "JOLT-125",
       "parent": "JOLT-124",
       "role": "sol",
-      "state": "active",
+      "state": "done",
       "requires": [
         "JOLT-124"
       ],
@@ -3382,13 +3382,24 @@
         "benchmarks/JOB-bench/results/**"
       ],
       "accept": "In a Jolt REPL on reopened snapshots, instrument first and repeated posting reads at 4f64432b. Record bytes and time spent validating offsets and row IDs separately from query work. Prototype smaller independently checksummed posting ranges or pages and validate each range before use. Preserve snapshot identity, old index files, bounds checking, corruption fallback without partial or duplicate results, and concurrent readers. Use a held-out sparse and dense access pattern including deliberately damaged index data. Compare original and reversed query order so first-use cost remains in the comparison. Account for preparation time, on-disk bytes, query time and process footprint. Benchmark only Jolt on all 113 original JOB queries at 32 MiB and 1 MiB per group. Compare complete answers to saved JVM fc56446e, use commit SHAs, and report elapsed time and peak charged memory. Retain reproducible negative results and integrate only a repeatable general gain.",
-      "claim": "c5d6b19b363e4ee8a296b00f3a23554e"
+      "evidence": {
+        "paths": [
+          "examples/jolt/full/ref_access.hpp",
+          "examples/jolt/full/test_ref_index.cpp",
+          "examples/jolt/full/test_zone_summary.cpp",
+          "examples/jolt/full/prepare_ref_index.cpp",
+          "benchmarks/JOB-bench/results/2026-12-07-job-batched-ordered/README.md"
+        ],
+        "check": "Instrumented first-use page validation and repeated reads in a real Jolt REPL. Verified legacy files, preparation tallies, corruption in a late page before output, snapshot identity and concurrent reads.",
+        "result": "dd928e76 vs 4f64432b at 32 MiB, 5.794 to 5.644 seconds in original order and 5.744 to 5.664 seconds in reverse. Verified bytes fell from 187,769,912 to 94,980,360 with 971,280 additional bytes on disk."
+      },
+      "verification": "Coordinator checked 3,616 original and reversed 113-query answers across two group budgets and 192 independent generated lookup ranges including empty, repeated, colliding and sparse keys. The release C++17 and transactional suites and both old/new format CLI checks passed."
     },
     {
       "id": "JOLT-126",
       "parent": "JOLT-124",
       "role": "sol",
-      "state": "active",
+      "state": "done",
       "requires": [
         "JOLT-124"
       ],
@@ -3401,13 +3412,25 @@
         "benchmarks/JOB-bench/results/**"
       ],
       "accept": "At the public Jolt REPL compare current reduction with a bounded value-ordered scan that tests complete join witnesses. Select the path from index order and plan shape. Preserve value comparison semantics, independent minima from different rows, empty results, ties, cycles and snapshot visibility. Bound failed probes and fall back exactly to the existing executor. Measure any new index's construction time and bytes as well as query execution. Check a selective and an adversarial held-out schema, including an absent or late witness, and capture plan and row counts. 8c and 17e are diagnostics only. Benchmark only Jolt on all 113 original JOB queries at 32 MiB and 1 MiB per group. Compare complete answers to saved JVM fc56446e, use commit SHAs, and report elapsed time and peak charged memory. Retain reproducible negative results and integrate only a repeatable general gain.",
-      "claim": "dc87a308e03b416d8d86fefeb3758fe4"
+      "evidence": {
+        "paths": [
+          "examples/jolt/full/ordered_minimum.hpp",
+          "examples/jolt/full/query.cpp",
+          "examples/jolt/full/prepare-ordered-min.clj",
+          "examples/jolt/full/ordered-min-fixture.clj",
+          "examples/jolt/full/ordered-min-fixture.py",
+          "benchmarks/JOB-bench/results/2026-12-07-job-batched-ordered/README.md"
+        ],
+        "check": "Used the public Jolt REPL to validate independent minima with complete join witnesses, ordered Unicode strings, cycles, no witness and late witnesses, ties, nulls, errors, fallback and historical views.",
+        "result": "3a984d47 took 5.612 and 6.159 seconds at the 32 and 1 MiB budgets. Optional preparation requires 729,073,691 bytes for full assets, including 102,667 bytes of scalar prefixes. The zero-reverse-byte candidate was slower at both budgets."
+      },
+      "verification": "2,712 answers checked for 4f64432b, full and prefix-only configurations at both budgets. Independent Python enumeration matched 900 fresh and reopened answers on three additional seeds. The native and public suites passed on release 4fce7e4c; per-query timings and prep cost are in the report."
     },
     {
       "id": "JOLT-127",
       "parent": "JOLT-124",
       "role": "sol",
-      "state": "active",
+      "state": "done",
       "requires": [
         "JOLT-124"
       ],
@@ -3420,7 +3443,17 @@
         "benchmarks/JOB-bench/results/**"
       ],
       "accept": "In a Jolt REPL measure the scalar packed scan at 4f64432b. Prototype batched fixed-width equality and column-presence checks, feeding only matching rows to the remaining predicates. Preserve deterministic order, nils/holes, error and snapshot semantics, odd lengths and alignment, budget/spill behavior and a portable fallback. Compare eligible scalar and two-worker scans and recheck the previously regressed wide-reference serial layout, below-threshold sizes and independent sparse/dense inputs. Record where the batched operator ran and its end-to-end effect. Benchmark only Jolt on all 113 original JOB queries at 32 MiB and 1 MiB per group. Compare complete answers to saved JVM fc56446e, use commit SHAs, and report elapsed time and peak charged memory. Retain reproducible negative results and integrate only a repeatable general gain.",
-      "claim": "db0235c6a3de46e3bb79c3885100593c"
+      "evidence": {
+        "paths": [
+          "examples/jolt/full/packed_scan.hpp",
+          "examples/jolt/full/query.cpp",
+          "examples/jolt/full/test_job_parallel_scan.cpp",
+          "benchmarks/JOB-bench/results/2026-12-07-job-batched-ordered/README.md"
+        ],
+        "check": "Measured scalar and batched candidates via the public Jolt REPL. Verified portable C++17 and transactional C++20 builds, unaligned presence and value bytes, tails, holes, fixed-width membership, serial and two-worker order, errors, spills and deterministic fallbacks.",
+        "result": "f5a350ed vs 4f64432b took 4.770 vs 5.851 seconds at 32 MiB and 5.115 vs 6.525 seconds at 1 MiB. Held-out retained dense-query time fell 13–23% across different row counts. Wide references used the generic path."
+      },
+      "verification": "Coordinator verified all 113 returned relations for each isolated and combined run, plus 1,640 independent retail and generated checks for 93ef1a83 and 4f64432b. Sol verified 1,920 locked held-out answers and native dispatch counters. Charged memory and individual times are recorded at both budgets."
     }
   ]
 }

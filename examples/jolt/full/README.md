@@ -98,6 +98,8 @@ In a Jolt REPL started from `examples/jolt`, query the immutable snapshot direct
 
 Reference-to-row bucket directories and per-column min/max range summaries can be kept in a separate sidecar directory. Set `DATALEVIN_JOLT_REF_INDEX_DIR` before starting Jolt. The query path creates a directory only when a reference semijoin selects one and creates a range summary when a selected column needs block pruning; source columns and DLMDB files remain read-only. Sidecars include the column name and dimensions plus a snapshot identity (or stable source-file identity), payload bounds, and integrity checks. They are written through unique temporary files and atomic rename. On reopen, Jolt maps and validates matching data. A stale or damaged sidecar falls back to building the optional accelerator from the source column. If a borrowed source has no trustworthy identity, summaries remain process-local. Concurrent builders publish atomically, and readers use read-only mappings.
 
+Newly prepared `.rdi2` files checksum groups of 64 posting buckets and 4 KiB of row IDs at a time. A lookup validates its selected ranges before publishing any matches. Existing `.rdi` files remain readable with their tile checksums. The preparation tool reports disk bytes for both formats.
+
 For an immutable columns directory, prepare the eligible indexes explicitly:
 
 ```sh
@@ -111,6 +113,17 @@ For transactional databases, run the normal checked public `d/q` warm pass once 
 If `DATALEVIN_JOLT_REF_INDEX_DIR` is unset, the existing in-memory accelerator and scan fallback are unchanged.
 
 Run `python3 examples/jolt/full/test_bulk.py` for a small independent cross-check. It rebuilds the native code and compares 21 queries against the ordinary Jolt DLMDB evaluator, including a cycle whose pairwise support admits a false witness, disconnected joins, UTF-16 minima, duplicate input rejection, malformed storage, and close/reopen ownership. A second 385,345-fact fixture checks 20 reordered public queries over clustered and scattered references, hash-bucket collisions, holes and tile boundaries.
+
+### Optional ordered minima
+
+Set `DATALEVIN_JOLT_ORDERED_MIN_DIR` to a writable directory and open a Jolt REPL in `examples/jolt`. Prepare the files once on the typed store’s immutable revision.
+
+```clojure
+(load-file "full/prepare-ordered-min.clj")
+(prepare-ordered-min/prepare! "/path/to/store")
+```
+
+Subsequent public queries using that directory can visit values in order and stop when each requested minimum has a complete join witness. The preparation records up to 256 scalar rows per eligible attribute plus exact reverse postings. `DATALEVIN_JOLT_ORDERED_MIN_REVERSE_BYTES` sets a total reverse-posting byte budget during preparation. Use a fresh directory for each preparation policy. A reader uses ordinary reduction when its requested files, ordering guarantees or witness budget do not suffice. [Preparation cost and workload results](../../../benchmarks/JOB-bench/results/2026-12-07-job-batched-ordered/README.md)
 
 ## Jolt native regions for fact decoding and candidate filtering
 

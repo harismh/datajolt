@@ -216,9 +216,9 @@ builds and JVM Datalevin. The charts also show the archived PostgreSQL 18.6 and
 SQLite 3.51.1 measurements from the same host, with each series dated.
 [Four-engine charts and measurements](results/2026-12-07-job-followup/README.md)
 
-The Jolt-only rerun at `4f64432b` completed all 113 queries in **5.748 s**, **8.54× as fast** as the saved JVM `fc56446e` at 49.081 s. Jolt used 282.4 MiB of peak charged memory versus 2,446.0 MiB on the JVM. At 1 MiB per candidate group, Jolt took 6.458 s and used 237.4 MiB. [Matched measurements and independent data](results/2026-12-07-job-scan-experiments/README.md) · [All 113 queries](results/2026-12-07-job-scan-experiments/job-query-latency.svg) · [Spill measurements at `61940806`](results/2026-12-07-jolt-spill/README.md)
+Jolt `4fce7e4c` ran all 113 original JOB queries in **4.568 s**, **10.74× as fast** as saved JVM `fc56446e` at 49.081 s. Median peak charged memory was 273.2 MiB for Jolt and 2,446.0 MiB for the JVM. At 1 MiB per group with the optional ordered indexes, the eight-run medians were 4.725 s and 239.5 MiB. Both 10× thresholds were met in 8/8 runs. These optional indexes cost 695.3 MiB on disk. [Matched runs, fixed budgets and independent data](results/2026-12-07-job-batched-ordered/README.md) · [All 113 queries](results/2026-12-07-job-batched-ordered/job-query-latency.svg) · [Earlier results at `4f64432b`](results/2026-12-07-job-scan-experiments/README.md)
 
-![IMDb JOB latency for all 33 families, with Jolt Datalevin in orange and the saved JVM in green.](results/2026-12-07-job-scan-experiments/job-family-latency.svg)
+![IMDb JOB latency for all 33 families, with Jolt Datalevin in orange and the saved JVM in green.](results/2026-12-07-job-batched-ordered/job-family-latency.svg)
 
 PostgreSQL was faster on 5c in both passes (76 ms versus 84 and 86 ms for
 Datalevin). Its other three wins on average, 12b, 27b and 32a, changed winner
