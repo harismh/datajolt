@@ -1,8 +1,0 @@
-{:table "region", :rows 5, :datoms 15, :export-ms 1.254542}
-{:table "nation", :rows 25, :datoms 100, :export-ms 0.70625}
-{:table "part", :rows 200000, :datoms 1800000, :export-ms 1003.028}
-{:table "supplier", :rows 10000, :datoms 70000, :export-ms 50.264}
-{:table "partsupp", :rows 800000, :datoms 4800000, :export-ms 2838.843125}
-{:table "customer", :rows 150000, :datoms 1200000, :export-ms 624.842375}
-{:table "orders", :rows 1500000, :datoms 13500000, :export-ms 6289.301458}
-{:table "lineitem", :rows 6000000, :datoms 102000000, :export-ms 43289.231333}

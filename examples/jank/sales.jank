@@ -1,5 +1,5 @@
 (ns sales
-  (:require [datajolt.edn :as edn]
+  (:require [javelin.edn :as edn]
             [datalevin.core :as d]))
 
 (def schema

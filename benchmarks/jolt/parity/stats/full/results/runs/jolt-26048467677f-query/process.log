@@ -1,9 +1,0 @@
-;; jolt v0.8.33 repl — :repl/quit or ^D to exit
-user=> #'stats-series/capture!
-user=> #'stats-jolt/run!
-user=> STATS-PASS 26048467677f1a92821d3dff8c06b78f57db9d57 first 146
-STATS-PASS 26048467677f1a92821d3dff8c06b78f57db9d57 retained-1 146
-STATS-PASS 26048467677f1a92821d3dff8c06b78f57db9d57 retained-2 146
-STATS-VERIFIED 26048467677f1a92821d3dff8c06b78f57db9d57 438
-nil
-user=>

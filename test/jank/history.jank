@@ -1,8 +1,8 @@
 (ns history-checks
-  (:require [datajolt.store :as store]
-            [datajolt.lmdb :as lmdb]
-            [datajolt.edn :as edn]
-            [datajolt.index :as index]))
+  (:require [javelin.store :as store]
+            [javelin.lmdb :as lmdb]
+            [javelin.edn :as edn]
+            [javelin.index :as index]))
 
 (def path (first *command-line-args*))
 (def schema {:name {:db/valueType :db.type/string}})

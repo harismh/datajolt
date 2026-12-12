@@ -152,7 +152,7 @@ def main():
                 "prime_passes": int(args.prime),
                 "forms_sha256": hashlib.sha256(queries).hexdigest(),
                 "reference_sha256": hashlib.sha256(answers).hexdigest()}
-    with tempfile.TemporaryDirectory(prefix="datajolt-job-") as work:
+    with tempfile.TemporaryDirectory(prefix="javelin-job-") as work:
         forms, expected = Path(work) / "forms.edn", Path(work) / "answers.ednl"
         forms.write_bytes(queries)
         expected.write_bytes(answers)

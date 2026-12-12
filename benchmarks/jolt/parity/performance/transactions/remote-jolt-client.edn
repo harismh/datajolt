@@ -1,1 +1,0 @@
-{:operations {:login 1, :open 1, :transact 1, :db 1, :q 1, :close 1}, :result {:ack-tx-datoms 4, :rows 2}}

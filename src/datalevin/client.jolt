@@ -1,6 +1,0 @@
-(ns datalevin.client
-  "Native client for the loopback Jolt protocol."
-  (:require [datalevin.jolt.remote-client :as remote]))
-
-(defn client [uri] (remote/open! uri :datalog nil nil))
-(defn disconnect [client] (remote/close! client))

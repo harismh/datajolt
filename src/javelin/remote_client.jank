@@ -1,0 +1,357 @@
+(ns javelin.remote-client
+  "Authenticated client for the bounded loopback Javelin protocol."
+  (:include "mutex" "pthread.h" "string" "time.h" "unistd.h" "cstdlib")
+  (:require [clojure.string :as str]
+            [javelin.remote-wire :as wire]))
+
+(declare db close!)
+
+(def ^:dynamic ^:private *scoped-session* nil)
+(def ^:private handle-marker (atom nil))
+(def ^:private view-marker (atom nil))
+(def ^:private transaction-marker (atom nil))
+
+(defn uri? [path] (and (string? path) (str/starts-with? path "dtlv://")))
+(defn handle? [value] (identical? handle-marker (::marker (meta value))))
+(defn view? [value] (identical? view-marker (::marker (meta value))))
+(defn tx? [value] (identical? transaction-marker (::marker (meta value))))
+(defn datalog? [value]
+  (or (tx? value) (and (handle? value) (= :datalog (::kind (meta value))))))
+
+(defn- closed-error []
+  (ex-info "Remote session is closed" {:error :remote/closed}))
+
+(defn- live? [{:keys [lock]}] (nth @lock 2))
+
+(defn- free-lock! [box]
+  (let [mutex (cpp/unbox (:* std.recursive_mutex) box)]
+    (cpp/delete mutex)))
+
+(defn- retain-lock! [state]
+  (loop []
+    (let [[box n live? :as before] @state]
+      (when-not live? (throw (closed-error)))
+      (if (compare-and-set! state before [box (inc n) true])
+        box
+        (recur)))))
+
+(defn- release-lock! [state]
+  (loop []
+    (let [[box n live? :as before] @state
+          n (dec n)
+          free? (and (zero? n) (not live?))]
+      (if (compare-and-set! state before [(when-not free? box) n live?])
+        (when free? (free-lock! box))
+        (recur)))))
+
+(defn- locked [{:keys [lock]} f]
+  (let [box (retain-lock! lock)
+        mutex (cpp/unbox (:* std.recursive_mutex) box)]
+    (try
+      (.lock mutex)
+      (try (f) (finally (.unlock mutex)))
+      (finally (release-lock! lock)))))
+
+(defn- disconnect! [{:keys [stream lock]}]
+  (loop []
+    (let [[box n live? :as before] @lock]
+      (when live?
+        (let [free? (zero? n)]
+          (if (compare-and-set! lock before [(when-not free? box) n false])
+            (try (wire/close! stream)
+                 (finally (when free? (free-lock! box))))
+            (recur)))))))
+
+(defn- safe-disconnect! [session]
+  (try (disconnect! session) (catch :default _ nil)))
+
+(defn- disconnect-all! [sessions]
+  (doseq [session sessions] (safe-disconnect! session)))
+
+(defn- exchange! [{:keys [stream] :as session} request]
+  (when-not (live? session) (throw (closed-error)))
+  (try
+    (wire/write! stream request)
+    (wire/read! stream)
+    (catch :default _
+      (safe-disconnect! session)
+      ;; A malformed reply can contain attacker-chosen text. In particular, do
+      ;; not attach request data or parse exceptions to login failures.
+      (throw (ex-info "Remote transport failed" {:error :remote/transport :operation (:op request)})))))
+
+(defn- session-of [value]
+  (let [{::keys [session owner? active closed]} (meta value)]
+    (cond
+      (handle? value)
+      (when @closed (throw (ex-info "Remote handle is closed" {:error :remote/closed})))
+
+      (view? value)
+      (when (and active (not @active))
+        (throw (ex-info "Remote database scope has ended" {:error :remote/scope})))
+
+      (tx? value)
+      (when-not (and @active (owner?))
+        (throw (ex-info "Remote write transaction is inactive" {:error :remote/scope})))
+
+      :else (throw (ex-info "Expected a remote handle" {:error :remote/handle})))
+    session))
+
+(defn- now-ms []
+  (let [clock (cpp/timespec)]
+    (cpp/clock_gettime cpp/CLOCK_MONOTONIC (cpp/& clock))
+    (+ (* 1000 (long (.-tv_sec clock))) (quot (long (.-tv_nsec clock)) 1000000))))
+
+(defn- borrow! [queue target timeout]
+  (let [deadline (+ (now-ms) timeout)]
+    (loop []
+      (session-of target)
+      (let [available @queue]
+        (if (seq available)
+          (if (compare-and-set! queue available (subvec available 1))
+            (first available)
+            (recur))
+          (if (< (now-ms) deadline)
+            (do (cpp/usleep 1000) (recur))
+            (throw (ex-info "Timed out waiting for a remote read session" {:error :remote/pool-timeout}))))))))
+
+(def ^:private pooled-kv-reads
+  #{:get-value :get-range :get-first-n :list-dbis :stat :entries :get-env-flags :txlog-watermarks})
+
+(defn- on-session
+  ([session request] (on-session session request nil))
+  ([session request target]
+   (locked session
+     (fn []
+       (when target (session-of target))
+       (wire/result (exchange! session request))))))
+
+(defn call! [target op & args]
+  (let [session (session-of target)
+        {::keys [kind token available timeout-ms]} (meta target)
+        request {:op op :args args :view (when (view? target) token)}]
+    (if (and (= :kv kind) available (contains? pooled-kv-reads op) (nil? *scoped-session*))
+      (let [lease (borrow! available target timeout-ms)]
+        (try
+          (on-session lease request target)
+          (finally (when (live? lease) (swap! available conj lease)))))
+      (let [value (on-session session request target)]
+        (when (and (= :ack op) (handle? target) (= :datalog kind) (nil? *scoped-session*))
+          (try (db target) (catch :default _ nil)))
+        value))))
+
+(defn- uri-error []
+  (ex-info "Expected a loopback dtlv URI with credentials and a store name" {:error :remote/uri}))
+
+(defn- hexadecimal [byte]
+  (cond
+    (<= 48 byte 57) (- byte 48)
+    (<= 65 byte 70) (- byte 55)
+    (<= 97 byte 102) (- byte 87)))
+
+(defn- decode-userinfo [raw]
+  (let [input (cpp/cast cpp/std.string raw)
+        out (cpp/std.string.)
+        size (long (.size input))]
+    (loop [i 0]
+      (when (< i size)
+        (let [c (.at input (cpp/size_t i))]
+          (if (cpp/== c (cpp/char 37))
+            (do
+              (when-not (< (+ i 2) size) (throw (uri-error)))
+              (let [high (hexadecimal (long (.at input (cpp/size_t (inc i)))))
+                    low (hexadecimal (long (.at input (cpp/size_t (+ i 2)))))]
+                (when-not (and high low) (throw (uri-error)))
+                (.push_back out (cpp/cast cpp/char (cpp/int (+ (* high 16) low)))))
+              (recur (+ i 3)))
+            (do (.push_back out c) (recur (inc i)))))))
+    (try
+      (let [decoded (str out)]
+        (when-not (and (= decoded (apply str (seq decoded)))
+                       (not-any? #(let [n (long %)] (or (< n 32) (= n 127))) decoded))
+          (throw (uri-error)))
+        decoded)
+      (catch :default _ (throw (uri-error))))))
+
+(def ^:private userinfo-chars
+  (set "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~!$&'()*+,;=:%"))
+
+(defn- uri-options [path]
+  (let [[_ raw port store]
+        (when (and (string? path) (<= (count path) 8192))
+          (re-matches #"dtlv://([^/?#@]+)@(?:localhost|127\.0\.0\.1)(?::([0-9]{1,5}))?/([^/?#]+)" path))]
+    (when-not (and raw (every? #(or (>= (long %) 128)
+                                   (contains? userinfo-chars %))
+                               raw))
+      (throw (uri-error)))
+    (let [[user password] (str/split (decode-userinfo raw) #":" 2)
+          port (if (seq port) (parse-long port) 8898)
+          store (decode-userinfo store)]
+      (when-not (and (seq user) (seq password) (integer? port) (<= 1 port 65535)
+                     (re-matches #"[A-Za-z0-9][A-Za-z0-9_-]{0,63}" store))
+        (throw (uri-error)))
+      {:port port :user user :password password :store store})))
+
+(defn- client-options [kind options]
+  (let [{:keys [pool-size read-cache-limit time-out] :as client} (:client-opts options)
+        size (or pool-size 1)
+        configured (cpp/getenv (cpp/cast (:* (:const char)) "DATALEVIN_JOLT_REMOTE_TIMEOUT_MS"))
+        ms (or time-out (when (cpp/!= configured cpp/nullptr) (parse-long (str (cpp/std.string configured))))
+               wire/default-timeout-ms)]
+    (when-not (and (or (nil? client) (map? client))
+                   (every? #{:pool-size :read-cache-limit :time-out} (keys client))
+                   (integer? size) (<= 1 size (if (= kind :kv) 63 1))
+                   (or (nil? read-cache-limit) (= 0 read-cache-limit))
+                   (integer? ms) (<= 1 ms 2147483647))
+      (throw (ex-info "Unsupported remote pool, cache, or timeout option" {:error :remote/client-options})))
+    [size ms]))
+
+(defn- connect! [{:keys [port user password store]} ms kind schema options]
+  (let [stream (wire/connect! port ms)
+        session {:stream stream :lock (atom [(cpp/box (cpp/new std.recursive_mutex)) 0 true])}
+        ready (volatile! false)]
+    (try
+      (let [reply (exchange! session {:op :login :args [wire/version user password]})]
+        (when (or (:failed reply) (not= wire/version (get-in reply [:value :version])))
+          (let [known (get-in reply [:data :error])]
+            (throw (ex-info "Remote authentication failed"
+                            {:error (if (= :remote/protocol known) known :remote/auth)})))))
+      (on-session session {:op :open :args [store kind schema options]})
+      (vreset! ready true)
+      session
+      (finally (when-not @ready (safe-disconnect! session))))))
+
+(defn open! [path kind schema options]
+  (let [address (uri-options path)
+        [size ms] (client-options kind options)
+        sessions (volatile! [])
+        ready (volatile! false)]
+    (try
+      (dotimes [_ (if (= 1 size) 1 (inc size))]
+        (vswap! sessions conj (connect! address ms kind schema options)))
+      (let [[owner & peers] @sessions
+            handle (atom nil :meta {::marker handle-marker ::session owner
+                                    ::peers (vec peers) ::available (when (seq peers) (atom (vec peers)))
+                                    ::timeout-ms ms ::kind kind ::closed (atom false)})]
+        (when (= kind :datalog) (db handle))
+        (vreset! ready true)
+        handle)
+      (finally (when-not @ready (disconnect-all! @sessions))))))
+
+(defn closed? [handle]
+  (let [{::keys [closed session]} (meta handle)]
+    (or (not (handle? handle)) @closed (not (live? session)))))
+
+(defn close! [handle]
+  (when-not (handle? handle)
+    (throw (ex-info "Expected a remote handle" {:error :remote/handle})))
+  (let [{::keys [session peers closed]} (meta handle)]
+    (when (identical? *scoped-session* session)
+      (throw (ex-info "Cannot close a remote handle from its active scope" {:error :remote/scope})))
+    (when (compare-and-set! closed false true)
+      (let [failure (volatile! nil)]
+        (doseq [peer (conj peers session)]
+          (try
+            (when (live? peer) (on-session peer {:op :close}))
+            (catch cpp/jank.runtime.object_ref e (when-not @failure (vreset! failure e)))
+            (finally (safe-disconnect! peer))))
+        (reset! handle nil)
+        (when-let [error @failure] (throw error)))))
+  nil)
+
+(defn- view [target response active]
+  (let [{:keys [token details]} response]
+    (when-not (and (some? token) (map? details))
+      (throw (ex-info "Invalid remote database view" {:error :remote/protocol})))
+    (with-meta details {::marker view-marker ::token token ::session (session-of target) ::active active})))
+
+(defn db [target]
+  (let [session (session-of target)]
+    (locked session
+      (fn []
+        (let [snapshot (view target (call! target :db) (::active (meta target)))]
+          (when (or (tx? target) (and (handle? target) (not (identical? session *scoped-session*))))
+            (reset! target snapshot))
+          snapshot)))))
+
+(defn close-db [snapshot]
+  (call! snapshot :release-view)
+  nil)
+
+(defn report [target forms metadata]
+  (let [session (session-of target)]
+    (locked session
+      (fn []
+        (let [result (call! target :transact forms metadata)
+              scope (::active (meta target))
+              report (-> result
+                         (update :db-before #(view target % scope))
+                         (update :db-after #(view target % scope)))]
+          (when (or (datalog? target) (tx? target))
+            (reset! target (:db-after report)))
+          report)))))
+
+(defn prepare-q [snapshot query]
+  (let [id (call! snapshot :prepare-q query)
+        session (session-of snapshot)
+        execute (fn [target inputs]
+                  (when-not (identical? session (session-of target))
+                    (throw (ex-info "Prepared query belongs to another session" {:error :remote/scope})))
+                  (call! target :execute-q id inputs))]
+    (fn
+      ([inputs] (execute snapshot inputs))
+      ([target inputs] (execute target inputs)))))
+
+(defn prepare-kv [handle dbi & types]
+  (let [id (apply call! handle :prepare-kv dbi types)]
+    (fn [input] (call! handle :execute-kv id input))))
+
+(defn- scoped [target op args callback wrap]
+  (let [session (session-of target)]
+    (locked session
+      (fn []
+        (session-of target)
+        (let [opened (wire/result (exchange! session {:op op :args args}))
+              active (atom true)
+              finish? (volatile! false)]
+          (try
+            (let [value (binding [*scoped-session* session] (callback (wrap opened active)))]
+              (vreset! finish? true)
+              (wire/result (exchange! session {:op :scope-finish}))
+              value)
+            (finally
+              (reset! active false)
+              (when-not @finish?
+                (try (wire/result (exchange! session {:op :scope-abort}))
+                     (catch :default _ (safe-disconnect! session)))))))))))
+
+(defn with-db [handle f]
+  (scoped handle :with-db nil f #(view handle %1 %2)))
+
+(defn- owner-check []
+  (let [owner (cpp/pthread_self)]
+    (fn [] (not (zero? (cpp/pthread_equal owner (cpp/pthread_self)))))))
+
+(defn with-transaction [handle options f]
+  (if (tx? handle)
+    (do (session-of handle) (f handle))
+    (let [session (session-of handle)]
+      (locked session
+        (fn []
+          (let [result
+                (scoped handle :with-transaction [options] f
+                        (fn [_ active]
+                          (let [tx (atom nil :meta {::marker transaction-marker ::session session
+                                                    ::active active ::owner? (owner-check)})]
+                            (db tx)
+                            tx)))]
+            ;; The scope's view tokens expire on commit. Publish a fresh view
+            ;; when available without turning a successful commit into an error.
+            (try (db handle) (catch :default _ nil))
+            result))))))
+
+(defn update-kv [handle name key f kt vt & args]
+  (scoped handle :update-kv [name key kt vt]
+          (fn [prior]
+            (call! handle :update-value (apply f prior args))
+            :transacted)
+          (fn [prior _] prior)))

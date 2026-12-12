@@ -1,8 +1,8 @@
 (ns job-bench
-  "Run the archived JOB forms through Datajolt's public query API."
+  "Run the archived JOB forms through Javelin's public query API."
   (:include "time.h" "cstdio")
   (:require [datalevin.core :as d]
-            [datajolt.edn :as edn]))
+            [javelin.edn :as edn]))
 
 (defn nanos []
   (let [ts (cpp/timespec)]

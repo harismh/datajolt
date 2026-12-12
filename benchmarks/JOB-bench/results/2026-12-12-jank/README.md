@@ -94,13 +94,13 @@ gap to Jolt. The largest initial gaps included queries 3c, 5c, 21a, 21c and
 branch of the join, the initial implementation decoded text even for movies
 that other branches had already ruled out.
 
-* The [join reducer](../../../../src/datajolt/query/reduce_tree.jank) uses
+* The [join reducer](../../../../src/javelin/query/reduce_tree.jank) uses
   filters and earlier branches to restrict the rows that a large child must
   examine. It reuses reference bounds within each open snapshot.
-* The [candidate scans](../../../../src/datajolt/query/masks.jank) skip
+* The [candidate scans](../../../../src/javelin/query/masks.jank) skip
   inactive bytes and intersect referenced IDs in place. Multiple matches
   for the same reference preserve the same single membership bit.
-* The [text evaluator](../../../../src/datajolt/query/text_scan.jank)
+* The [text evaluator](../../../../src/javelin/query/text_scan.jank)
   checks byte lengths before probing a set of UTF-8 string views. It handles
   empty lists and singletons directly.
 
@@ -147,7 +147,7 @@ python3 benchmarks/JOB-bench/jank/benchmark.py "$out" --summarize
 python3 benchmarks/JOB-bench/jank/render.py "$out"
 ```
 
-To measure jank on a copy of the [transactional IMDb fixture](../../../jolt/parity/transactional-job/README.md),
+To measure jank on a copy of the [transactional IMDb fixture](../../README.md#imdb-snapshot),
 set `JOB_STORE` to its directory. The collector checks the snapshot hash
 before and after execution and requires a new output directory.
 

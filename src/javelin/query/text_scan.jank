@@ -1,0 +1,218 @@
+(ns javelin.query.text-scan
+  "In-place text predicate scans over a bitmap-filtered column domain."
+  (:include "cstring" "string" "string_view" "unordered_set" "vector")
+  (:require [clojure.string :as str]
+            [javelin.columns.io :as io]
+            [javelin.native-string :as native-string]
+            [javelin.query.expression :as expr]
+            [javelin.query.masks :as masks]))
+
+(defmacro ^:private unsigned-byte [ptr offset]
+  `(cpp/cast cpp/uint32_t (cpp/cast cpp/uint8_t (cpp/aget ~ptr ~offset))))
+
+(defmacro ^:private scan! [domain column [text length] matches?]
+  `(let [candidates# (cpp/unbox (:* char) (:ptr ~domain))
+         offsets# (cpp/unbox (:* char) (get-in ~column [:values :ptr]))
+         pool# (cpp/unbox (:* char) (get-in ~column [:pool :ptr]))
+         pool-size# (cpp/size_t (get-in ~column [:pool :size]))
+         count# (cpp/size_t (inc (- (:hi ~domain) (:lo ~domain))))
+         width# (cpp/size_t (:width ~column))
+         base# (cpp/+ offsets# (cpp/* width# (cpp/size_t (- (:lo ~domain) (:lo ~column)))))]
+     (masks/active-rows [i# count#] candidates#
+       (let [offset# (cpp/uint64_t 0)
+             address# (cpp/+ base# (cpp/* i# width#))]
+         (if (cpp/== width# 4)
+           (do (cpp/memcpy (cpp/& offset#) address# 4) nil)
+           (do (cpp/memcpy (cpp/& offset#) address# 8) nil))
+         (when (cpp/> offset# pool-size#)
+           (throw (ex-info "Invalid string offset" {:offset offset#})))
+         (let [available# (cpp/- pool-size# offset#)]
+           (when (cpp/< available# 4)
+             (throw (ex-info "Invalid string offset" {:offset offset#})))
+           (let [header# (cpp/+ pool# offset#)
+                 ~text (cpp/+ header# 4)
+                 ~length (cpp/size_t
+                           (cpp/| (cpp/| (cpp/<< (unsigned-byte header# 0) 24)
+                                         (cpp/<< (unsigned-byte header# 1) 16))
+                                  (cpp/| (cpp/<< (unsigned-byte header# 2) 8)
+                                         (unsigned-byte header# 3))))]
+             (when (cpp/> ~length (cpp/- available# 4))
+               (throw (ex-info "Invalid string length" {:offset offset# :length ~length})))
+             (when-not ~matches?
+               (cpp/= (cpp/aget candidates# i#) (cpp/char 0))
+               nil)))))))
+
+(defmacro ^:private glob-match [text length parts anchored-start? anchored-end?]
+  `(let [remaining# (cpp/std.string_view ~text ~length)
+         n# (.size ~parts)
+         j# (cpp/size_t 0)
+         passed# (cpp/bool true)]
+     (loop []
+       (when (cpp/!= 0 (cpp/& passed# (cpp/< j# n#)))
+         (let [piece# (cpp/std.string_view (.at ~parts j#))]
+           (cond
+             (cpp/!= 0 (cpp/& ~anchored-start? (cpp/== j# 0)))
+             (if (.starts_with remaining# piece#)
+               (.remove_prefix remaining# (.size piece#))
+               (cpp/= passed# (cpp/bool false)))
+
+             (cpp/!= 0 (cpp/& ~anchored-end? (cpp/== (cpp/+ j# 1) n#)))
+             (cpp/= passed# (.ends_with remaining# piece#))
+
+             :else
+             (let [found# (.find remaining# piece#)]
+               (if (cpp/>= found# (.size remaining#))
+                 (do (cpp/= passed# (cpp/bool false)) nil)
+                 (.remove_prefix remaining# (cpp/+ found# (.size piece#)))))))
+         (cpp/= j# (cpp/+ j# 1))
+         (recur)))
+     passed#))
+
+;; Search candidate ends with memchr so common leading bytes in a pattern
+;; do not cause repeated comparisons in the hot substring loop.
+(defmacro ^:private contains-literal [text length needle]
+  `(let [size# (.size ~needle)
+         prefix# (cpp/- size# 1)
+         c# (cpp/cast cpp/int (.back ~needle))
+         cursor# (cpp/size_t prefix#)
+         found# (cpp/bool false)]
+     (loop []
+       (when (cpp/< cursor# ~length)
+         (let [hit# (cpp/memchr (cpp/+ ~text cursor#) c# (cpp/- ~length cursor#))]
+           (if (cpp/== hit# cpp/nullptr)
+             (do (cpp/= cursor# ~length) nil)
+             (let [end# (cpp/cast (:* (:const char)) hit#)]
+               (if (cpp/== 0 (cpp/memcmp (cpp/- end# prefix#) (.data ~needle) size#))
+                 (do (cpp/= found# (cpp/bool true)) (cpp/= cursor# ~length) nil)
+                 (do (cpp/= cursor# (cpp/+ 1 (cpp/- end# ~text))) nil)))))
+         (recur)))
+     found#))
+
+(defn- scan-literal! [domain col value mode negate?]
+  (let [literal (cpp/cast cpp/jtl.immutable_string value)
+        key (cpp/std.string_view (.data literal) (.size literal))
+        mode (cpp/int mode)
+        negate (cpp/cast cpp/bool negate?)]
+    (scan! domain col [text length]
+      (let [view (cpp/std.string_view text length)
+            matches (if (cpp/== mode 0)
+                      (cpp/== 0 (.compare view key))
+                      (if (cpp/== mode 1)
+                        (.starts_with view key)
+                        (if (cpp/== mode 2)
+                          (.ends_with view key)
+                          (contains-literal text length key))))]
+        (cpp/!= negate matches)))))
+
+(defn- scan-pattern! [domain col pieces anchored-start? anchored-end? negate?]
+  (let [parts (#cpp (std.vector std.string))
+        a (cpp/cast cpp/bool anchored-start?)
+        b (cpp/cast cpp/bool anchored-end?)
+        negate (cpp/cast cpp/bool negate?)]
+    (doseq [piece pieces] (.push_back parts (cpp/cast cpp/std.string piece)))
+    (scan! domain col [text length]
+      (cpp/!= negate (glob-match text length parts a b)))))
+
+(defn- scan-membership! [domain col members negate?]
+  (case (count members)
+    0 (when-not negate?
+        (cpp/memset (cpp/unbox (:* char) (:ptr domain))
+                    0 (cpp/size_t (inc (- (:hi domain) (:lo domain)))))
+        nil)
+    1 (scan-literal! domain col (first members) 0 negate?)
+    (let [values (#cpp (std.vector std.string))
+          keys (#cpp (std.unordered_set std.string_view))
+          lengths (cpp/uint64_t 0)
+          has-long? (cpp/bool false)
+          negate (cpp/cast cpp/bool negate?)]
+      ;; Reserve storage before creating the string_views retained by keys.
+      (.reserve values (cpp/size_t (count members)))
+      (.reserve keys (cpp/size_t (count members)))
+      (doseq [member members]
+        (.push_back values (cpp/cast cpp/std.string member))
+        (let [key (cpp/std.string_view (.back values))
+              n (.size key)]
+          (.insert keys key)
+          (if (cpp/< n 64)
+            (cpp/= lengths (cpp/| lengths (cpp/<< (cpp/uint64_t 1) n)))
+            (cpp/= has-long? (cpp/bool true)))
+          nil))
+      (scan! domain col [text length]
+        (let [possible? (if (cpp/< length 64)
+                          (cpp/!= (cpp/& lengths (cpp/<< (cpp/uint64_t 1) length)) 0)
+                          has-long?)
+              matches? (if possible?
+                         (.contains keys (cpp/std.string_view text length))
+                         (cpp/bool false))]
+          (cpp/!= negate matches?))))))
+
+(defn- scan-order! [domain col value mode]
+  (let [literal (cpp/cast cpp/jtl.immutable_string value)
+        key (cpp/std.string_view (.data literal) (.size literal))
+        mode (cpp/cast cpp/int mode)]
+    (scan! domain col [text length]
+      (let [view (cpp/std.string_view text length)
+            cmp (.compare view key)]
+        (if (cpp/< mode 0)
+          (if (cpp/== mode -2) (cpp/< cmp 0) (cpp/<= cmp 0))
+          (if (cpp/== mode 2) (cpp/> cmp 0) (cpp/>= cmp 0)))))))
+
+(defn- scan-generic! [domain col form]
+  (let [input (fn [x] (if (keyword? x) '?column-value x))
+        invoke (expr/compile-call (cons (first form) (map input (rest form))))]
+    (scan! domain col [text length]
+      (invoke {'?column-value (native-string/owned text length)} {}))))
+
+(defn- basic-glob [pattern options]
+  (when (and (string? pattern) (nil? options)
+             (not (str/includes? pattern "_")) (not (str/includes? pattern "!")))
+    {:pieces (vec (remove empty? (str/split pattern #"%+" -1)))
+     :anchored-start? (not (str/starts-with? pattern "%"))
+     :anchored-end? (not (str/ends-with? pattern "%"))}))
+
+(defn- scan-like! [domain col [op _ pattern options :as form]]
+  (let [negate? (= op 'not-like)]
+    (if-let [{:keys [pieces anchored-start? anchored-end?]} (basic-glob pattern options)]
+      (case (count pieces)
+        0 (if (= "" pattern)
+            (scan-literal! domain col pattern 0 negate?)
+            (scan-membership! domain col [] (not negate?)))
+        1 (scan-literal! domain col (first pieces)
+                         (cond
+                           (and anchored-start? anchored-end?) 0
+                           anchored-start? 1
+                           anchored-end? 2
+                           :else 3)
+                         negate?)
+        (scan-pattern! domain col pieces anchored-start? anchored-end? negate?))
+      (scan-generic! domain col form))))
+
+(defn- order-constraints [op args]
+  (let [mode (case op < -2 <= -1 > 2 >= 1)]
+    (map (fn [[a b]]
+           (cond
+             (keyword? a) [b mode]
+             (keyword? b) [a (- mode)]
+             :else nil))
+         (partition 2 1 args))))
+
+(defn- ascii? [value]
+  (and (string? value) (every? #(< (int %) 128) value)))
+
+(defn restrict!
+  "Clear failing active rows from a domain of present values of one string column."
+  [domain col [op a b :as form]]
+  (case op
+    (like not-like) (scan-like! domain col form)
+    (in not-in) (if (and (keyword? a) (coll? b) (every? string? b) (= 3 (count form)))
+                  (scan-membership! domain col b (= op 'not-in))
+                  (scan-generic! domain col form))
+    (= not=) (if (and (= 3 (count form)) (or (string? a) (string? b)))
+               (scan-literal! domain col (if (keyword? a) b a) 0 (= op 'not=))
+               (scan-generic! domain col form))
+    (< <= > >=) (let [constraints (order-constraints op (rest form))]
+                  (if (every? (comp ascii? first) constraints)
+                    (doseq [[value mode] constraints] (scan-order! domain col value mode))
+                    (scan-generic! domain col form)))
+    (scan-generic! domain col form))
+  nil)

@@ -1,4 +1,4 @@
-(require '[datajolt.query.semijoin :as semijoin])
+(require '[javelin.query.semijoin :as semijoin])
 
 (def db
   {:columns {:title/title {:type "s" :lo 1 :hi 50 :count 50}

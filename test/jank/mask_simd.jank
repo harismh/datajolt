@@ -1,6 +1,6 @@
 (ns mask-simd-test
   (:include "cstdlib" "cstring")
-  (:require [datajolt.query.masks :as masks]))
+  (:require [javelin.query.masks :as masks]))
 
 (defn- check-presence! [column-lo occupancy mask-lo candidates missing?]
   (let [rows (count occupancy)

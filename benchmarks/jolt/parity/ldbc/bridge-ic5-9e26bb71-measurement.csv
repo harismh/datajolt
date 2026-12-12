@@ -1,2 +1,0 @@
-Query,Parameter Index,Source Index,Samples,Min (ms),Median (ms),P95 (ms),P99 (ms),Max (ms),Mean (ms),Result Count,Result SHA-256,Status,Error
-IC5,0,0,1,271354.036,271354.036,271354.036,271354.036,271354.036,271354.036,20,9b70bee7e301fc7ef0a728f96fe6f22caafaddaa19865ffca1c774b96d646a3d,ok,

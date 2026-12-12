@@ -1,0 +1,44 @@
+(ns javelin.pull
+  (:require [clojure.string :as str]))
+
+(defn- reverse-attr [a]
+  (when (str/starts-with? (name a) "_")
+    (let [k (subs (name a) 1)]
+      (if-let [ns (namespace a)] (keyword ns k) (keyword k)))))
+
+(declare project)
+
+(defn- select-field [schema fields reverse-ids eid entity attr nested]
+  (when-not (keyword? attr) (throw (ex-info "Invalid pull attribute" {:attribute attr})))
+  (if (= attr :db/id) eid
+    (let [forward (reverse-attr attr)
+          a (or forward attr)
+          many? (or forward (= :db.cardinality/many (get-in schema [a :db/cardinality])))
+          ref? (= :db.type/ref (get-in schema [a :db/valueType]))
+          values (if forward (reverse-ids a eid) (get entity a))
+          values (cond (nil? values) nil (and many? (coll? values)) (sort values) :else [values])]
+      (when (and nested (not ref?))
+        (throw (ex-info "Nested pull requires a reference attribute" {:attribute attr})))
+      (when (seq values)
+        (let [out (if ref?
+                    (if nested (keep #(project schema fields reverse-ids nested %) values)
+                        (map #(hash-map :db/id %) values))
+                    values)]
+          (if many? (when (seq out) (vec out)) (first out)))))))
+
+(defn project [schema fields reverse-ids pattern eid]
+  (when-not (vector? pattern)
+    (throw (ex-info "Expected a vector pull pattern" {:pattern pattern})))
+  (when (some? eid)
+    (let [entity (fields eid)
+          entries (mapcat (fn [selector]
+                            (cond
+                              (= '* selector) (map #(vector % nil) (cons :db/id (keys (dissoc entity :db/id))))
+                              (keyword? selector) [[selector nil]]
+                              (map? selector) (seq selector)
+                              :else (throw (ex-info "Unsupported pull selector" {:selector selector}))))
+                          pattern)
+          result (reduce (fn [out [a nested]]
+                           (let [v (select-field schema fields reverse-ids eid entity a nested)]
+                             (if (some? v) (assoc out a v) out))) {} entries)]
+      (when (seq result) result))))

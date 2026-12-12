@@ -1,0 +1,203 @@
+(ns javelin.columns.io
+  (:include "bit" "cstdio" "cstdlib" "cstring" "fcntl.h" "string" "sys/mman.h"
+            "sys/stat.h" "unistd.h")
+  (:require [javelin.native-string :as native-string]))
+
+;; Give macro constants native names. All mapping and encoding logic is in jank.
+(cpp/raw "
+namespace datalevin_jank_io {
+constexpr int read_only = PROT_READ;
+constexpr int read_write = PROT_READ | PROT_WRITE;
+constexpr int shared = MAP_SHARED;
+constexpr int private_map = MAP_PRIVATE;
+constexpr int sync = MS_SYNC;
+constexpr int exists = F_OK;
+constexpr int end = SEEK_END;
+constexpr bool little_endian = std::endian::native == std::endian::little;
+void *const map_failed = MAP_FAILED;
+
+// Adapt the platform APIs for an atomic rename that fails if target exists.
+int publish(const char *staging, const char *target) {
+#if defined(__APPLE__)
+  return renamex_np(staging, target, RENAME_EXCL);
+#elif defined(__linux__)
+  return renameat2(AT_FDCWD, staging, AT_FDCWD, target, RENAME_NOREPLACE);
+#endif
+}
+}")
+
+(defmacro check [ok message data]
+  `(when-not ~ok (throw (ex-info ~message ~data))))
+
+(defn open-file [path mode]
+  (let [file (cpp/fopen path mode)]
+    (check (cpp/!= file cpp/nullptr) "Cannot open file" {:path path})
+    (cpp/box file)))
+
+(defn close-file [handle]
+  (let [file (cpp/unbox (:* FILE) handle)]
+    (check (cpp/== (cpp/fclose file) 0) "Cannot close file" {})))
+
+(defn- map-fd [fd path write? length]
+  (let [fd (cpp/cast cpp/int fd)]
+    (check (cpp/>= fd 0) "Cannot obtain file descriptor" {:path path})
+    (let [size (if write?
+                 (do
+                   (check (cpp/== (cpp/ftruncate fd (cpp/cast cpp/off_t length)) 0)
+                          "Cannot size column" {:path path :size length})
+                   length)
+                 (let [size (cpp/lseek fd 0 cpp/datalevin_jank_io.end)]
+                   (check (cpp/>= size 0) "Cannot size file" {:path path})
+                   size))]
+      (if (zero? size)
+        {:size 0 :path path}
+        (let [p (cpp/mmap cpp/nullptr (cpp/cast cpp/size_t size)
+                          (if write? (cpp/int cpp/datalevin_jank_io.read_write)
+                                     (cpp/int cpp/datalevin_jank_io.read_only))
+                          (if write? (cpp/int cpp/datalevin_jank_io.shared)
+                                     (cpp/int cpp/datalevin_jank_io.private_map))
+                          fd 0)]
+          (check (cpp/!= p cpp/datalevin_jank_io.map_failed)
+                 "Cannot map file" {:path path :size size})
+          {:size size :path path :ptr (cpp/box (cpp/cast (:* char) p))})))))
+
+(defn- open-map [path write? length]
+  (let [handle (open-file path (if write? "w+bx" "rb"))]
+    (try
+      (let [file (cpp/unbox (:* FILE) handle)]
+        (map-fd (cpp/fileno file) path write? length))
+      (finally (close-file handle)))))
+
+(defn read-map-fd [fd path] (map-fd fd path false nil))
+
+(defn read-map [path] (open-map path false nil))
+
+(defn write-map [path size] (open-map path true size))
+
+(defn flush-map! [{:keys [ptr path size]}]
+  (when ptr
+    (let [p (cpp/unbox (:* char) ptr)]
+      (check (cpp/== (cpp/msync p (cpp/cast cpp/size_t size) cpp/datalevin_jank_io.sync) 0)
+             "Cannot flush column" {:path path}))))
+
+(defn unmap! [{:keys [ptr size]}]
+  (when ptr
+    (cpp/munmap (cpp/unbox (:* char) ptr) (cpp/cast cpp/size_t size))
+    nil))
+
+(defn u8 [ptr offset]
+  (let [p (cpp/unbox (:* char) ptr)
+        b (cpp/aget p (cpp/cast cpp/size_t offset))]
+    (cpp/cast cpp/uint8_t b)))
+
+(defn be32 [ptr offset]
+  (let [p (cpp/unbox (:* char) ptr)
+        addr (cpp/+ p (cpp/cast cpp/size_t offset))
+        a (cpp/cast cpp/uint32_t (cpp/cast cpp/uint8_t (cpp/aget addr 0)))
+        b (cpp/cast cpp/uint32_t (cpp/cast cpp/uint8_t (cpp/aget addr 1)))
+        c (cpp/cast cpp/uint32_t (cpp/cast cpp/uint8_t (cpp/aget addr 2)))
+        d (cpp/cast cpp/uint32_t (cpp/cast cpp/uint8_t (cpp/aget addr 3)))]
+    (cpp/| (cpp/| (cpp/<< a 24) (cpp/<< b 16)) (cpp/| (cpp/<< c 8) d))))
+
+(defn be64 [ptr offset]
+  (bit-or (bit-shift-left (be32 ptr offset) 32)
+          (be32 ptr (+ offset 4))))
+
+(defn little-value [ptr offset width]
+  (let [p (cpp/unbox (:* char) ptr)
+        addr (cpp/+ p (cpp/cast cpp/size_t offset))]
+    (if (= width 4)
+      (let [n (cpp/uint32_t)]
+        (cpp/memcpy (cpp/& n) addr 4)
+        n)
+      (let [n (cpp/int64_t)]
+        (cpp/memcpy (cpp/& n) addr 8)
+        n))))
+
+(defn write-value! [ptr offset width value]
+  (let [p (cpp/unbox (:* char) ptr)
+        addr (cpp/+ p (cpp/cast cpp/size_t offset))]
+    (if (= width 4)
+      (let [n (cpp/cast cpp/uint32_t value)]
+        (cpp/memcpy addr (cpp/& n) 4)
+        nil)
+      (let [n (cpp/cast cpp/int64_t value)]
+        (cpp/memcpy addr (cpp/& n) 8)
+        nil))))
+
+(defn write-byte! [ptr offset value]
+  (let [p (cpp/unbox (:* char) ptr)]
+    (cpp/memset (cpp/+ p (cpp/cast cpp/size_t offset))
+                (cpp/cast cpp/int value) 1)
+    nil))
+
+(defn double-value [bits]
+  (let [raw (cpp/cast cpp/int64_t bits)
+        value (cpp/double)]
+    (cpp/memcpy (cpp/& value) (cpp/& raw) 8)
+    value))
+
+(defn little-endian? [] cpp/datalevin_jank_io.little_endian)
+
+(defn slice-string [ptr offset size]
+  (native-string/owned
+    (cpp/+ (cpp/unbox (:* char) ptr) (cpp/cast cpp/size_t offset)) size))
+
+(defn read-text [path]
+  (let [mapping (read-map path)]
+    (try
+      (slice-string (:ptr mapping) 0 (:size mapping))
+      (finally (unmap! mapping)))))
+
+(defn copy-bytes! [handle ptr offset length]
+  (let [file (cpp/unbox (:* FILE) handle)
+        p (cpp/unbox (:* char) ptr)
+        size (cpp/cast cpp/size_t length)]
+    (check (cpp/== (cpp/fwrite (cpp/+ p (cpp/cast cpp/size_t offset)) 1 size file) size)
+           "Cannot write pool" {:size length})))
+
+(defn write-text! [path text]
+  (let [handle (open-file path "w+bx")]
+    (try
+      (let [file (cpp/unbox (:* FILE) handle)
+            s (cpp/cast cpp/jtl.immutable_string text)
+            size (.size s)]
+        (check (cpp/== (cpp/fwrite (.data s) 1 size file) size)
+               "Cannot write catalog" {:path path}))
+      (finally (close-file handle)))))
+
+(defn exists? [path]
+  (cpp/== (cpp/access path cpp/datalevin_jank_io.exists) 0))
+
+(defn create-staging! [target]
+  (let [path (str target ".loading-XXXXXX")
+        template (cpp/cast cpp/std.string path)
+        created (cpp/mkdtemp (.data template))]
+    (check (cpp/!= created cpp/nullptr) "Cannot create staging directory" {:path path})
+    (cpp/std.string created)))
+
+(defn publish! [staging target]
+  (check (cpp/== (cpp/datalevin_jank_io.publish staging target) 0)
+         "Cannot publish bulk snapshot" {:path target}))
+
+(defn remove-file! [path] (cpp/unlink path) nil)
+
+(defn remove-dir! [path] (cpp/rmdir path) nil)
+
+(defn ensure-directory! [path]
+  (check (or (cpp/== (cpp/mkdir path 448) 0) (exists? path))
+         "Cannot create reference index directory" {:path path}))
+
+(defn replace-file! [source target]
+  (check (cpp/== (cpp/rename source target) 0) "Cannot publish reference index" {:path target}))
+
+(defn popcount-byte [ptr offset]
+  (let [p (cpp/unbox (:* char) ptr)
+        b (cpp/aget p (cpp/cast cpp/size_t offset))]
+    (cpp/std.popcount (cpp/cast cpp/uint8_t b))))
+
+(defn popcount-word [ptr offset]
+  (let [p (cpp/unbox (:* char) ptr)
+        bits (cpp/uint64_t)]
+    (cpp/memcpy (cpp/& bits) (cpp/+ p (cpp/cast cpp/size_t offset)) 8)
+    (cpp/std.popcount bits)))

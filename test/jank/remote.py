@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def main():
-    with tempfile.TemporaryDirectory(prefix="datajolt-loopback-") as work:
+    with tempfile.TemporaryDirectory(prefix="javelin-loopback-") as work:
         tmp = Path(work)
         auth = tmp / "users.edn"
         auth.touch(mode=0o600)

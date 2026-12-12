@@ -35,11 +35,11 @@ def run(*args, **kwargs):
 
 
 def main():
-    with tempfile.TemporaryDirectory(prefix="datajolt-jank-columns-") as workdir:
+    with tempfile.TemporaryDirectory(prefix="javelin-jank-columns-") as workdir:
         workdir = Path(workdir)
         importer = workdir / "import"
         run(*shlex.split(os.environ.get("CXX", "c++")), "-std=c++17", "-O2",
-            "-o", importer, ROOT / "src/native/import.cpp")
+            "-o", importer, ROOT / "test/reference/columns/import.cpp")
         schema = workdir / "schema.tsv"
         schema.write_text("".join(f"{name}\t{typ}\n" for name, typ in SCHEMA))
         rows = [

@@ -1,13 +1,13 @@
 (ns datalevin.server
-  "Authenticated, bounded loopback server for Jank Datajolt."
+  "Authenticated, bounded loopback server for Javelin on jank."
   (:include "mutex" "filesystem")
   (:require [clojure.string :as str]
-            [datajolt.columns.io :as io]
-            [datajolt.edn :as edn]
-            [datajolt.lmdb :as lmdb]
-            [datajolt.remote-wire :as wire]
+            [javelin.columns.io :as io]
+            [javelin.edn :as edn]
+            [javelin.lmdb :as lmdb]
+            [javelin.remote-wire :as wire]
             [datalevin.core :as d]
-            [datalevin.jolt.idoc :as idoc]))
+            [javelin.idoc :as idoc]))
 
 (def ^:private session-idle-ms 3600000)
 (def ^:private limits {:views 1024 :queries 128 :readers 128 :clients 64})

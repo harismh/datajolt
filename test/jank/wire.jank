@@ -1,6 +1,6 @@
 (ns wire-test
   (:include "sys/socket.h" "string")
-  (:require [datajolt.remote-wire :as wire]))
+  (:require [javelin.remote-wire :as wire]))
 
 (defn check [expected actual]
   (when-not (= expected actual)

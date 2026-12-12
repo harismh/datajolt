@@ -1,0 +1,67 @@
+(ns javelin.sparse
+  "Revisioned EAV records for sparse and remote stores."
+  (:require [javelin.edn :as edn]
+            [javelin.index :as index]
+            [javelin.lmdb :as lmdb]))
+
+(defn- entity-id? [v] (and (integer? v) (<= 0 v 9223372036854775807)))
+
+(defn prepare [before forms]
+  (let [schema (:schema before)]
+    (when-not
+      (and (or (:sparse-base before) (zero? (:revision before)))
+           (not (:transactional-base before))
+           (not (:remote-history before))
+           (not-any? (fn [spec] (or (:db/fulltext spec) (:db/tupleAttrs spec)
+                                    (#{:db.type/idoc :db.type/vec} (:db/valueType spec))))
+                     (vals schema))
+           (every? (fn [[op e a v]]
+                     (and (#{:db/add :db/retract} op) (entity-id? e) (contains? schema a)
+                          (or (not= :db.type/ref (get-in schema [a :db/valueType]))
+                              (entity-id? v)))) forms))
+      (throw (ex-info "Sparse fill requires declared scalar attributes and explicit IDs" {})))
+    (if (:sparse-base before) before
+        (assoc before :sparse-base (str (random-uuid)) :fact-counts {}))))
+
+(defn counts [previous updates]
+  (reduce (fn [out {:keys [a added]}] (update out a (fnil + 0) (if added 1 -1)))
+          previous updates))
+
+(defn unpack [record revision]
+  (when-not (and (vector? record) (= 2 (count record))
+                 (nat-int? (first record)) (<= (first record) revision))
+    (throw (ex-info "Invalid sparse entity revision" {:revision revision})))
+  (second record))
+
+(defn put! [txn eid revision attrs history-start]
+  (let [key (str "e/" eid)]
+    (when-let [raw (lmdb/lookup txn key)]
+      (let [row (edn/read-string raw)
+            record (if (and history-start (map? row)) [history-start row] row)
+            prior (first record)
+            old (unpack record revision)
+            prefix (if history-start "remote-history/" "sparse-history/")]
+        (when (< prior revision)
+          (lmdb/store! txn (str prefix (index/value-key :db.type/ref eid) "/"
+                                (index/value-key :db.type/long prior))
+                       (edn/encode old)))))
+    (lmdb/store! txn key (edn/encode [revision (or attrs {})]))))
+
+(defn retire! [txn before schema updates revision]
+  ;; Ordinary remote stores keep retired AVE keys for scans over older views.
+  ;; Only advertise a contiguous interval of changes to other readers.
+  (let [head (:revision before)
+        last-index (:remote-ave-history before)
+        initial (if (= head (:through last-index)) last-index {:from head :overflow #{}})]
+    (assoc
+      (reduce
+        (fn [history {:keys [e a v added]}]
+          (if (or added (get-in schema [a :db/noindex])) history
+            (let [value (index/value-key (get-in schema [a :db/valueType]) v)
+                  key (when value (str "r/" (subs (index/attr-key a) 2) value
+                                       (index/value-key :db.type/ref e)))]
+              (if (and key (<= (count key) (nth txn 2)))
+                (do (lmdb/store! txn key (edn/encode [e a v])) history)
+                (update history :overflow conj a)))))
+        initial updates)
+      :through revision)))

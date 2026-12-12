@@ -1,4 +1,0 @@
-(require '[datalevin-tpcds.runner :as runner])
-(let [[data-dir db-dir mapsize] *command-line-args*]
-  (runner/load-db {:data-dir data-dir :db-dir db-dir :mapsize (parse-long mapsize)})
-  (println "DSB-NATIVE-RAW-LOADED"))

@@ -1,8 +1,8 @@
 (ns sparse-checks
   (:require [datalevin.core :as d]
-            [datajolt.lmdb :as lmdb]
-            [datajolt.edn :as edn]
-            [datajolt.index :as index]))
+            [javelin.lmdb :as lmdb]
+            [javelin.edn :as edn]
+            [javelin.index :as index]))
 
 (defn fails? [f] (try (f) false (catch :default _ true)))
 (def sparse-schema {:name {:db/valueType :db.type/string}

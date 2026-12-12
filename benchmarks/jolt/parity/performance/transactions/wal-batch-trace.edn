@@ -1,1 +1,0 @@
-{:individual {:mode :one-transaction-per-entity, :entities 64, :append-record-calls 64, :wal-file-flush-calls 64, :elapsed-ms 138.432, :count-before-close 64}, :batched {:mode :one-batch, :entities 64, :append-record-calls 1, :wal-file-flush-calls 1, :elapsed-ms 7.831, :count-before-close 64}}

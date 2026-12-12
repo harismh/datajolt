@@ -1,4 +1,4 @@
-(require '[datajolt.query :as query])
+(require '[javelin.query :as query])
 
 (def db {:entities {1 {:name #{"Ada"} :age #{31} :edge #{2}}
                     2 {:name #{"Bo"} :age #{40} :edge #{3}}

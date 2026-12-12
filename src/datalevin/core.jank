@@ -1,20 +1,20 @@
 (ns datalevin.core
-  "Datajolt on jank. Embedded databases, read-only column snapshots and loopback clients."
+  "Javelin on jank. Embedded databases, read-only column snapshots and loopback clients."
   (:refer-clojure :exclude [sync])
   (:require [datalevin.csv :as csv]
-            [datajolt.column-source :as column-source]
-            [datajolt.columns :as columns]
-            [datajolt.index :as index]
-            [datajolt.ingest :as ingest]
-            [datajolt.kv :as kv]
-            [datajolt.query :as query]
-            [datajolt.query.reduce-tree :as tree]
-            [datajolt.remote-client :as remote]
-            [datajolt.search :as search-engine]
-            [datajolt.store :as store]
-            [datalevin.jolt.idoc :as idoc]
-            [datalevin.jolt.pull :as pull-engine]
-            [datalevin.jolt.transaction :as tx]))
+            [javelin.column-source :as column-source]
+            [javelin.columns :as columns]
+            [javelin.index :as index]
+            [javelin.ingest :as ingest]
+            [javelin.kv :as kv]
+            [javelin.query :as query]
+            [javelin.query.reduce-tree :as tree]
+            [javelin.remote-client :as remote]
+            [javelin.search :as search-engine]
+            [javelin.store :as store]
+            [javelin.idoc :as idoc]
+            [javelin.pull :as pull-engine]
+            [javelin.transaction :as tx]))
 
 (def read-csv csv/read-csv)
 (def write-csv csv/write-csv)

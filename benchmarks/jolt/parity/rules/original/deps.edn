@@ -1,3 +1,0 @@
-{:paths ["../../../../../src" "../../../../../benchmarks/openrulebench/src"]
- :deps {io.github.jolt-lang/time {:git/url "https://github.com/jolt-lang/time.git"
-                                  :git/sha "e8940a9dd19391fedc85149f74f91d6850940ada"}}}

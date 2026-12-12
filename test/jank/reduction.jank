@@ -1,7 +1,7 @@
 (ns reduction-checks
   "Compare compiled minima with ordinary Datalog on sparse, branching joins."
   (:require [datalevin.core :as d]
-            [datajolt.query.reduce-tree :as tree]))
+            [javelin.query.reduce-tree :as tree]))
 
 (def schema {:group/key {:db/valueType :db.type/long}
              :group/label {:db/valueType :db.type/string}

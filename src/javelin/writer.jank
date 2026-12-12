@@ -1,0 +1,16 @@
+(ns javelin.writer
+  "Order asynchronous commits per handle. Call enqueue! while holding the store lock.")
+
+(defn enqueue! [tail write callback]
+  (let [previous @tail done (promise)]
+    (reset! tail done)
+    (future
+      (let [result (try
+                     (when previous @previous)
+                     (write)
+                     (finally
+                       (compare-and-set! tail done nil)
+                       (deliver done true)))]
+        ;; Callbacks may submit another write or close the handle.
+        (when callback (callback result))
+        result))))

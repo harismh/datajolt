@@ -1,0 +1,56 @@
+(ns javelin.wal-file
+  "Exclusive ownership, append, fsync and truncation for a local journal."
+  (:include "cerrno" "fcntl.h" "sys/file.h" "unistd.h" "string")
+  (:require [javelin.columns.io :as io]))
+
+(cpp/raw "
+namespace datalevin_jank_wal_file {
+constexpr int open_flags = O_RDWR | O_APPEND | O_CREAT | O_CLOEXEC;
+constexpr int dir_flags = O_RDONLY | O_CLOEXEC;
+constexpr int lock_flags = LOCK_EX | LOCK_NB;
+constexpr int interrupted = EINTR;
+int error_number() { return errno; }
+}")
+
+(defn- check [op result]
+  (io/check (not (neg? result)) "Journal file operation failed"
+            {:op op :errno (cpp/datalevin_jank_wal_file.error_number)})
+  result)
+
+(defn close! [fd] (check :close (cpp/close fd)) nil)
+
+(defn flush! [fd]
+  (loop []
+    (let [rc (cpp/fsync fd)]
+      (if (and (neg? rc) (= cpp/datalevin_jank_wal_file.interrupted (cpp/datalevin_jank_wal_file.error_number)))
+        (recur)
+        (check :sync rc)))))
+
+(defn acquire! [root path]
+  (let [fd (check :open (cpp/open (cpp/cast (:* (:const char)) path) cpp/datalevin_jank_wal_file.open_flags 384))
+        locked? (volatile! false)]
+    (try
+      (check :lock (cpp/flock fd cpp/datalevin_jank_wal_file.lock_flags))
+      (let [parent (check :open-directory (cpp/open (cpp/cast (:* (:const char)) root) cpp/datalevin_jank_wal_file.dir_flags))]
+        (try (flush! parent) (finally (close! parent))))
+      (vreset! locked? true)
+      fd
+      (finally (when-not @locked? (close! fd))))))
+
+(defn truncate! [fd size]
+  (check :truncate (cpp/ftruncate fd (cpp/cast cpp/off_t size)))
+  (flush! fd))
+
+(defn append! [fd text]
+  (let [s (cpp/cast cpp/std.string text)
+        ptr (.data s)
+        size (count text)]
+    (loop [at 0]
+      (when (< at size)
+        (let [written (cpp/write fd (cpp/+ ptr (cpp/cast cpp/size_t at))
+                                (cpp/cast cpp/size_t (- size at)))]
+          (cond
+            (pos? written) (recur (+ at written))
+            (zero? written) (throw (ex-info "Journal write made no progress" {:offset at}))
+            (= cpp/datalevin_jank_wal_file.interrupted (cpp/datalevin_jank_wal_file.error_number)) (recur at)
+            :else (check :write written)))))))

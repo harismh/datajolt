@@ -1,5 +1,5 @@
 (require '[datalevin.core :as d]
-         '[datalevin.jolt.ranked-text :as rank])
+         '[javelin.search.ranked-text :as rank])
 
 (assert (= {"istanbul" 1 "οσ" 1 "𐐀" 1 "cat" 2}
            (rank/term-frequencies "İSTANBUL ΟΣ 𐐀, a Cat cat")))

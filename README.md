@@ -63,14 +63,14 @@ remaining gap was query 10b at 51.3 ms on jank and 6.6 ms on Jolt.
 
 ## How Javelin works
 
-An ordinary [connection](src/datajolt/store.jank) keeps entity and attribute
+An ordinary [connection](src/javelin/store.jank) keeps entity and attribute
 maps in memory. Calling `d/db` checks for new commits and returns an immutable
 snapshot. For large, read-only queries, Javelin can read typed columns
 directly from a DLMDB transaction. JOB uses this second path.
 
 ### Typed column importer
 
-The [importer](src/datajolt/columns.jank) uses a schema to convert a stream of
+The [importer](src/javelin/columns.jank) uses a schema to convert a stream of
 entity–attribute–value facts into columns. It accepts attributes with at most
 one value per entity.
 
@@ -83,17 +83,17 @@ one value per entity.
 
 After validating the counts, the importer publishes the directory with an
 atomic rename. Applications can memory-map the files or load disjoint groups
-of attributes into [DLMDB](src/datajolt/transactional_columns.jank).
+of attributes into [DLMDB](src/javelin/transactional_columns.jank).
 
 ### Reading columns after a transaction
 
 `d/with-transactional-columns` borrows the imported columns and reads any
-later changes in one DLMDB read transaction. The [writer](src/datajolt/store.jank)
+later changes in one DLMDB read transaction. The [writer](src/javelin/store.jank)
 stores the current attributes for each changed entity. An empty record
 marks a deletion. A reader sees the same revision throughout its callback,
 even if another transaction commits. Collect results inside the callback.
 
-The [overlay](src/datajolt/column_overlay.jank) compares those records with
+The [overlay](src/javelin/column_overlay.jank) compares those records with
 the base and borrows unchanged columns directly. When the changed columns
 and any required string or tuple pools fit a 64 MiB copy budget, the reader
 patches private copies and can still run SIMD queries. If a change exceeds
@@ -102,9 +102,9 @@ the base and replacement records as it scans.
 
 ### Query planner
 
-The [general evaluator](src/datajolt/query.jank) uses bound variables and
+The [general evaluator](src/javelin/query.jank) uses bound variables and
 estimated match counts to pick the next clause. For typed columns, the
-[planner](src/datajolt/query/semijoin.jank) recognizes a more specific case
+[planner](src/javelin/query/semijoin.jank) recognizes a more specific case
 where the references form a tree and the query asks for one or more minima.
 
 Given a typed snapshot `db`, this query finds the alphabetically first title
@@ -122,7 +122,7 @@ among films with both an actor credit and a director credit.
 
 A film with 20 actors and two directors has 40 matching pairs. The query
 only needs to know whether each kind of credit exists. The
-[semijoin reducer](src/datajolt/query/reduce_tree.jank) keeps a candidate mask
+[semijoin reducer](src/javelin/query/reduce_tree.jank) keeps a candidate mask
 for each entity variable. It removes films missing either credit and finds
 the minimum title among the survivors without building the pairs.
 
@@ -131,25 +131,25 @@ restrictions back down just those branches. Each minimum can come from a
 different row.
 
 On large branches the reducer applies cheap numeric comparisons early and
-delays [text filters](src/datajolt/query/text_scan.jank) until joins have
+delays [text filters](src/javelin/query/text_scan.jank) until joins have
 narrowed the candidates. Unsupported query shapes fall back to the general
 evaluator, where large joins can use substantially more memory.
 
 ### Search
 
-[Datalog search](src/datajolt/search.jank) reads the same snapshot as the
+[Datalog search](src/javelin/search.jank) reads the same snapshot as the
 rest of the query. `idoc-match` checks structured documents, `fulltext`
 builds postings for the requested terms, and `vec-neighbors` ranks vectors
 by exact squared Euclidean distance using float32 components.
 
-For repeated text searches, the [standalone index](src/datajolt/search/lexical.jank)
+For repeated text searches, the [standalone index](src/javelin/search/lexical.jank)
 persists term-to-document postings in a named key-value database. Both text
-paths [rank documents](src/datalevin/jolt/ranked_text.cljc) by the number
+paths [rank documents](src/javelin/search/ranked_text.jank) by the number
 of matching terms, then by TF-IDF within each group.
 
 ### Write-ahead journal
 
-With `{:wal? true}`, the [journal](src/datajolt/wal.jank) records each
+With `{:wal? true}`, the [journal](src/javelin/wal.jank) records each
 transaction's key-value mutations in a checksummed frame and calls `fsync`
 before DLMDB commits. DLMDB stores the last applied sequence number in the
 same transaction as the data.
@@ -162,19 +162,21 @@ Loading binary columns in bulk requires a store without journaling.
 ### Loopback service
 
 The [server](src/datalevin/server.jank) listens on `127.0.0.1`. A
-[`dtlv://` client](src/datajolt/remote_client.jank) authenticates against a
+[`dtlv://` client](src/javelin/remote_client.jank) authenticates against a
 file that grants read and write access per user and store. Each session
 holds its snapshots and prepared queries on the server. Closing the session
 invalidates those handles.
 
-The [wire protocol](src/datajolt/remote_wire.jank) carries EDN in frames of
+The [wire protocol](src/javelin/remote_wire.jank) carries EDN in frames of
 up to 16 MiB. Credentials travel in clear text, so use the service only on
 a trusted local machine.
 
 ## Major commits
 
 The first native implementation paired Jolt with a C++ column engine.
-The jank port keeps the JVM and Jolt implementations available for comparison.
+The [earlier implementations](https://github.com/harismh/javelin/tree/d522c76d2cec89e24234f416a3f610a5a3343642)
+and historical experiments are preserved in Git. The `archive/legacy-ports`
+tag marks the last tree with the JVM, Jolt and C++ runtimes together.
 
 | December 2026 (JST) | Commit | Change |
 | --- | --- | --- |
@@ -191,13 +193,14 @@ The jank port keeps the JVM and Jolt implementations available for comparison.
 | Dec 7, 22:26 | [`8bac6fcc`](https://github.com/harismh/javelin/commit/8bac6fccb78af3571c8685e0bae024d5a45fdcf9) | Merged the Jolt port into `master`. |
 | Dec 12, 13:51 | [`acafa626`](https://github.com/harismh/javelin/commit/acafa6266b382eb0411b96e8023451a205d6f93f) | Ported the runtime, importer and column query engine to jank and published the five-engine comparison. |
 | Dec 12, 18:52 | [`d6e10405`](https://github.com/harismh/javelin/commit/d6e10405134f96fff78c4fb518bfa4cce8007aac) | Applied SIMD to presence filters and dense reference checks, cutting [median JOB time](benchmarks/JOB-bench/results/2026-12-12-jank-simd/README.md) from 5.087 s to 4.090 s. |
+| Dec 12, 19:15 | [`720d33cc`](https://github.com/harismh/javelin/commit/720d33cce97a9572416028f286c4fd674f6cdc5b) | Kept typed columns available after transactions and reduced copying on DLMDB reads. |
 
 ## What's next
 
 ### A Datalog-to-jank compiler
 
 The goal is to **compile repeated Datalog queries directly into jank**.
-The [semijoin planner](src/datajolt/query/semijoin.jank) already represents
+The [semijoin planner](src/javelin/query/semijoin.jank) already represents
 joins, filters and minima as data. A compiler could use the schema and
 column layout to turn that plan into ordinary jank forms. Those forms
 would serve as the intermediate representation. `d/explain` could show
@@ -235,7 +238,7 @@ would tell us how many calls it takes to recover that cost.
 
 - **Index lookup or column scan.** Javelin exposes
   [Datalevin's `EAV` and `AVE` orders](https://datalevin.org/docs/15-index-architecture).
-  The [typed columns](src/datajolt/columns.jank) add an `AEV` layout. For
+  The [typed columns](src/javelin/columns.jank) add an `AEV` layout. For
   the year filter, the planner could choose an `AVE` seek when few films
   qualify or a sequential scan when most do.
 - **Graph traversal.** For `[101 :knows ?x] [?x :knows 104]`, generated
@@ -248,7 +251,7 @@ would tell us how many calls it takes to recover that cost.
   combinations contribute. The [film title query](#query-planner) only
   tests whether both credits exist. Counting distinct actor–director pairs
   must account for all 40 combinations.
-- **Overlays and compaction.** Tracking [changes](src/datajolt/column_overlay.jank)
+- **Overlays and compaction.** Tracking [changes](src/javelin/column_overlay.jank)
   by block would let generated code scan unchanged blocks directly
   and merge updates only where needed. Compaction would fold changes into
   a new base while active readers finish on their original snapshot.

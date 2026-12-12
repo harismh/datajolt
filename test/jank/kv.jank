@@ -1,6 +1,6 @@
 (ns kv
-  (:require [datajolt.kv :as kv]
-            [datajolt.lmdb :as lmdb]))
+  (:require [javelin.kv :as kv]
+            [javelin.lmdb :as lmdb]))
 
 (defn check [expected actual]
   (when-not (= expected actual)
@@ -142,7 +142,7 @@
     (check "kept" (lmdb/transact handle false #(lmdb/lookup % "small")))
     (finally (lmdb/close-env handle))))
 
-(let [path (or (first *command-line-args*) (str "/tmp/datajolt-jank-kv-" (rand-int 1000000000)))
+(let [path (or (first *command-line-args*) (str "/tmp/javelin-jank-kv-" (rand-int 1000000000)))
       db (kv/open-kv path {:mapsize 8 :wal? true})]
   (try
     (kv/open-dbi db "journaled")

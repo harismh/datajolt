@@ -5,18 +5,27 @@ import argparse
 import os
 from pathlib import Path
 import subprocess
-import sys
 import tempfile
 
 TEST = Path(__file__).resolve().parent
 REPO = TEST.parents[1]
-sys.path.insert(0, str(REPO / "benchmarks/jolt/full"))
-from oracle import java_command, job_classpath
+REFERENCE = REPO / "test/reference/job"
+
+
+def java_command(upstream, saved_cp):
+    cp = (saved_cp.read_text() if saved_cp else subprocess.check_output(
+        ["clojure", "-Spath", "-M:dev"], cwd=upstream, text=True))
+    roots = [upstream / "benchmarks/JOB-bench/src", upstream / "src"]
+    roots.extend(upstream / entry for entry in cp.strip().split(os.pathsep))
+    opens = [f"--add-opens=java.base/{module}=ALL-UNNAMED"
+             for module in ("java.lang", "java.nio", "java.util", "sun.nio.ch")]
+    return ["java", "-Xmx700m", "-XX:ActiveProcessorCount=2",
+            "--enable-native-access=ALL-UNNAMED", *opens, "-cp", os.pathsep.join(map(str, roots))]
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--jvm-root", type=Path, default=REPO,
+    parser.add_argument("--jvm-root", type=Path, required=True,
                         help="JVM checkout with compiled target/classes and the JOB registry")
     parser.add_argument("--jvm-cp", type=Path,
                         help="saved output from clojure -Spath -M:dev in the JVM checkout")
@@ -32,15 +41,15 @@ def main():
 
     # The oracle reads this registry's original forms from the JVM checkout.
     upstream = args.jvm_root.resolve()
-    command = java_command(job_classpath(upstream, upstream, args.jvm_cp), heap="700m", processors=2)
-    with tempfile.TemporaryDirectory(prefix="datajolt-jank-job-") as tmp:
+    command = java_command(upstream, args.jvm_cp)
+    with tempfile.TemporaryDirectory(prefix="javelin-job-") as tmp:
         root = Path(tmp)
         corpus = args.corpus.resolve() if args.corpus else root / "corpus.edn"
         blank, nullable = root / "db", root / "nullable"
         blank.mkdir()
         nullable.mkdir()
         subprocess.run([*command, "clojure.main", "job-jvm.clj", str(corpus),
-                        str(blank), str(nullable)], cwd=TEST.parent / "jolt", check=True)
+                        str(blank), str(nullable)], cwd=REFERENCE, check=True)
         if not args.oracle_only:
             env = dict(os.environ)
             paths = [str(TEST), env.get("JANK_MODULE_PATH")]

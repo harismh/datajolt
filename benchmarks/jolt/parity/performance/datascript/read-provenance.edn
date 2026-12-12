@@ -1,9 +1,0 @@
-{:native "601803481316f33430ee5fb7cf2cafc2705ba26c"
- :jvm "fc56446e29e0384e4ce5e373c29b6c524c263255"
- :people 20000 :seed 42
- :input-sha256 "ee9e3e3a2cd560d8095991ae3b18b837b893454a6ec1019d33e289ef06fb7b11"
- :canonical-eight-answer-stream-sha256 "16c06e4cc5c8eec907236c8a35d752a5d3fa402368953b8080aacfdb1dcad9bc"
- :full-answer-streams-byte-identical true
- :process {:native {:wall-seconds 21.91 :peak-rss-bytes 368656384}
-           :jvm {:wall-seconds 16.21 :peak-rss-bytes 964952064}}
- :runtime {:native "Jolt v0.8.33" :jvm "OpenJDK 25, Clojure 1.12.6"}}

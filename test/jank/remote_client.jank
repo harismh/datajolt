@@ -1,6 +1,6 @@
 (require '[clojure.string :as str]
-         '[datajolt.remote-client :as remote]
-         '[datajolt.remote-wire :as wire]
+         '[javelin.remote-client :as remote]
+         '[javelin.remote-wire :as wire]
          '[datalevin.client :as client])
 
 (defn- result-error [f]
@@ -24,7 +24,7 @@
   (assert (uri-error? path)))
 
 (doseq [value [nil 42 "dtlv://localhost/store" {:session :opaque}
-               (with-meta {} {:datajolt.remote-client/marker :view})]]
+               (with-meta {} {:javelin.remote-client/marker :view})]]
   (assert (not (remote/handle? value)))
   (assert (not (remote/view? value)))
   (assert (not (remote/tx? value))))

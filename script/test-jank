@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run embedded and loopback jank tests and an optional JOB fixture comparison."""
+"""Run the jank regression suite against the bundled JOB reference answers."""
 import argparse
 import os
 from pathlib import Path
@@ -22,9 +22,10 @@ def jank(script, *args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--job-corpus", type=Path, help="Use a saved test/jank/job.py fixture oracle")
+    parser.add_argument("--job-corpus", type=Path, default=ROOT / "test/reference/job/expected.edn",
+                        help="Override the bundled JOB fixture with output from test/jank/job.py")
     args = parser.parse_args()
-    with TemporaryDirectory(prefix="datajolt-jank-") as scratch:
+    with TemporaryDirectory(prefix="javelin-jank-") as scratch:
         tmp = Path(scratch)
         for name in ["transaction", "query", "semijoin", "mask_simd", "minimum", "csv",
                      "wal", "search", "wire", "remote_client"]:
@@ -37,11 +38,10 @@ def main():
         jank("test/jank/reduction.jank", tmp / "columns")
         run(sys.executable, "test/jank/remote.py")
         jank("examples/jank/sales.jank", "seed", tmp / "sales")
-        jank("examples/jank/sales.jank", "check", tmp / "sales", "examples/jolt/sales17.edn")
+        jank("examples/jank/sales.jank", "check", tmp / "sales", "examples/jank/sales17.edn")
         run(sys.executable, "test/jank/columns.py")
-        if args.job_corpus:
-            jank("test/jank/job.jank", args.job_corpus.resolve())
-            jank("test/jank/job_store.jank", args.job_corpus.resolve(), tmp / "job")
+        jank("test/jank/job.jank", args.job_corpus.resolve())
+        jank("test/jank/job_store.jank", args.job_corpus.resolve(), tmp / "job")
 
 
 if __name__ == "__main__":

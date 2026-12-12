@@ -1,0 +1,346 @@
+(ns javelin.query.masks
+  "Dense sets of candidate entity IDs. All raw pointers are query-local."
+  (:include "array" "bit" "cstdint" "cstdlib" "cstring")
+  (:require [javelin.columns.io :as io]))
+
+;; Bridge Clang vector operators which the jank analyzer cannot express.
+;; The row iteration, packed bitmap reads, and edge handling are in jank.
+(cpp/raw "
+namespace javelin_mask_simd {
+using bytes = uint8_t __attribute__((vector_size(16)));
+using words = uint64_t __attribute__((vector_size(16)));
+using keys = uint32_t __attribute__((vector_size(16)));
+constexpr bytes lanes{1,2,4,8,16,32,64,128,1,2,4,8,16,32,64,128};
+#if defined(__aarch64__) || defined(__x86_64__)
+constexpr bool available = std::endian::native == std::endian::little;
+#else
+constexpr bool available = false;
+#endif
+inline bytes zero() { return {}; }
+inline keys zero_keys() { return {}; }
+inline keys reachable_offsets(keys refs, uint32_t base, uint32_t length) {
+  auto offsets = refs - base;
+  auto reachable = offsets < length;
+  return (offsets & reachable) | (~reachable & 0x80000000u);
+}
+inline bool any(bytes candidates) {
+  auto parts = __builtin_bit_cast(words, candidates);
+  return (parts[0] | parts[1]) != 0;
+}
+inline bytes select(bytes occupancy, bytes candidates, bytes invert) {
+  return candidates & (((occupancy & lanes) != bytes{}) ^ invert);
+}
+}")
+
+;; Use native loop counters. End each mutation branch in nil so jank doesn't
+;; have to box the return value of an assignment on every iteration.
+(defmacro rows [[i size] & body]
+  `(let [~i (cpp/long 0) n# (cpp/long ~size)]
+     (loop []
+       (when (cpp/< ~i n#)
+         ~@body
+         (cpp/= ~i (cpp/+ ~i 1))
+         (recur)))))
+
+(defn size [{:keys [lo hi]}] (inc (- hi lo)))
+
+(defn allocate [{:keys [lo hi] :as domain} initial]
+  (let [n (size domain)]
+    (io/check (pos? n) "Empty candidate range" {:lo lo :hi hi})
+    (let [p (cpp/cast (:* char) (cpp/malloc (cpp/size_t n)))]
+      (io/check (cpp/!= p cpp/nullptr) "Cannot allocate candidate set" {:bytes n})
+      (cpp/memset p (cpp/int initial) (cpp/size_t n))
+      {:lo lo :hi hi :ptr (cpp/box p)})))
+
+(defn release! [mask]
+  (cpp/free (cpp/unbox (:* char) (:ptr mask))))
+
+(defn nonempty? [mask]
+  (cpp/!= cpp/nullptr (cpp/memchr (cpp/unbox (:* char) (:ptr mask)) 1 (cpp/size_t (size mask)))))
+
+(defn selective? [mask]
+  (let [p (cpp/unbox (:* char) (:ptr mask))
+        limit (cpp/long (max 64 (quot (size mask) 8)))
+        n (cpp/long (size mask))
+        i (cpp/long 0)
+        hits (cpp/long 0)]
+    (loop []
+      (when (cpp/!= 0 (cpp/& (cpp/< i n) (cpp/<= hits limit)))
+        (if (cpp/<= (cpp/+ i 8) n)
+          (let [word (cpp/uint64_t 0)]
+            (cpp/memcpy (cpp/& word) (cpp/+ p i) 8)
+            (cpp/= hits (cpp/+ hits (cpp/std.popcount word)))
+            (cpp/= i (cpp/+ i 8))
+            nil)
+          (do
+            (cpp/= hits (cpp/+ hits (cpp/aget p i)))
+            (cpp/= i (cpp/+ i 1))
+            nil))
+        (recur)))
+    (cpp/<= hits limit)))
+
+(defmacro active-rows [[i size] mask-ptr & body]
+  `(let [end# (cpp/long ~size)
+         ~i (cpp/long 0)]
+     (loop []
+       (when (cpp/< ~i end#)
+         (when (cpp/== 0 (cpp/aget ~mask-ptr ~i))
+           (let [left# (cpp/- end# ~i)]
+             (when (cpp/>= left# 8)
+               (let [group# (cpp/uint64_t 0)]
+                 (cpp/memcpy (cpp/& group#) (cpp/+ ~mask-ptr ~i) 8)
+                 (if (cpp/== group# 0)
+                   (let [found# (cpp/memchr (cpp/+ ~mask-ptr ~i) 1 (cpp/size_t left#))]
+                     (if (cpp/== found# cpp/nullptr)
+                       (do (cpp/= ~i end#) nil)
+                       (do (cpp/= ~i (cpp/- (cpp/cast (:* char) found#) ~mask-ptr)) nil)))
+                   (do (cpp/= ~i (cpp/+ ~i (cpp/>> (cpp/std.countr_zero group#) 3))) nil))
+                 nil))
+             nil))
+         (when (cpp/< ~i end#)
+           (when (cpp/!= (cpp/aget ~mask-ptr ~i) 0) ~@body nil)
+           (cpp/= ~i (cpp/+ ~i 1))
+           (recur))))))
+
+(defn clone-mask [mask]
+  (let [copy (allocate mask 0)]
+    (cpp/memcpy (cpp/unbox (:* char) (:ptr copy))
+                (cpp/unbox (:* char) (:ptr mask)) (cpp/size_t (size mask)))
+    copy))
+
+(defn combine! [target other op]
+  (let [a (cpp/unbox (:* char) (:ptr target))
+        b (cpp/unbox (:* char) (:ptr other))]
+    (case op
+      :or (rows [i (size target)] (cpp/= (cpp/aget a i) (cpp/| (cpp/aget a i) (cpp/aget b i))))
+      :and (rows [i (size target)] (cpp/= (cpp/aget a i) (cpp/& (cpp/aget a i) (cpp/aget b i))))
+      :minus (rows [i (size target)] (cpp/= (cpp/aget a i) (cpp/- (cpp/aget a i) (cpp/aget b i)))))))
+
+(defmacro ^:private presence-row! [active bits i first-bit invert]
+  `(let [at# (cpp/+ ~first-bit ~i)
+         byte# (cpp/aget ~bits (cpp/>> at# 3))
+         bit# (cpp/& 1 (cpp/>> byte# (cpp/& at# 7)))]
+     (cpp/= (cpp/aget ~active ~i) (cpp/!= bit# ~invert))
+     nil))
+
+(defmacro ^:private presence-vector! [active bits length first-bit invert]
+  `(let [limit# (cpp/long ~length)
+         prefix# (cpp/& (cpp/- 0 ~first-bit) 7)
+         blocks-end# (cpp/+ prefix# (cpp/& (cpp/- limit# prefix#) -16))
+         cursor# (cpp/long 0)
+         expansion# (cpp/uint64_t 0x0101010101010101)
+         reverse# (cpp/javelin_mask_simd.zero)
+         candidates# (cpp/javelin_mask_simd.zero)
+         occupancy# (cpp/javelin_mask_simd.zero)
+         occupancy-ptr# (cpp/cast (:* char) (cpp/cast (:* void) (cpp/& occupancy#)))]
+     (cpp/memset (cpp/& reverse#) (cpp/- 0 ~invert) 16)
+     (loop []
+       (when (cpp/< cursor# prefix#)
+         (when (cpp/!= (cpp/aget ~active cursor#) 0)
+           (presence-row! ~active ~bits cursor# ~first-bit ~invert))
+         (cpp/= cursor# (cpp/+ cursor# 1))
+         (recur)))
+     (loop []
+       (when (cpp/< cursor# blocks-end#)
+         (let [out# (cpp/+ ~active cursor#)]
+           (cpp/memcpy (cpp/& candidates#) out# 16)
+           (if (cpp/javelin_mask_simd.any candidates#)
+             (let [offset# (cpp/>> (cpp/+ ~first-bit cursor#) 3)
+                   lo# (cpp/* expansion# (cpp/uint8_t (cpp/aget ~bits offset#)))
+                   hi# (cpp/* expansion# (cpp/uint8_t (cpp/aget ~bits (cpp/+ offset# 1))))]
+               (cpp/memcpy occupancy-ptr# (cpp/& lo#) 8)
+               (cpp/memcpy (cpp/+ occupancy-ptr# 8) (cpp/& hi#) 8)
+               (let [selected# (cpp/javelin_mask_simd.select occupancy# candidates# reverse#)]
+                 (cpp/memcpy out# (cpp/& selected#) 16))
+               (cpp/= cursor# (cpp/+ cursor# 16))
+               nil)
+             ;; Round down to a block containing the next candidate. Stop at
+             ;; the end of the blocks so the scalar tail is handled once.
+             (let [next# (cpp/memchr out# 1 (cpp/size_t (cpp/- blocks-end# cursor#)))]
+               (if (cpp/== next# cpp/nullptr)
+                 (do (cpp/= cursor# blocks-end#) nil)
+                 (do (cpp/= cursor# (cpp/+ cursor#
+                                          (cpp/& (cpp/- (cpp/cast (:* char) next#) out#) -16))) nil)))))
+         (recur)))
+     (loop []
+       (when (cpp/< cursor# limit#)
+         (when (cpp/!= (cpp/aget ~active cursor#) 0)
+           (presence-row! ~active ~bits cursor# ~first-bit ~invert))
+         (cpp/= cursor# (cpp/+ cursor# 1))
+         (recur)))))
+
+(defn presence!
+  "Intersect with the column's presence bits (or their complement)."
+  [mask {:keys [bitmap lo hi count] :as col} missing?]
+  (let [start (when (pos? (or count 0)) (max lo (:lo mask)))
+        end (when start (min hi (:hi mask)))
+        p (cpp/unbox (:* char) (:ptr mask))]
+    (if (or (nil? start) (> start end))
+      (when-not missing? (cpp/memset p 0 (cpp/size_t (size mask))) nil)
+      (let [offset (- start (:lo mask))
+            active (cpp/+ p (cpp/long offset))
+            length (inc (- end start))]
+        (when-not missing?
+          (cpp/memset p 0 (cpp/size_t offset))
+          (cpp/memset (cpp/+ active (cpp/long length)) 0 (cpp/size_t (- (:hi mask) end))) nil)
+        (if (= count (size col))
+          (when missing? (cpp/memset active 0 (cpp/size_t length)) nil)
+          (let [bits (cpp/unbox (:* char) (:ptr bitmap))
+                first-bit (cpp/long (- start lo))
+                invert (cpp/int (if missing? 1 0))]
+            (if (and cpp/javelin_mask_simd.available (>= length 128))
+              (presence-vector! active bits length first-bit invert)
+              (active-rows [i length] active
+                (presence-row! active bits i first-bit invert)))))))))
+
+;; Read through memcpy for borrowed columns whose addresses need not be aligned.
+(defmacro values [[i v] col mask & body]
+  (let [emit (fn [width type]
+               `(let [raw# (cpp/unbox (:* char) (get-in ~col [:values :ptr]))
+                      data# (cpp/+ raw# (cpp/long (* ~width (- (:lo ~mask) (:lo ~col)))))
+                      active# (cpp/unbox (:* char) (:ptr ~mask))]
+                  (active-rows [~i (size ~mask)] active#
+                    (let [x# (~type)]
+                      (cpp/memcpy (cpp/& x#) (cpp/+ data# (cpp/* ~i ~width)) ~width)
+                      (let [~v (cpp/long x#)] ~@body nil)))))]
+    `(if (= 4 (:width ~col))
+       ~(emit 4 'cpp/uint32_t)
+       ~(emit 8 'cpp/int64_t))))
+
+(defn- min-max [mask col]
+  (let [lo (cpp/long 9223372036854775807)
+        hi (cpp/long 0)]
+    (values [i v] col mask
+      (when (cpp/< v lo) (cpp/= lo v) nil)
+      (when (cpp/> v hi) (cpp/= hi v) nil))
+    {:lo (long lo) :hi (long hi)}))
+
+(defn ref-bounds [col]
+  (let [mask (allocate col 1)]
+    (try
+      (presence! mask col false)
+      (min-max mask col)
+      (finally (release! mask)))))
+
+(defn- gather-scalar! [from col to]
+  (let [src (cpp/unbox (:* char) (:ptr from))
+        allowed (cpp/unbox (:* char) (:ptr to))
+        base (cpp/long (:lo to))
+        n (cpp/size_t (size to))]
+    (values [i v] col from
+      (let [index (cpp/- (cpp/size_t v) (cpp/size_t base))]
+        (if (cpp/< index n)
+          (do (cpp/= (cpp/aget src i) (cpp/aget allowed index)) nil)
+          (do (cpp/= (cpp/aget src i) (cpp/char 0)) nil))))))
+
+(defn- dense-sample? [from]
+  (let [p (cpp/unbox (:* char) (:ptr from))
+        length (size from)
+        step (cpp/long (quot (- length 8) 3))
+        at (cpp/long 0)
+        hits (cpp/int 0)]
+    (loop []
+      (when (cpp/< at 4)
+        (let [sample (cpp/uint64_t 0)]
+          (cpp/memcpy (cpp/& sample) (cpp/+ p (cpp/* at step)) 8)
+          (cpp/= hits (cpp/+ hits (cpp/std.popcount sample))))
+        (cpp/= at (cpp/+ at 1))
+        (recur)))
+    (cpp/>= hits 20)))
+
+(defmacro ^:private gather-four! [out allowed offsets previous]
+  `(do
+     ~@(map (fn [lane]
+              `(let [index# (cpp/aget ~offsets ~lane)
+                     valid# (cpp/== (cpp/>> index# 31) 0)
+                     keep# (cpp/& 1 (cpp/>> ~previous ~(* 8 lane)))
+                     found# (cpp/aget ~allowed (cpp/& index# 0x7fffffff))]
+                 (cpp/= (cpp/aget ~out ~lane) (cpp/& (cpp/& found# keep#) valid#))
+                 nil))
+            (range 4))))
+
+(defn- gather-u32! [from col to limit]
+  (let [src (cpp/unbox (:* char) (:ptr from))
+        allowed (cpp/unbox (:* char) (:ptr to))
+        values (cpp/unbox (:* char) (get-in col [:values :ptr]))
+        refs (cpp/+ values (cpp/long (* 4 (- (:lo from) (:lo col)))))
+        base (cpp/uint32_t (:lo to))
+        limit (cpp/uint32_t limit)
+        length (cpp/long (size from))
+        blocks-end (cpp/& length -4)
+        cursor (cpp/long 0)
+        input (cpp/javelin_mask_simd.zero_keys)
+        slots (#cpp (std.array uint32_t 4))
+        offsets (.data slots)]
+    (loop []
+      (when (cpp/< cursor blocks-end)
+        (let [out (cpp/+ src cursor)
+              previous (cpp/uint32_t 0)]
+          (cpp/memcpy (cpp/& previous) out 4)
+          (if (cpp/!= previous 0)
+            (let [at (cpp/+ refs (cpp/* cursor 4))]
+              (cpp/memcpy (cpp/& input) at 16)
+              (let [selected (cpp/javelin_mask_simd.reachable_offsets input base limit)]
+                (cpp/memcpy offsets (cpp/& selected) 16)
+                (gather-four! out allowed offsets previous))
+              (cpp/= cursor (cpp/+ cursor 4))
+              nil)
+            (let [next (cpp/memchr out 1 (cpp/size_t (cpp/- blocks-end cursor)))]
+              (if (cpp/== next cpp/nullptr)
+                (do (cpp/= cursor blocks-end) nil)
+                (do (cpp/= cursor (cpp/+ cursor (cpp/& (cpp/- (cpp/cast (:* char) next) out) -4))) nil)))))
+        (recur)))
+    (loop []
+      (when (cpp/< cursor length)
+        (when (cpp/!= (cpp/aget src cursor) 0)
+          (let [ref (cpp/uint32_t 0)]
+            (cpp/memcpy (cpp/& ref) (cpp/+ refs (cpp/* cursor 4)) 4)
+            (let [index (cpp/- ref base)]
+              (if (cpp/< index limit)
+                (do (cpp/= (cpp/aget src cursor) (cpp/aget allowed index)) nil)
+                (do (cpp/= (cpp/aget src cursor) (cpp/char 0)) nil)))))
+        (cpp/= cursor (cpp/+ cursor 1))
+        (recur)))))
+
+(defn gather! [from col to]
+  (let [base (:lo to)
+        length (size to)]
+    (if (and cpp/javelin_mask_simd.available
+             (= (:width col) 4)
+             (<= 0 base 0xffffffff)
+             (<= 1 length 0x7fffffff)
+             (>= (size from) 512)
+             (dense-sample? from))
+      ;; Clip a target that extends past the u32 key range. This also keeps
+      ;; modular subtraction from treating refs below base as reachable.
+      (gather-u32! from col to (min length (- 0x100000000 base)))
+      (gather-scalar! from col to))))
+
+(defn scatter! [from col to]
+  (let [out (cpp/unbox (:* char) (:ptr to))
+        base (cpp/size_t (:lo to))
+        length (size to)
+        n (cpp/size_t length)]
+    ;; Temporarily mark surviving target bytes as 3. A missing target stays
+    ;; zero, and repeated references leave a mark unchanged.
+    (values [i v] col from
+      (let [index (cpp/- (cpp/size_t v) base)]
+        (when (cpp/< index n)
+          (let [mark (cpp/aget out index)]
+            (cpp/= (cpp/aget out index) (cpp/| mark (cpp/<< (cpp/& mark 1) 1))))
+          nil)))
+    (rows [i length]
+      (cpp/= (cpp/aget out i) (cpp/>> (cpp/aget out i) 1)))))
+
+(defn numeric! [mask col low high invert?]
+  (let [out (cpp/unbox (:* char) (:ptr mask))
+        lo (cpp/long low) hi (cpp/long high)
+        flip (cpp/bool invert?)]
+    (values [i v] col mask
+      (let [inside (cpp/& (cpp/>= v lo) (cpp/<= v hi))]
+        (cpp/= (cpp/aget out i) (cpp/!= inside flip))))))
+
+(defn minimum-number [mask col]
+  (let [best (cpp/long 9223372036854775807)]
+    (values [i v] col mask (when (cpp/< v best) (cpp/= best v) nil))
+    (long best)))

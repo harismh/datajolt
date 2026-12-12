@@ -1,5 +1,0 @@
-{:jvm-sha "fc56446e29e0384e4ce5e373c29b6c524c263255",
- :selection-index 5, :source-index 50,
- :parameters {:person1-id 21990232557143, :person2-id 32985348842142},
- :status :ok, :rows [],
- :rows-json-sha256 "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"}

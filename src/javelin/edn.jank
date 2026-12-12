@@ -1,0 +1,46 @@
+(ns javelin.edn
+  "The on-disk records use a single printed EDN value."
+  (:refer-clojure :exclude [read-string])
+  (:require [clojure.string :as str]
+            [clojure.walk :as walk]))
+
+(defn- escape-nul [text]
+  ;; jank 0.1 prints embedded NUL literally but its reader treats it as EOF.
+  ;; Escape on both sides so old Jolt records and new records round-trip.
+  (str/replace text (str (char 0)) "\\u0000"))
+
+(defn encode [value]
+  (binding [*print-readably* true]
+    (escape-nul (pr-str value))))
+
+(defn- qualify [ns k]
+  (if (or (keyword? k) (symbol? k))
+    (let [make (if (keyword? k) keyword symbol)]
+      (case (namespace k)
+        nil (make ns (name k))
+        "_" (make (name k))
+        k))
+    k))
+
+(defn- read-qualified [text]
+  ;; Jolt prints maps like #:db{:valueType :db.type/ref}. The current
+  ;; jank reader lacks that shorthand. Skip quoted text and character literals.
+  (let [marker (gensym "map_namespace_")
+        expanded (str/replace text #"\"(?:\\.|[^\"\\])*\"|\\.|#:[^\s{},]+\s*\{"
+                   (fn [token]
+                     (if (str/starts-with? token "#:")
+                       (let [ns (str/trim (subs token 2 (dec (count token))))]
+                         (str "{" marker " " (pr-str ns) " "))
+                       token)))]
+    (walk/postwalk
+      (fn [x]
+        (if (and (map? x) (contains? x marker))
+          (let [ns (get x marker)]
+            (reduce-kv (fn [acc k v] (assoc acc (qualify ns k) v)) {} (dissoc x marker)))
+          x))
+      (clojure.core/read-string expanded))))
+
+(defn read-string [text]
+  (binding [*read-eval* false]
+    (let [s (escape-nul text)]
+      (if (str/includes? s "#:") (read-qualified s) (clojure.core/read-string s)))))

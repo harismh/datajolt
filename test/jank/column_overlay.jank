@@ -2,7 +2,7 @@
   "Compare borrowed views with ordinary snapshots across commits and reopen."
   (:include "dlmdb.h")
   (:require [datalevin.core :as d]
-            [datajolt.query.reduce-tree :as tree]))
+            [javelin.query.reduce-tree :as tree]))
 
 (def root (first *command-line-args*))
 (def path (str root "/store"))

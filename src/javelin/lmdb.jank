@@ -1,0 +1,285 @@
+(ns javelin.lmdb
+  "DLMDB handles and copied UTF-8 records. Cursors never escape their transaction."
+  (:include "dlmdb.h" "filesystem" "jtl/immutable_string.hpp" "mutex" "string_view")
+  (:require [clojure.string :as str]
+            [javelin.native-string :as native-string]))
+
+;; jank's locking macro still expands to the JVM monitor primitives. Re-entering
+;; is necessary for reads on the parent connection during a write scope.
+(defonce ^:private guard (cpp/box (cpp/new std.recursive_mutex)))
+(defonce ^:private paths (atom #{}))
+(def ^:dynamic *record-mutation* nil)
+
+(defn locked [f]
+  (let [m (cpp/unbox (:* std.recursive_mutex) guard)]
+    (.lock m)
+    (try (f) (finally (.unlock m)))))
+
+(defn check [op rc]
+  (when-not (zero? rc)
+    (throw (ex-info (str (name op) " " (cpp/mdb_strerror rc)) {:op op :code rc}))))
+
+(defn directory! [path]
+  (when (some? path)
+    (when-not (and (string? path) (seq path)
+                   (not (str/includes? path (str (char 0))))
+                   (not (str/includes? path "://")))
+      (throw (ex-info "Expected a local database directory" {:path path})))
+    (let [p (cpp/std.filesystem.path (cpp/cast cpp/std.string path))]
+      (cpp/std.filesystem.create_directories p)
+      (.string (cpp/std.filesystem.canonical p)))))
+
+(defn- begin [env-box write?]
+  (let [txn (#cpp (:* MDB_txn))
+        env (cpp/unbox (:* MDB_env) env-box)]
+    (check :begin (cpp/mdb_txn_begin env cpp/nullptr (if write? 0 cpp/MDB_RDONLY) (cpp/& txn)))
+    (cpp/box txn)))
+
+(defn named-dbi [[box] name flags]
+  (let [txn (cpp/unbox (:* MDB_txn) box)
+        id (cpp/MDB_dbi)]
+    (check :open-dbi (if (nil? name)
+                       (cpp/mdb_dbi_open txn cpp/nullptr flags (cpp/& id))
+                       (cpp/mdb_dbi_open txn name flags (cpp/& id))))
+    (when (and *record-mutation* (pos? (bit-and flags cpp/MDB_CREATE)))
+      (*record-mutation* :create name flags nil))
+    id))
+
+(defn transact [{:keys [env dbi key-limit closed]} write? f]
+  (when @closed (throw (ex-info "DLMDB environment is closed" {})))
+  (let [box (begin env write?)
+        txn (cpp/unbox (:* MDB_txn) box)
+        consumed (volatile! false)]
+    (try
+      (let [result (f [box dbi key-limit])]
+        (when write?
+          ;; Commit consumes the native transaction even on error.
+          (vreset! consumed true)
+          (check :commit (cpp/mdb_txn_commit txn)))
+        result)
+      (finally
+        (when-not @consumed (cpp/mdb_txn_abort txn))))))
+
+(defn- create-env [path bytes flags max-dbs]
+  (let [env (#cpp (:* MDB_env))]
+    (check :create-env (cpp/mdb_env_create (cpp/& env)))
+    (let [ready (volatile! false)]
+      (try
+        (when (pos? max-dbs) (check :max-dbs (cpp/mdb_env_set_maxdbs env max-dbs)))
+        (when (pos? bytes) (check :mapsize (cpp/mdb_env_set_mapsize env bytes)))
+        (check :open-env (if path
+                           (cpp/mdb_env_open env path flags 384)
+                           (cpp/mdb_env_open env cpp/nullptr flags 384)))
+        (when (zero? bytes) (check :mapsize (cpp/mdb_env_set_mapsize env 0)))
+        (let [handle {:path path :env (cpp/box env) :closed (atom false)
+                      :borrowed-readers (atom 0)
+                      :key-limit (int (cpp/mdb_env_get_maxkeysize env))}
+              id (transact handle (zero? (bit-and flags cpp/MDB_RDONLY)) #(named-dbi % nil 0))]
+          (vreset! ready true)
+          (assoc handle :dbi id))
+        (finally (when-not @ready (cpp/mdb_env_close env)))))))
+
+(defn open [dir bytes flags max-dbs]
+  (let [path (directory! dir)]
+    (locked
+      (fn []
+        ;; Multiple independent mdb_env_open calls on one path break process locks.
+        (when (and path (contains? @paths path))
+          (throw (ex-info "DLMDB environment already open" {:path path})))
+        (let [handle (create-env path bytes flags max-dbs)]
+          (when path (swap! paths conj path))
+          handle)))))
+
+(defn close-env [{:keys [env path closed]}]
+  (locked
+    (fn []
+      (when (compare-and-set! closed false true)
+        (cpp/mdb_env_close (cpp/unbox (:* MDB_env) env))
+        (when path (swap! paths disj path)))
+      nil)))
+
+(defn with-read-only [dir f]
+  (let [path (cpp/std.filesystem.path (cpp/cast cpp/std.string (str dir "/data.mdb")))]
+    (when-not (cpp/std.filesystem.is_regular_file path)
+      (throw (ex-info "Missing DLMDB database" {:dir dir})))
+    (let [handle (open dir 0 (bit-or cpp/MDB_RDONLY cpp/MDB_NOTLS cpp/MDB_NORDAHEAD) 0)]
+      (try (transact handle false f)
+           (finally (close-env handle))))))
+
+(defn map-size [{:keys [env]}]
+  (let [info (cpp/MDB_envinfo)]
+    (check :env-info (cpp/mdb_env_info (cpp/unbox (:* MDB_env) env) (cpp/& info)))
+    (.-me_mapsize info)))
+
+(defn env-flags [{:keys [env]}]
+  (let [flags (cpp/uint32_t)]
+    (check :env-flags (cpp/mdb_env_get_flags (cpp/unbox (:* MDB_env) env) (cpp/& flags)))
+    flags))
+
+(defn sync-env! [{:keys [env]} force]
+  (check :sync (cpp/mdb_env_sync (cpp/unbox (:* MDB_env) env) force)))
+
+(defn transact-growing
+  "Retry an internal, replayable write once all native readers have left."
+  [handle f]
+  (loop []
+    (let [[ok result] (try [true (transact handle true f)]
+                           (catch cpp/jank.runtime.object_ref e
+                             (if (= cpp/MDB_MAP_FULL (:code (ex-data e)))
+                               [false e] (throw e))))]
+      (if ok result
+        (do
+          (locked
+            (fn []
+              ;; DLMDB unmaps the existing pages on resize. Readers still
+              ;; borrow those addresses, and anonymous maps have no file
+              ;; from which to recover the existing data.
+              (when (or (pos? @(:borrowed-readers handle))
+                        (pos? (bit-and (env-flags handle) cpp/MDB_INMEMORY)))
+                (throw result))
+              (let [size (map-size handle)]
+                (when (> size (quot 9223372036854775807 2)) (throw result))
+                (check :mapsize
+                       (cpp/mdb_env_set_mapsize (cpp/unbox (:* MDB_env) (:env handle)) (* size 2))))))
+          (recur))))))
+
+(defn stats [[box dbi]]
+  (let [info (cpp/MDB_stat)]
+    (check :stat (cpp/mdb_stat (cpp/unbox (:* MDB_txn) box) dbi (cpp/& info)))
+    {:psize (int (.-ms_psize info)) :depth (int (.-ms_depth info))
+     :branch-pages (long (.-ms_branch_pages info)) :leaf-pages (long (.-ms_leaf_pages info))
+     :overflow-pages (long (.-ms_overflow_pages info)) :entries (long (.-ms_entries info))}))
+
+(defn populated? [txn] (pos? (:entries (stats txn))))
+
+(defn clear-dbi! [[box dbi _ name] delete?]
+  (check :drop (cpp/mdb_drop (cpp/unbox (:* MDB_txn) box) dbi (if delete? 1 0)))
+  (when *record-mutation* (*record-mutation* (if delete? :drop :clear) name nil nil)))
+
+(defmacro ^:private copied [v]
+  `(native-string/owned (cpp/unsafe-cast (:* char) (.-mv_data ~v)) (.-mv_size ~v)))
+
+(defmacro ^:private val-view [v]
+  `(cpp/std.string_view (cpp/unsafe-cast (:* char) (.-mv_data ~v)) (.-mv_size ~v)))
+
+;; DLMDB takes a mutable void* in MDB_val, but these calls only borrow the
+;; supplied bytes. Hold the immutable string owner until the call returns.
+(defmacro ^:private input-val [text]
+  `(cpp/MDB_val (.size ~text) (cpp/unsafe-cast (:* char) (.data ~text))))
+
+(defn lookup [[box dbi] key]
+  (let [txn (cpp/unbox (:* MDB_txn) box)
+        text (cpp/cast cpp/jtl.immutable_string key)
+        k (input-val text)
+        v (cpp/MDB_val)
+        rc (cpp/mdb_get txn dbi (cpp/& k) (cpp/& v))]
+    (when-not (= cpp/MDB_NOTFOUND rc)
+      (check :lookup rc)
+      (copied v))))
+
+(defn store!
+  ([txn key value] (store! txn key value 0))
+  ([[box dbi _ name] key value flags]
+   (let [txn (cpp/unbox (:* MDB_txn) box)
+         text (cpp/cast cpp/jtl.immutable_string key)
+         k (input-val text)]
+     (if (nil? value)
+       (let [rc (cpp/mdb_del txn dbi (cpp/& k) cpp/nullptr)]
+         (when-not (= cpp/MDB_NOTFOUND rc) (check :delete rc)))
+       (let [data (cpp/cast cpp/jtl.immutable_string value)
+             v (input-val data)]
+         (check :put (cpp/mdb_put txn dbi (cpp/& k) (cpp/& v) flags))))
+     (when *record-mutation*
+       (*record-mutation* (if (nil? value) :del :put) name key value)))))
+
+(defn- reduce-cursor
+  [[box dbi] forward? start include-start? stop include-stop? prefix projection f init]
+  (when-not (contains? #{:entries :keys :values :none} projection)
+    (throw (ex-info "Invalid cursor projection" {:projection projection})))
+  (let [cursor (#cpp (:* MDB_cursor))
+        txn (cpp/unbox (:* MDB_txn) box)
+        first-key (cpp/cast cpp/jtl.immutable_string (or start ""))
+        last-key (cpp/cast cpp/jtl.immutable_string (or stop ""))
+        lower (cpp/std.string_view (.data first-key) (.size first-key))
+        upper (cpp/std.string_view (.data last-key) (.size last-key))
+        k (input-val first-key)
+        v (cpp/MDB_val)
+        step (if forward? cpp/MDB_NEXT cpp/MDB_PREV)
+        copy-key? (or (= projection :entries) (= projection :keys))
+        copy-val? (or (= projection :entries) (= projection :values))]
+    (check :cursor-open (cpp/mdb_cursor_open txn dbi (cpp/& cursor)))
+    (try
+      (let [initial (cpp/mdb_cursor_get cursor (cpp/& k) (cpp/& v)
+                      (if start cpp/MDB_SET_RANGE (if forward? cpp/MDB_FIRST cpp/MDB_LAST)))
+            rc (cond
+                 (and start (not forward?) (= cpp/MDB_NOTFOUND initial))
+                 (cpp/mdb_cursor_get cursor (cpp/& k) (cpp/& v) cpp/MDB_LAST)
+                 (and start (zero? initial))
+                 (let [c (.compare (val-view k) lower)]
+                   (if (or (and (zero? c) (not include-start?)) (and (not forward?) (pos? c)))
+                     (cpp/mdb_cursor_get cursor (cpp/& k) (cpp/& v) step)
+                     initial))
+                 :else initial)]
+        (loop [result init code (long rc)]
+          (if (= cpp/MDB_NOTFOUND code) result
+            (do
+              (check :cursor-get code)
+              (let [outside? (cond
+                               prefix (not (.starts_with (val-view k) lower))
+                               stop (let [c (.compare (val-view k) upper)]
+                                      (or (if forward? (pos? c) (neg? c))
+                                          (and (zero? c) (not include-stop?))))
+                               :else false)]
+                (if outside? result
+                  ;; Only owned strings reach f, which can retain them or
+                  ;; perform writes that invalidate DLMDB's borrowed bytes.
+                  (let [next-result (f result (when copy-key? (copied k)) (when copy-val? (copied v)))]
+                    (if (reduced? next-result) @next-result
+                      (recur next-result (cpp/mdb_cursor_get cursor (cpp/& k) (cpp/& v) step))))))))))
+      (finally (cpp/mdb_cursor_close cursor)))))
+
+(defn reduce-range
+  "Seek in cursor order. Projection defaults to :entries; :keys, :values and
+   :none omit unused arguments to (f acc key value) as nil. Strings returned
+   to f are owned and may outlive the transaction."
+  ([txn forward? start include-start? stop include-stop? f init]
+   (reduce-range txn forward? start include-start? stop include-stop? :entries f init))
+  ([txn forward? start include-start? stop include-stop? projection f init]
+   (reduce-cursor txn forward? start include-start? stop include-stop? nil projection f init)))
+
+(defn reduce-entries
+  ([txn lower upper f init]
+   (reduce-entries txn lower upper :entries f init))
+  ([txn lower upper projection f init]
+   (reduce-range txn true lower true upper false projection f init)))
+
+(defn reduce-prefix
+  "Reduce a forward byte-prefix range. An empty prefix visits all entries."
+  ([txn prefix f init]
+   (reduce-prefix txn prefix :entries f init))
+  ([txn prefix projection f init]
+   (let [prefix (when (pos? (count prefix)) prefix)]
+     (reduce-cursor txn true prefix true nil false prefix projection f init))))
+
+(defn borrowed
+  "A borrowed binary value. Use it before the next write and within this transaction."
+  [[box dbi] key]
+  (let [txn (cpp/unbox (:* MDB_txn) box)
+        text (cpp/cast cpp/jtl.immutable_string key)
+        k (input-val text)
+        v (cpp/MDB_val)
+        rc (cpp/mdb_get txn dbi (cpp/& k) (cpp/& v))]
+    (when-not (= cpp/MDB_NOTFOUND rc)
+      (check :lookup rc)
+      {:ptr (when (pos? (.-mv_size v)) (cpp/box (cpp/unsafe-cast (:* char) (.-mv_data v))))
+       :size (long (.-mv_size v))})))
+
+(defn store-mapping! [[box dbi] key {:keys [ptr size]} & [flags]]
+  (when *record-mutation*
+    (throw (ex-info "Column admissions cannot use a write-ahead log" {})))
+  (let [txn (cpp/unbox (:* MDB_txn) box)
+        text (cpp/cast cpp/jtl.immutable_string key)
+        k (input-val text)
+        v (cpp/MDB_val (cpp/cast cpp/size_t size)
+                       (if (zero? size) (cpp/unsafe-cast (:* char) (.data text)) (cpp/unbox (:* char) ptr)))]
+    (check :put (cpp/mdb_put txn dbi (cpp/& k) (cpp/& v) (or flags 0)))))

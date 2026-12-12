@@ -18,7 +18,7 @@ query's median improved, with reductions ranging from 6.8% to 35.7%. All
 
 ## What changed
 
-The [column executor](../../../../src/datajolt/query/masks.jank) tracks
+The [column executor](../../../../src/javelin/query/masks.jank) tracks
 candidate entities with one byte per row. A column uses a packed bitmap
 to record which entities have a value.
 
@@ -96,10 +96,11 @@ cmp "$work/comparison.csv" "$out/comparison.csv"
 
 To reproduce the timed runs on macOS, start with the
 [jank build instructions](../../../../examples/jank/README.md) and a copy
-of the [IMDb database](../../../jolt/parity/transactional-job/README.md).
+of the [IMDb database](../../README.md#imdb-snapshot).
 Set `JOB_STORE` to the directory containing `data.mdb`. The following
 commands build isolated copies of the sources from the baseline commit,
 substituting the two measured mask implementations from the archive.
+The `src/datajolt` path below belongs to the baseline commit.
 
 ```sh
 script/build-jank-dlmdb

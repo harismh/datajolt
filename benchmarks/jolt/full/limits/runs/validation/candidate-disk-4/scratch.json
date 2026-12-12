@@ -1,6 +1,0 @@
-{
-  "guest_mount": "/dev/vda1 ext4",
-  "directory_mtime_ns_before": 1796527958125720413,
-  "directory_mtime_ns_after": 1796527958125720413,
-  "files_left": []
-}

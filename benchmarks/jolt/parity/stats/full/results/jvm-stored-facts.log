@@ -1,6 +1,0 @@
-Clojure 1.12.6
-user=> #'stats-series/capture!
-user=> #'stats-jvm/run!
-user=> STATS-STORED-FACTS fc56446e29e0384e4ce5e373c29b6c524c263255 4945922
-nil
-user=>

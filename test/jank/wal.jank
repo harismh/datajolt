@@ -1,10 +1,10 @@
 (ns wal-test
   (:include "filesystem")
-  (:require [datajolt.columns.io :as io]
-            [datajolt.lmdb :as lmdb]
-            [datajolt.wal :as wal]
-            [datajolt.wal-file :as file]
-            [datajolt.wal-frame :as frame]))
+  (:require [javelin.columns.io :as io]
+            [javelin.lmdb :as lmdb]
+            [javelin.wal :as wal]
+            [javelin.wal-file :as file]
+            [javelin.wal-frame :as frame]))
 
 (defn check [expected actual]
   (when-not (= expected actual)

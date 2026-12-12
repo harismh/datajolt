@@ -1,7 +1,7 @@
 # Javelin on jank
 
 The [public API](../../src/datalevin/core.jank) keeps the `datalevin.core`
-namespace. The implementation lives under [src/datajolt](../../src/datajolt).
+namespace. The implementation lives under [src/javelin](../../src/javelin).
 jank compiles the transaction, storage, query and import code. The runtime
 links the DLMDB C API and zlib. It does not load the JVM, Jolt, or the C++
 column executor.
@@ -49,7 +49,7 @@ Use a directory in place of `nil` for a persistent database.
 ```sh
 dir=$(mktemp -d)
 script/jank run examples/jank/sales.jank -- seed "$dir"
-script/jank run examples/jank/sales.jank -- check "$dir" examples/jolt/sales17.edn
+script/jank run examples/jank/sales.jank -- check "$dir" examples/jank/sales17.edn
 ```
 
 ## Connections and transactions
@@ -106,7 +106,7 @@ named key-value stores and connect with `d/open-kv`.
   (d/with-db c (fn [db] (d/q '[:find ?name :where [?e :customer/name ?name]] db))))
 ```
 
-The [client](../../src/datajolt/remote_client.jank) exchanges ordinary JLT1
+The [client](../../src/javelin/remote_client.jank) exchanges ordinary JLT1
 EDN frames of up to 16 MiB. Credentials travel in clear text. Use the
 service only on a trusted local machine. `d/db` refreshes a view from
 the server. `@c` returns the last fetched view or transaction report's
@@ -179,20 +179,24 @@ column admission.
 
 | Area | Code and behavior |
 | --- | --- |
-| Import | [Canonical producer](../../src/datajolt/ingest.jank) and [two-pass importer](../../src/datajolt/columns.jank) write checked files in a staging directory, then publish without overwriting an existing snapshot. |
-| Column access | [Mapped columns](../../src/datajolt/column_source.jank) and [transactional groups](../../src/datajolt/transactional_columns.jank) expose probes, scans, postings and cardinality estimates. |
-| Datalog | The [general evaluator](../../src/datajolt/query.jank) handles input bindings, rules, expressions, joins, aggregates, ordering, windows, pull and projected counts. The [tree planner](../../src/datajolt/query/semijoin.jank) recognizes eligible minimum queries by structure. [Semijoin reduction](../../src/datajolt/query/reduce_tree.jank) prunes candidates in both directions and computes minima without producing the full join. |
-| Search | [Datalog search](../../src/datajolt/search.jank) evaluates documents and text against the snapshot and uses exact float32 squared L2 for vectors. The [standalone lexical engine](../../src/datajolt/search/lexical.jank) persists term postings in named KV databases. |
-| Shared rules | Transaction validation, pull, document operations and ranking use portable `.cljc` namespaces under [datalevin/jolt](../../src/datalevin/jolt). jank selects the `:jank` branches. |
-| Native interop | [DLMDB](../../src/datajolt/lmdb.jank), [file mapping](../../src/datajolt/columns/io.jank) and [journal I/O](../../src/datajolt/wal_file.jank) use jank's C and C++ interop. The small raw adapters expose platform constants, errno and atomic publication. |
+| Import | [Canonical producer](../../src/javelin/ingest.jank) and [two-pass importer](../../src/javelin/columns.jank) write checked files in a staging directory, then publish without overwriting an existing snapshot. |
+| Column access | [Mapped columns](../../src/javelin/column_source.jank) and [transactional groups](../../src/javelin/transactional_columns.jank) expose probes, scans, postings and cardinality estimates. |
+| Datalog | The [general evaluator](../../src/javelin/query.jank) handles input bindings, rules, expressions, joins, aggregates, ordering, windows, pull and projected counts. The [tree planner](../../src/javelin/query/semijoin.jank) recognizes eligible minimum queries by structure. [Semijoin reduction](../../src/javelin/query/reduce_tree.jank) prunes candidates in both directions and computes minima without producing the full join. |
+| Search | [Datalog search](../../src/javelin/search.jank) evaluates documents and text against the snapshot and uses exact float32 squared L2 for vectors. The [standalone lexical engine](../../src/javelin/search/lexical.jank) persists term postings in named KV databases. |
+| Data operations | [Transactions](../../src/javelin/transaction.jank), [pull](../../src/javelin/pull.jank), [document operations](../../src/javelin/idoc.jank) and [text ranking](../../src/javelin/search/ranked_text.jank) run directly in jank. |
+| Native interop | [DLMDB](../../src/javelin/lmdb.jank), [file mapping](../../src/javelin/columns/io.jank) and [journal I/O](../../src/javelin/wal_file.jank) use jank's C and C++ interop. The small raw adapters expose platform constants, errno and atomic publication. |
 
-Group commit, disk spilling and the USearch accelerator remain in their
-existing implementations. The jank
-planner uses the general evaluator for shapes outside its optimized subset.
-Very large joins on that path can require substantial memory. The AVE
-encoding and ordinary record reader support Jolt v2 data, but full
-cross-runtime migration and multi-process write interoperability have not
-been certified. Use a copy of existing stores for compatibility checks.
+Javelin does not support group commit, disk spilling or the USearch
+accelerator. The planner uses the general evaluator for shapes outside
+its optimized subset. Very large joins on that path can require substantial
+memory.
+
+The move to `javelin.*` keeps the previous jank build's DLMDB keys, journal
+filename and `datajolt.search.v1/` table prefix so existing stores reopen
+without renaming anything. The AVE encoding and ordinary record reader
+also support Jolt v2 data. Full migration between runtimes and concurrent
+writes from different runtimes remain unverified. Use a copy of existing
+stores for compatibility checks.
 
 ## Tests
 
@@ -200,18 +204,21 @@ been certified. Use a copy of existing stores for compatibility checks.
 script/test-jank
 ```
 
-The suite uses temporary stores and ephemeral loopback sockets. A C++17 compiler is needed for the test
-that compares jank's V2 output byte for byte with the existing importer.
-The runtime and the five-engine chart require no C++ reference executable.
+The suite uses temporary stores and ephemeral loopback sockets. A C++17
+compiler builds the [reference importer](../../test/reference/columns/import.cpp)
+to check jank's V2 output byte for byte. The suite runs all 113 JOB queries
+on small [fixtures](../../test/reference/job/fixtures.edn) and compares the
+results with [saved JVM answers](../../test/reference/job/expected.edn).
+The default run needs neither a JVM nor an IMDb download.
 
-With an existing compiled JVM checkout, the optional fixture comparison
-generates an oracle and checks the original 113 queries in jank.
+To regenerate those answers, point `--jvm-root` at a compiled Datalevin
+checkout with the JOB query registry. The bundled answers came from
+revision `cf77b26e`. Use a fresh file for `--corpus`.
 
 ```sh
-python3 test/jank/job.py --jvm-root ../datalevin --corpus target/jank/fixture.edn
+python3 test/jank/job.py --jvm-root ../datalevin --corpus target/jank/fixture.edn --oracle-only
 script/test-jank --job-corpus target/jank/fixture.edn
 ```
 
-The fixture is small and separate from the full IMDb benchmark. To reproduce
-the recorded full-data run or redraw its figures, see the
-[benchmark instructions](../../benchmarks/JOB-bench/results/2026-12-12-jank/README.md).
+For the full IMDb snapshot and the five-engine charts, see the
+[benchmark guide](../../benchmarks/JOB-bench/README.md).

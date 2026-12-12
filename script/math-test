@@ -1,7 +1,0 @@
-#!/bin/bash
-
-set -eou pipefail
-
-cd ../benchmarks/math-bench
-
-clj -M:test

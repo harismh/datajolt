@@ -1,0 +1,101 @@
+(ns javelin.index
+  "The embedded v2 AVE encoding, ordered by unsigned UTF-8 bytes."
+  (:include "cstring")
+  (:require [javelin.edn :as edn]
+            [javelin.lmdb :as lmdb]))
+
+(def ^:private digits "0123456789abcdef")
+
+(defn- hex [s]
+  (let [in (cpp/cast cpp/std.string s)
+        out (cpp/std.string)
+        alphabet (cpp/cast cpp/std.string digits)]
+    (.reserve out (cpp/* (.size in) 2))
+    (dotimes [i (.size in)]
+      (let [b (cpp/cast cpp/uint8_t (.at in i))]
+        (.push_back out (.at alphabet (bit-shift-right b 4)))
+        (.push_back out (.at alphabet (bit-and b 15)))))
+    out))
+
+(defn- keyword-key [kw]
+  (str (if-let [ns (namespace kw)] (str "1" (hex ns)) "0")
+       "!" (hex (name kw)) "!"))
+
+(defn attr-key [a] (str "a/" (keyword-key a)))
+
+(defn- int-key [v]
+  (let [n (str (+ (bigint v) 9223372036854775808N))]
+    (str (subs "00000000000000000000" (count n)) n)))
+
+(defn- double-key [v]
+  (let [n (cpp/double (if (zero? v) 0.0 v))
+        bits (cpp/int64_t)]
+    (cpp/memcpy (cpp/& bits) (cpp/& n) 8)
+    (let [b (if (neg? v) (bit-not (long bits))
+                (bit-xor (long bits) (- -9223372036854775807 1)))]
+      (apply str (map #(nth digits (bit-and 15 (bit-shift-right b %))) (range 60 -1 -4))))))
+
+(defn- component [v]
+  (cond
+    (nil? v) "0"
+    (integer? v) (str "1" (int-key v))
+    (double? v) (str "2" (double-key v))
+    (string? v) (str "3" (hex v) "!")
+    (keyword? v) (str "4" (keyword-key v))
+    (boolean? v) (if v "51" "50")))
+
+(defn value-key [type v]
+  (case type
+    :db.type/tuple (when (vector? v)
+                     (let [parts (mapv component v)]
+                       (when (every? some? parts) (str (apply str parts) "!"))))
+    :db.type/string (when (string? v) (str (hex v) "!"))
+    :db.type/boolean (when (boolean? v) (if v "1!" "0!"))
+    :db.type/keyword (when (keyword? v) (keyword-key v))
+    (:db.type/long :db.type/ref) (when (integer? v) (int-key v))
+    :db.type/double (when (number? v) (double-key v))
+    nil))
+
+(defn ordered-value [schema a v]
+  (or (value-key (get-in schema [a :db/valueType]) v) (edn/encode v)))
+
+(defn key-of [schema index [e a v]]
+  (let [attr (when a (attr-key a))
+        value (when (some? v) (ordered-value schema a v))
+        eid (when (some? e) (int-key e))]
+    (case index
+      :ave (str attr value eid)
+      :eav (str eid attr value))))
+
+(defn check-indexed! [schema attr]
+  (when (get-in schema [attr :db/noindex])
+    (throw (ex-info "Cannot probe unindexed attribute without an entity" {:attribute attr}))))
+
+(defn persist!
+  "Maintain complete AVE entries and count unencodable values for fallback scans."
+  [txn schema overflow {:keys [e a v added]}]
+  (if (get-in schema [a :db/noindex]) overflow
+    (let [value (value-key (get-in schema [a :db/valueType]) v)
+          key (when value (str (attr-key a) value (int-key e)))]
+      (if (and key (<= (count key) (nth txn 2)))
+        (do (lmdb/store! txn key (when added (edn/encode [e a v]))) overflow)
+        (let [n (+ (get overflow a 0) (if added 1 -1))]
+          (if (pos? n) (assoc overflow a n) (dissoc overflow a)))))))
+
+(defn add [ave e a v]
+  (update-in ave [a v] (fnil conj #{}) e))
+
+(defn change [ave {:keys [e a v added]}]
+  (if added (add ave e a v)
+    (let [ids (disj (get-in ave [a v]) e)
+          values (get ave a)
+          updated (if (seq ids) (assoc values v ids) (dissoc values v))]
+      (if (seq updated) (assoc ave a updated) (dissoc ave a)))))
+
+(defn build [entities]
+  (reduce-kv
+    (fn [index e attrs]
+      (reduce-kv (fn [idx a values]
+                   (reduce (fn [acc v] (add acc e a v)) idx values))
+                 index attrs))
+    {} entities))

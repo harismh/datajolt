@@ -1,8 +1,8 @@
-(require '[datajolt.columns :as columns]
-         '[datajolt.query.expression :as expr]
-         '[datajolt.query.masks :as masks]
-         '[datajolt.query.minimum :as minimum]
-         '[datajolt.query.text-scan :as text])
+(require '[javelin.columns :as columns]
+         '[javelin.query.expression :as expr]
+         '[javelin.query.masks :as masks]
+         '[javelin.query.minimum :as minimum]
+         '[javelin.query.text-scan :as text])
 
 (defn verify-membership [mask col strings positions]
   (doseq [op '[in not-in]

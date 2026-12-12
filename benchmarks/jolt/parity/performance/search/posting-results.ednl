@@ -1,6 +1,0 @@
-{:phase :bare, :ms 65939.003, :queries 40000, :distinct-query-text 39989, :exact-ordered-vectors true, :counts {}, :limits nil}
-{:phase :cache, :ms 83469.697, :queries 40000, :distinct-query-text 39989, :exact-ordered-vectors true, :counts {}, :limits {:blocks 4096, :triples 65536}}
-{:phase :cache, :ms 89169.032, :queries 40000, :distinct-query-text 39989, :exact-ordered-vectors true, :counts {}, :limits {:blocks 4096, :triples 65536}}
-{:phase :bare, :ms 71644.931, :queries 40000, :distinct-query-text 39989, :exact-ordered-vectors true, :counts {}, :limits nil}
-{:phase :reuse, :ms 88208.55, :queries 40000, :distinct-query-text 39989, :exact-ordered-vectors true, :counts {:total-blocks 2173945, :total-bytes 583996620, :distinct-bytes 22051980, :differing-from-first-query-reads 1796897, :distinct-blocks 154073, :blocks-reused-across-distinct-query-text 95155, :decoded-triples 48666385, :distinct-decoded-triples 1837665}, :limits nil}
-{:phase :cache-count, :ms 87341.011, :queries 40000, :distinct-query-text 39989, :exact-ordered-vectors true, :counts {:misses 918685, :miss-encoded-bytes 301880424, :peak-triples 65536, :peak-blocks 3401, :hits 1255260, :hit-encoded-bytes 282116196, :evictions 916725, :decoded-triples-on-miss 25156702, :avoided-decoded-triples 23509683}, :limits {:blocks 4096, :triples 65536}}

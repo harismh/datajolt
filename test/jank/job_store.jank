@@ -1,11 +1,11 @@
 (ns job-store
   (:require [datalevin.core :as d]
-            [datajolt.edn :as edn]
-            [datajolt.test.job :as job]))
+            [javelin.edn :as edn]
+            [javelin.test.job :as job]))
 
 (let [[corpus-file root] *command-line-args*
       {:keys [schema] :as corpus} (edn/read-string (slurp corpus-file))
-      {:keys [fixture nullable-fixture]} (job/fixtures "test/jolt/job.clj")
+      {:keys [fixture nullable-fixture]} (job/fixtures)
       path (str root "/populated")
       other (str root "/nullable")
       bulk (str root "/columns")

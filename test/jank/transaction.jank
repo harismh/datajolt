@@ -1,5 +1,5 @@
 (ns transaction
-  (:require [datalevin.jolt.transaction :as tx]))
+  (:require [javelin.transaction :as tx]))
 
 (defn check [expected actual]
   (when-not (= expected actual)
