@@ -132,7 +132,10 @@
   (d/with-conn [conn (d/get-conn dir)]
     (d/transact! conn [[:db/retract 5 :review/text "Très bien"]])
     (assert (empty? (d/q q @conn))))
-  (assert (fails? #(d/with-transactional-columns dir identity)))
+  (d/with-transactional-columns dir
+    (fn [db]
+      (assert (= 7 (d/count-datoms db nil nil nil)))
+      (assert (empty? (d/q q db)))))
   (d/with-conn [conn (d/get-conn dir)] (assert (= 7 (d/count-datoms @conn nil nil nil))))
   (binding [d/*transactional-column-fill* true]
     (d/with-conn [conn (d/conn-from-datoms facts nil s)]

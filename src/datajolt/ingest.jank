@@ -25,7 +25,7 @@
     "s" (do
           (io/check (string? v) "Expected a string" {:value v})
           (let [file (cpp/unbox (:* FILE) out)
-                bytes (cpp/cast cpp/std.string v)
+                bytes (cpp/cast cpp/jtl.immutable_string v)
                 length (.size bytes)]
             (io/check (<= length 4294967295) "String too long" {:length (long length)})
             (write-int! out length 4)

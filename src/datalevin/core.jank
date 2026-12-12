@@ -135,10 +135,16 @@
          (catch cpp/jank.runtime.object_ref e (columns/close-db raw) (throw e)))))
 
 (defn with-transactional-columns
-  "Query a clean typed revision in place. Realize all results within f."
+  "Read an imported column base and its committed changes in one snapshot.
+   Realize all results within f. The borrowed view expires when f returns."
   [dir f]
   (store/with-transactional-columns dir
-    (fn [raw] (f (assoc (column-source/source raw) :schema (:schema raw))))))
+    (fn [raw]
+      ;; Sparse changes may be visible only through the merged scan. Never
+      ;; give the column executor a base that omits those changes.
+      (f (if (:columns raw)
+           (assoc (column-source/source raw) :schema (:schema raw) :high-id (:high-id raw))
+           raw)))))
 
 (defn close-db [database]
   (cond
@@ -154,7 +160,7 @@
 (defn- checked [database]
   (when-not (and (db? database) (not (remote/view? database)))
     (throw (ex-info "Expected a local database snapshot" {})))
-  (when (:columns database) (columns/check-open! database))
+  (when (:state database) (columns/check-open! database))
   (store/check-view database))
 
 (defn datom
@@ -268,7 +274,9 @@
     (let [[a v] id]
       (when-not (get-in database [:schema a :db/unique])
         (throw (ex-info "Lookup ref requires a unique attribute" {:lookup id})))
-      (get (:identity-index database) [a v]))
+      (if (or (:columns database) (:scan database))
+        (ffirst (triples database nil a v))
+        (get (:identity-index database) [a v])))
     :else (throw (ex-info "Invalid entity identifier" {:id id}))))
 
 (defn entid [database id]
@@ -278,8 +286,9 @@
 
 (defn- local-entity [database id]
   (when-let [eid (entid database id)]
-    (let [attrs (if (:columns database)
-                  (into {} (map (fn [[_ a v]] [a #{v}])) (triples database eid nil nil))
+    (let [attrs (if (or (:columns database) (:scan database))
+                  (reduce (fn [m [_ a v]] (update m a (fnil conj #{}) v))
+                          {} (triples database eid nil nil))
                   (get (:entities database) eid))]
       (when (seq attrs)
         (reduce-kv (fn [out a vs]
@@ -352,8 +361,11 @@
 (defn- local-count-datoms [database e a v]
   (checked database)
   (when (nil? e) (index/check-indexed! (:schema database) a))
-  (if (and (:columns database) (nil? e) (nil? v))
-    (if a (get-in database [:columns a :count] 0) (:count database))
+  (if (and (or (:columns database) (:attribute-counts database)) (nil? e) (nil? v))
+    (cond
+      (nil? a) (:count database)
+      (:columns database) (get-in database [:columns a :count] 0)
+      :else (get (:attribute-counts database) a 0))
     (count (triples database e a v))))
 
 (defn count-datoms [database e a v]

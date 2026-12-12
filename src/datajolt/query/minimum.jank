@@ -1,7 +1,8 @@
 (ns datajolt.query.minimum
   "Minima over typed columns and their active row masks."
   (:include "cstdint" "cstring" "string")
-  (:require [datajolt.query.masks :as masks]))
+  (:require [datajolt.native-string :as native-string]
+            [datajolt.query.masks :as masks]))
 
 (defmacro ^:private byte-at [p i]
   `(cpp/cast cpp/uint32_t (cpp/cast cpp/uint8_t (cpp/aget ~p ~i))))
@@ -76,4 +77,4 @@
               (cpp/= best-sensitive? (has-utf16-boundary? text n))
               nil)))))
     (when (cpp/!= best cpp/nullptr)
-      (cpp/std.string best length))))
+      (native-string/owned best length))))

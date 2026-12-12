@@ -1,7 +1,7 @@
 (ns datajolt.store
   "One native environment per directory. Each handle dereferences to its last
    published immutable snapshot. A fresh db call also observes external writers."
-  (:include "pthread.h" "filesystem")
+  (:include "pthread.h" "filesystem" "dlmdb.h")
   (:require [datajolt.edn :as edn]
             [datajolt.index :as index]
             [datajolt.lmdb :as lmdb]
@@ -30,13 +30,50 @@
   (lmdb/store! txn header-key (edn/encode h))
   h)
 
+(defn- owner-check []
+  (let [owner (cpp/pthread_self)]
+    (fn [] (not (zero? (cpp/pthread_equal owner (cpp/pthread_self)))))))
+
+(defn- acquire-columns [dir]
+  (when-not (and (string? dir) (seq dir))
+    (throw (ex-info "Expected an on-disk database directory" {})))
+  (let [file (cpp/std.filesystem.path (cpp/cast cpp/std.string (str dir "/data.mdb")))]
+    (when-not (cpp/std.filesystem.is_regular_file file)
+      (throw (ex-info "Missing DLMDB database" {:dir dir}))))
+  (let [path (lmdb/directory! dir)]
+    (lmdb/locked
+     (fn []
+       (if-let [{:keys [handle scopes]} (get @stores path)]
+         (do
+           (swap! scopes inc)
+           (swap! (:borrowed-readers handle) inc)
+           {:handle handle :scopes scopes})
+         {:handle (lmdb/open path 0 (bit-or cpp/MDB_RDONLY cpp/MDB_NOTLS cpp/MDB_NORDAHEAD) 0)})))))
+
+(defn- release-columns! [{:keys [handle scopes]}]
+  (if scopes
+    (lmdb/locked
+     (fn []
+       (swap! (:borrowed-readers handle) dec)
+       (swap! scopes dec)))
+    (lmdb/close-env handle)))
+
 (defn with-transactional-columns [dir f]
-  (lmdb/with-read-only dir
-    (fn [txn]
-      (let [h (header txn)]
-        (when (lmdb/lookup txn "datalevin/jolt/wal-options-v1")
-          (throw (ex-info "Open a journaled store through a connection" {})))
-        (columns/with-snapshot txn h #(f (merge h %)))))))
+  (let [{:keys [handle] :as lease} (acquire-columns dir)
+        active (atom true)
+        owner? (owner-check)]
+    (try
+      (lmdb/transact handle false
+        (fn [txn]
+          (let [h (header txn)]
+            (when (lmdb/lookup txn "datalevin/jolt/wal-options-v1")
+              (throw (ex-info "Borrowed columns require a non-journaled store" {})))
+            (columns/with-snapshot txn h
+              (fn [raw]
+                (f (with-meta (merge h raw) {::scope active ::column-owner? owner?})))))))
+      (finally
+        (reset! active false)
+        (release-columns! lease)))))
 
 (defn- read-entities [txn h]
   (let [base (:transactional-base h)
@@ -236,6 +273,8 @@
 (defn check-view [database]
   (when-let [scope (::scope (meta database))]
     (when-not @scope (throw (ex-info "Read scope has ended" {}))))
+  (when-let [owner? (::column-owner? (meta database))]
+    (when-not (owner?) (throw (ex-info "A borrowed column view belongs to its reader thread" {}))))
   database)
 
 (defn with-db [conn f]
@@ -349,10 +388,6 @@
   (if-let [w (writer conn)] (do (reset! (:aborted w) true) nil)
     (throw (ex-info "Expected a write transaction" {}))))
 
-(defn- owner-check []
-  (let [owner (cpp/pthread_self)]
-    (fn [] (not (zero? (cpp/pthread_equal owner (cpp/pthread_self)))))))
-
 (defn call-with-transaction [conn opts f]
   (when (seq opts) (throw (ex-info "Unsupported transaction options" {:options opts})))
   (if (writer conn)
@@ -429,5 +464,5 @@
                   (lmdb/transact handle false
                     (fn [txn]
                       (when (= (:revision database) (:revision (header txn)))
-                        (lmdb/reduce-entries txn low high
+                        (lmdb/reduce-entries txn low high :values
                           (fn [acc _ raw] (conj acc (edn/read-string raw))) [])))))))))))))

@@ -1,5 +1,6 @@
 (ns kv
-  (:require [datajolt.kv :as kv]))
+  (:require [datajolt.kv :as kv]
+            [datajolt.lmdb :as lmdb]))
 
 (defn check [expected actual]
   (when-not (= expected actual)
@@ -31,6 +32,14 @@
              (kv/get-range db "ordered" [:less-than-back 0] :long :string))
       (check [[0 "zero"]]
              (kv/get-range db "ordered" [:open-back 9 -2] :long :string))
+      (check [[9 nil] [0 nil]]
+             (kv/get-range db "ordered" [:closed-open-back 9 -2] :long :ignore))
+      (check ["zero" "negative"]
+             (kv/get-range db "ordered" [:at-most-back 0] :long :string true))
+      (check ["zero"]
+             (kv/get-first-n db "ordered" 1 [:greater-than -2] :long :string true))
+      (check [] (kv/get-first-n db "ordered" 0 [:all] :long :ignore))
+      (check true (fails? #(kv/get-range db "ordered" [:all] :long :ignore true)))
       (check [[-2 "negative"] [0 "zero"]] (kv/get-first-n db "ordered" 2 [:all] :long :string))
       (kv/transact-kv db "booleans" [[:put false "off"] [:put true "on"]] :boolean :string)
       (check "off" (kv/get-value db "booleans" false :boolean :string))
@@ -82,6 +91,56 @@
       (check true (fails? #(kv/transact-kv db "ordered" [[:put 1.5 "bad"]] :long :string))))
     (finally (kv/close-kv db)))
   (check true (kv/closed-kv? db)))
+
+(let [db (kv/open-kv nil {:mapsize 2})
+      nul-key (str "p/" (char 0) "more")
+      old (apply str (repeat 4096 "ø"))]
+  (try
+    (kv/open-dbi db "raw")
+    (kv/write-dbis! db
+      (fn [open]
+        (let [t (open "raw")]
+          (lmdb/store! t nul-key old)
+          (lmdb/store! t "p/ä" "")
+          (lmdb/store! t "p/β" "data")
+          (lmdb/store! t "q" "outside"))))
+    (kv/read-dbis db
+      (fn [open]
+        (let [t (open "raw")]
+          (check [nul-key "p/ä" "p/β"]
+                 (lmdb/reduce-prefix t "p/" :keys
+                   (fn [out k v] (check nil v) (conj out k)) []))
+          (check [old "" "data"]
+                 (lmdb/reduce-entries t "p/" "q" :values
+                   (fn [out k v] (check nil k) (conj out v)) []))
+          (check 4 (lmdb/reduce-prefix t "" :none
+                     (fn [n k v] (check [nil nil] [k v]) (inc n)) 0))
+          (check 0 (lmdb/reduce-prefix t "missing" :none (fn [n _ _] (inc n)) 0))
+          (check [nil "data"]
+                 (lmdb/reduce-range t false "p/β" true "p/ä" false :values
+                   (fn [_ k v] (reduced [k v])) nil))
+          (check "" (lmdb/lookup t "p/ä")))))
+    (let [retained
+          (kv/write-dbis! db
+            (fn [open]
+              (let [t (open "raw")]
+                (lmdb/reduce-prefix t "p/"
+                  (fn [_ key value]
+                    (lmdb/store! t key "replacement")
+                    (reduced [key value])) nil))))]
+      (check [nul-key old] retained)
+      (check "replacement" (kv/read-dbis db #(lmdb/lookup (% "raw") nul-key))))
+    (finally (kv/close-kv db))))
+
+(let [handle (lmdb/open nil 1048576 (bit-or cpp/MDB_INMEMORY cpp/MDB_NOTLS) 0)
+      payload (cpp/std.string (cpp/size_t 1500000) (cpp/char 97))]
+  (try
+    (lmdb/transact-growing handle #(lmdb/store! % "small" "kept"))
+    (check cpp/MDB_MAP_FULL
+      (try (lmdb/transact-growing handle #(lmdb/store! % "large" payload)) nil
+           (catch cpp/jank.runtime.object_ref e (:code (ex-data e)))))
+    (check "kept" (lmdb/transact handle false #(lmdb/lookup % "small")))
+    (finally (lmdb/close-env handle))))
 
 (let [path (or (first *command-line-args*) (str "/tmp/datajolt-jank-kv-" (rand-int 1000000000)))
       db (kv/open-kv path {:mapsize 8 :wal? true})]

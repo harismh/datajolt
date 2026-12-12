@@ -83,10 +83,22 @@ one value per entity.
 
 After validating the counts, the importer publishes the directory with an
 atomic rename. Applications can memory-map the files or load disjoint groups
-of attributes into [DLMDB](src/datajolt/transactional_columns.jank). As long
-as no ordinary writes have followed the import, `d/with-transactional-columns`
-borrows the column bytes for the lifetime of a read transaction. Collect
-results inside its callback.
+of attributes into [DLMDB](src/datajolt/transactional_columns.jank).
+
+### Reading columns after a transaction
+
+`d/with-transactional-columns` borrows the imported columns and reads any
+later changes in one DLMDB read transaction. The [writer](src/datajolt/store.jank)
+stores the current attributes for each changed entity. An empty record
+marks a deletion. A reader sees the same revision throughout its callback,
+even if another transaction commits. Collect results inside the callback.
+
+The [overlay](src/datajolt/column_overlay.jank) compares those records with
+the base and borrows unchanged columns directly. When the changed columns
+and any required string or tuple pools fit a 64 MiB copy budget, the reader
+patches private copies and can still run SIMD queries. If a change exceeds
+that budget or cannot use the column encoding, the general evaluator merges
+the base and replacement records as it scans.
 
 ### Query planner
 
@@ -185,17 +197,13 @@ The jank port keeps the JVM and Jolt implementations available for comparison.
 The goal is to let `d/q` choose between index lookups, column scans and
 graph traversal while every part of the query sees the same revision.
 
-### Column queries after writes
+### Smaller overlays and compaction
 
-Today the [write path](src/datajolt/store.jank) records changes to imported
-entities by revision. After the first ordinary write, queries use in-memory
-maps because the [direct column reader](src/datajolt/transactional_columns.jank)
-requires the current revision to match the imported one.
-
-The first step is a **per-column overlay**. Each addition or retraction
-identifies an entity and attribute. The schema tells the writer how to
-encode the change. A query would read the immutable columns together with
-just the changes visible at its revision.
+Today a single changed value can require copying a whole column or
+switching to a general scan. Each Datalog addition or retraction already
+identifies an entity and attribute, and the schema tells the writer how to
+encode the value. Recording those changes by column and block would let
+the planner reuse untouched blocks of large columns.
 
 ```text
                        Datalog API
@@ -211,11 +219,11 @@ just the changes visible at its revision.
 Consider the film query above. At revision 10, a film has an actor credit
 but no director. Adding a director at revision 11 makes the film eligible.
 Retracting that credit at revision 12 removes it from consideration. A
-reader holding revision 11 would still see the director.
+reader holding revision 11 still sees the director.
 
-**Compaction** would periodically fold changes into a new immutable base.
-Queries could use the overlay immediately, and readers of earlier revisions
-could finish against the base they opened.
+**Compaction** would periodically fold changes into a new immutable base,
+bounding the work needed to open a new snapshot. Existing readers could
+finish against the base they opened.
 
 ### Choosing an access path
 

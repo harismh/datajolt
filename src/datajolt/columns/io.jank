@@ -1,6 +1,7 @@
 (ns datajolt.columns.io
   (:include "bit" "cstdio" "cstdlib" "cstring" "fcntl.h" "string" "sys/mman.h"
-            "sys/stat.h" "unistd.h"))
+            "sys/stat.h" "unistd.h")
+  (:require [datajolt.native-string :as native-string]))
 
 ;; Give macro constants native names. All mapping and encoding logic is in jank.
 (cpp/raw "
@@ -139,11 +140,8 @@ int publish(const char *staging, const char *target) {
 (defn little-endian? [] cpp/datalevin_jank_io.little_endian)
 
 (defn slice-string [ptr offset size]
-  (if (zero? size)
-    ""
-    (let [p (cpp/unbox (:* char) ptr)
-          start (cpp/+ p (cpp/cast cpp/size_t offset))]
-      (cpp/std.string start (cpp/cast cpp/size_t size)))))
+  (native-string/owned
+    (cpp/+ (cpp/unbox (:* char) ptr) (cpp/cast cpp/size_t offset)) size))
 
 (defn read-text [path]
   (let [mapping (read-map path)]
@@ -162,7 +160,7 @@ int publish(const char *staging, const char *target) {
   (let [handle (open-file path "w+bx")]
     (try
       (let [file (cpp/unbox (:* FILE) handle)
-            s (cpp/cast cpp/std.string text)
+            s (cpp/cast cpp/jtl.immutable_string text)
             size (.size s)]
         (check (cpp/== (cpp/fwrite (.data s) 1 size file) size)
                "Cannot write catalog" {:path path}))

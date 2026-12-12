@@ -31,5 +31,19 @@
       (d/with-conn [c (d/get-conn staged schema)]
         (d/fill-transactional-columns! c bulk 165))
       (d/with-conn [c (d/get-conn staged)]
-        (job/verify! d/q corpus blank @c n))
+        (job/verify! d/q corpus blank @c n)
+        (d/transact! c [[:db/add 4 :title/title "Revised"]
+                        [:db/add 3 :title/production-year 1990]
+                        [:db/add 7 :movie-keyword/movie 4]
+                        [:db/retract 5 :movie-companies/note "(co-production)"]])
+        (d/with-transactional-columns staged
+          (fn [db]
+            (assert (:columns db))
+            (doseq [[id form] (:items corpus)]
+              (let [expected (d/q form @c)
+                    actual (d/q form db)]
+                (when-not (= actual expected)
+                  (throw (ex-info "JOB overlay differs from ordinary Datalog"
+                                  {:query id :expected expected :actual actual})))))
+            (println "JANK-JOB-OVERLAY-PASSED" (count (:items corpus))))))
       (finally (d/close-db n)))))

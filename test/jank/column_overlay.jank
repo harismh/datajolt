@@ -1,0 +1,138 @@
+(ns column-overlay-checks
+  "Compare borrowed views with ordinary snapshots across commits and reopen."
+  (:include "dlmdb.h")
+  (:require [datalevin.core :as d]
+            [datajolt.query.reduce-tree :as tree]))
+
+(def root (first *command-line-args*))
+(def path (str root "/store"))
+(def groups {:group/name {:db/valueType :db.type/string :db/unique :db.unique/identity}
+             :group/rank {:db/valueType :db.type/long}
+             :group/score {:db/valueType :db.type/double}
+             :group/pair {:db/valueType :db.type/tuple
+                          :db/tupleTypes [:db.type/long :db.type/long]}
+             :group/extra {:db/valueType :db.type/long}})
+(def items {:item/group {:db/valueType :db.type/ref}
+            :item/note {:db/valueType :db.type/string}})
+(def minima
+  '[:find (min ?name) (min ?rank)
+    :where [?i :item/group ?g] [?g :group/name ?name] [?g :group/rank ?rank]
+           [?i :item/note ?text] [(like ?text "ok%")]])
+(def joined
+  '[:find ?i ?name :where [?i :item/group ?g] [?g :group/name ?name]])
+(def label (str "東京" (char 0) "🐈"))
+(def far-id 4294967301)
+
+(defn fails? [f] (try (f) false (catch :default _ true)))
+
+(defn admit! [conn dir schema rows]
+  (d/with-conn [source (d/create-conn nil schema)]
+    (d/transact! source rows)
+    (d/fill-transactional-columns! conn dir (d/export-columns! @source dir))))
+
+(defn check-view [expected db]
+  (assert (d/db? db))
+  (assert (nil? (:entities db)))
+  (assert (= (select-keys expected [:revision :schema :high-id])
+             (select-keys db [:revision :schema :high-id])))
+  (doseq [idx [:eav :ave]]
+    (assert (= (d/datoms expected idx) (d/datoms db idx))))
+  (doseq [attr (conj (keys (:schema expected)) nil :missing)]
+    (assert (= (d/count-datoms expected nil attr nil) (d/count-datoms db nil attr nil))))
+  (doseq [id [2 5 8 10 11 12 far-id [:group/name "Alpha"] [:group/name label]]]
+    (assert (= (d/entity expected id) (d/entity db id))))
+  (doseq [form [minima joined]]
+    (assert (= (d/q form expected) (d/q form db)))
+    (assert (= (d/count-query form expected) (d/count-query form db))))
+  (doseq [g [2 5 8 far-id]]
+    (assert (= (d/datoms expected :ave :item/group g) (d/datoms db :ave :item/group g))))
+  (assert (= (d/index-range expected :group/rank -20 1)
+             (d/index-range db :group/rank -20 1)))
+  (let [pattern [{:item/group [:group/name :group/rank]}]]
+    (assert (= (d/pull expected pattern 10) (d/pull db pattern 10)))))
+
+(defn verify! [expected]
+  (let [escaped (d/with-transactional-columns path
+                  (fn [db] (check-view expected db) db))]
+    (assert (fails? #(d/q minima escaped)))
+    (assert (fails? #(d/count-datoms escaped nil nil nil)))))
+
+(d/with-conn [conn (d/create-conn path (merge groups items))]
+  (assert (fails? #(d/with-transactional-columns path identity)))
+  ;; Independent pools, overlapping entity IDs and an initially empty column.
+  (admit! conn (str root "/groups") groups
+          [{:db/id 2 :group/name "Alpha" :group/rank 70 :group/pair [-1 2]}
+           {:db/id 5 :group/name "Beta" :group/rank -4 :group/score 0.5}
+           {:db/id 8 :group/name "Omega" :group/rank 0}])
+  (admit! conn (str root "/items") items
+          [{:db/id 2 :item/note "kept"}
+           {:db/id 10 :item/group 2 :item/note "ok"}
+           {:db/id 12 :item/group 8 :item/note "skip"}])
+  (verify! @conn)
+  (d/transact! conn [[:db/add 10 :item/group 5] [:db/add 5 :group/rank -12]])
+  ;; Both the compiled semijoin and the general evaluator must see the change.
+  (d/with-transactional-columns path
+    (fn [db]
+      (check-view @conn db)
+      (assert (= [["Beta" -12]] (tree/run minima db)))
+      (assert @(future (fails? #(d/q minima db))))
+      (d/transact! conn [[:db/add 5 :group/rank 1]])
+      (assert (= [["Beta" -12]] (d/q minima db)))))
+  (verify! @conn)
+  (d/with-transaction [w conn]
+    (d/transact! w [[:db/retractEntity 5]])
+    (d/abort-transact w))
+  (assert (= [["Beta" 1]] (d/q minima @conn)))
+  (verify! @conn)
+  (d/transact! conn [{:db/id 2 :group/name label :group/extra 0 :group/pair [3 -4]}
+                     {:db/id 11 :item/group 2 :item/note "ok!"}
+                     [:db/add 5 :group/score -2.75]
+                     [:db/retract 12 :item/note "skip"]])
+  (verify! @conn)
+  (d/transact! conn [[:db/retractEntity 5] [:db/retract 2 :group/extra 0]])
+  (verify! @conn)
+  (assert (nil? (:item/group (d/entity @conn 10)))))
+
+;; A sparse extension and an EDN attribute require the merged scan. In
+;; particular, allocating a contiguous array up to far-id would be unsafe.
+(d/with-conn [conn (d/get-conn path)]
+  (verify! @conn)
+  (d/transact! conn [{:db/id far-id :group/name "Distant" :group/rank -20}
+                     {:db/id 10 :item/group far-id}])
+  (verify! @conn)
+  (d/transact! conn [[:db/add 10 :item/active false]])
+  (verify! @conn)
+  (d/with-transactional-columns path
+    (fn [db]
+      (assert (= #{[10]} (d/q '[:find ?e :where [?e :item/active false]] db)))
+      (assert (= -20 (second (first (d/q minima db))))))))
+
+(let [snapshot (d/with-conn [conn (d/get-conn path)] @conn)]
+  (verify! snapshot))
+
+;; A reader pins the file mapping. A write that needs to grow it must fail
+;; atomically and be safe to retry once the reader releases the old pages.
+(let [dir (str root "/resize")
+      schema {:label {:db/valueType :db.type/string :db/noindex true}}
+      large (cpp/std.string (cpp/size_t 1100000) (cpp/char 97))
+      data [[:db/add 1 :label large]]]
+  (d/with-conn [conn (d/create-conn dir schema {:kv-opts {:mapsize 1}})]
+    (binding [d/*transactional-column-fill* true]
+      (d/fill-db @conn [(d/datom 1 :label "kept")]))
+    (d/with-transactional-columns dir
+      (fn [db]
+        (assert (fails? #(d/close conn)))
+        (assert (= cpp/MDB_MAP_FULL
+                   (try (d/transact! conn data) nil
+                        (catch cpp/jank.runtime.object_ref e (:code (ex-data e))))))
+        (assert (= "kept" (:label (d/entity db 1)) (:label (d/entity @conn 1))))))
+    (d/transact! conn data)
+    (assert (= 1100000 (d/with-transactional-columns dir #(count (:label (d/entity % 1))))))
+    (d/transact! conn [[:db/retractEntity 1]])
+    (d/with-transactional-columns dir
+      (fn [db]
+        (assert (zero? (d/count-datoms db nil nil nil)))
+        (assert (empty? (d/datoms db :eav)))))
+    (d/transact! conn [[:db/add 0 :label "zero"]])
+    (assert (= "zero" (d/with-transactional-columns dir #(:label (d/entity % 0)))))))
+(println "JANK-COLUMN-OVERLAY-PASSED")

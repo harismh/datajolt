@@ -31,6 +31,7 @@ def main():
             jank(f"test/jank/{name}.jank")
         jank("test/jank/kv.jank", tmp / "kv")
         jank("test/jank/core.jank", tmp / "core")
+        jank("test/jank/column_overlay.jank", tmp / "overlay")
         jank("test/jank/sparse.jank", tmp / "sparse")
         jank("test/jank/history.jank", tmp / "history")
         jank("test/jank/reduction.jank", tmp / "columns")

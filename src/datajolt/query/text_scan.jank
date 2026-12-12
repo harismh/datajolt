@@ -3,6 +3,7 @@
   (:include "cstring" "string" "string_view" "unordered_set" "vector")
   (:require [clojure.string :as str]
             [datajolt.columns.io :as io]
+            [datajolt.native-string :as native-string]
             [datajolt.query.expression :as expr]
             [datajolt.query.masks :as masks]))
 
@@ -88,8 +89,8 @@
      found#))
 
 (defn- scan-literal! [domain col value mode negate?]
-  (let [literal (cpp/cast cpp/std.string value)
-        key (cpp/std.string_view literal)
+  (let [literal (cpp/cast cpp/jtl.immutable_string value)
+        key (cpp/std.string_view (.data literal) (.size literal))
         mode (cpp/int mode)
         negate (cpp/cast cpp/bool negate?)]
     (scan! domain col [text length]
@@ -146,8 +147,8 @@
           (cpp/!= negate matches?))))))
 
 (defn- scan-order! [domain col value mode]
-  (let [literal (cpp/cast cpp/std.string value)
-        key (cpp/std.string_view literal)
+  (let [literal (cpp/cast cpp/jtl.immutable_string value)
+        key (cpp/std.string_view (.data literal) (.size literal))
         mode (cpp/cast cpp/int mode)]
     (scan! domain col [text length]
       (let [view (cpp/std.string_view text length)
@@ -160,7 +161,7 @@
   (let [input (fn [x] (if (keyword? x) '?column-value x))
         invoke (expr/compile-call (cons (first form) (map input (rest form))))]
     (scan! domain col [text length]
-      (invoke {'?column-value (cpp/std.string text length)} {}))))
+      (invoke {'?column-value (native-string/owned text length)} {}))))
 
 (defn- basic-glob [pattern options]
   (when (and (string? pattern) (nil? options)

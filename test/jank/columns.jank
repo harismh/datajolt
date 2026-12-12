@@ -150,7 +150,8 @@
           (check 4 (count entities)))
         (lmdb/transact env false
           (fn [txn]
-            (let [header {:revision 10 :transactional-base {:revision 10 :groups [9 8 10] :facts 17}}
+            (let [header {:revision 10 :high-id 129
+                          :transactional-base {:revision 10 :groups [9 8 10] :facts 17}}
                   rows (transactional/with-snapshot txn header
                          (fn [view]
                            (check 17 (:count view))
@@ -158,7 +159,10 @@
                            (check "elsewhere" (columns/probe view :fact/word 129))
                            (columns/datoms view :fact/word)))]
               (check true (error? #(first rows)))
-              (check true (error? #(transactional/with-snapshot txn (assoc header :revision 11) identity))))))
+              ;; A metadata-only commit can advance the revision without any
+              ;; entity replacements. A base newer than the reader is invalid.
+              (check 17 (transactional/with-snapshot txn (assoc header :revision 11) :count))
+              (check true (error? #(transactional/with-snapshot txn (assoc header :revision 9) identity))))))
         (check true (error? #(stage target 9)))
         (check true (error? #(stage (file "bad-occupancy") 11)))
         (check true (error? #(read [11])))

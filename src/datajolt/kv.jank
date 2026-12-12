@@ -379,24 +379,24 @@
       [(not back?) first-key (#{:closed :closed-open} kind) last-key (#{:closed :open-closed} kind)]
       (fail "Unknown KV range" {:range r}))))
 
-(defn- scan-with [db name n r kt row]
+(defn- scan-with [db name n r kt projection row]
   (check-user-name name)
   (let [[forward? start include-start? stop include-stop?] (endpoints r kt)]
     (read-dbis db
       (fn [open]
         (let [txn (open name)]
           (if (and n (not (pos? n))) []
-            (lmdb/reduce-range txn forward? start include-start? stop include-stop?
+            (lmdb/reduce-range txn forward? start include-start? stop include-stop? projection
               (fn [rows k v]
                 (let [rows (conj rows (row k v))]
                   (if (= n (count rows)) (reduced rows) rows))) [])))))))
 
 (defn copy-string-page [db name n r]
-  (scan-with db name n r :string vector))
+  (scan-with db name n r :string :entries vector))
 
 (defn- scan [db dbi-name n r kt vt ignore-key?]
   (when (and (= vt :ignore) ignore-key?) (fail "Range must return a key or value" {}))
-  (scan-with db dbi-name n r kt
+  (scan-with db dbi-name n r kt (cond ignore-key? :values (= vt :ignore) :keys :else :entries)
     (fn [raw value]
       (let [v (when-not (= vt :ignore) (dec-value vt value))]
         (if ignore-key? v [(key-decode kt raw) v])))))

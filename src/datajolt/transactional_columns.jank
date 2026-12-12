@@ -1,8 +1,10 @@
 (ns datajolt.transactional-columns
   "Publish and borrow column groups within the caller's DLMDB transaction."
   (:include "dlmdb.h")
-  (:require [datajolt.columns :as columns]
+  (:require [datajolt.column-overlay :as overlay]
+            [datajolt.columns :as columns]
             [datajolt.columns.io :as io]
+            [datajolt.edn :as edn]
             [datajolt.lmdb :as lmdb]))
 
 (defn- prefix [group]
@@ -45,18 +47,36 @@
       :attribute-order (vec (sort (keys cols)))
       :count (reduce + 0 (map :count (vals cols))))))
 
+(defn- read-replacements [txn high-id]
+  (lmdb/reduce-prefix txn "e/" :entries
+    (fn [out key value]
+      (let [eid (parse-long (subs key 2))
+            attrs (edn/read-string value)]
+        (io/check (and (integer? eid) (<= 0 eid high-id)
+                       (= key (str "e/" eid))
+                       (map? attrs)
+                       (every? keyword? (keys attrs))
+                       (every? set? (vals attrs)))
+                  "Malformed transactional column replacement" {:key key})
+        (assoc out eid attrs)))
+    {}))
+
 (defn with-snapshot
-  "Call f with a borrowed column snapshot while txn is live.
+  "Call f with the current borrowed column view while txn is live.
   The callback must realize its results before returning."
-  [txn {:keys [revision transactional-base]} f]
-  (io/check (and transactional-base (= revision (:revision transactional-base)))
-            "Borrowed columns require a clean transactional snapshot" {:revision revision})
+  [txn {:keys [revision high-id transactional-base] :as header} f]
+  (io/check (and transactional-base (integer? (:revision transactional-base))
+                 (<= (:revision transactional-base) revision)
+                 (not (:sparse-base header)) (not (:remote-history header)))
+            "Borrowed columns require a transactional base" {:revision revision})
   (with-groups txn (:groups transactional-base)
     (fn [views]
       (let [db (combined-view views)]
         (io/check (= (:count db) (:facts transactional-base)) "Unexpected column snapshot fact count"
                   {:actual (:count db) :expected (:facts transactional-base)})
-        (f db)))))
+        (if (= revision (:revision transactional-base))
+          (f db)
+          (overlay/with-overlay db header (read-replacements txn high-id) f))))))
 
 (defn entities
   "Return {entity {attribute #{value}}} for the specified groups.

@@ -143,18 +143,30 @@ stale or corrupt posting files fall back to rebuilding postings in memory.
     (d/q '[:find (min ?n) :where [?e :customer/name ?n]] db)
     (finally (d/close-db db))))
 
-;; Borrow all groups from a clean, typed transactional DLMDB revision.
+;; Read the imported groups and subsequent commits at one revision.
 (d/with-transactional-columns "./typed-store"
   (fn [db]
     (d/q '[:find (min ?n) :where [?e :customer/name ?n]] db)))
 ```
 
-`d/with-transactional-columns` opens a read-only transaction and borrows the
-column bytes. Realize all results synchronously inside its callback. This is
-the path used for the [full IMDb JOB benchmark](../../benchmarks/JOB-bench/results/2026-12-12-jank/README.md).
-Use it for large, unmodified typed stores. Ordinary connections materialize
-entity and attribute maps in memory, including when reading a column base
-with later updates.
+`d/with-transactional-columns` opens a read-only transaction. Realize all
+results on the calling thread inside its callback. The
+[IMDb JOB benchmark](../../benchmarks/JOB-bench/results/2026-12-12-jank-simd/README.md)
+reads an unchanged base, so it borrows every column directly.
+
+After ordinary writes, the reader loads the latest records for changed
+entities and compares them with the imported columns. It can patch private
+copies of affected columns and pools up to 64 MiB per read. Larger changes,
+sparse extensions and values outside the typed encoding can use a merged
+scan through the general evaluator. The budget covers native copies only.
+Replacement records, query results and working memory are additional.
+Ordinary connections still materialize entity and attribute maps in memory.
+
+An open connection can commit while the callback reads its original
+snapshot. If a write needs a larger DLMDB mapping, it returns
+`MDB_MAP_FULL` while the reader holds the old mapping. Retry the write
+after the callback returns. In-memory stores have a fixed capacity.
+Choose `:mapsize` in MiB when opening them.
 
 To admit a column directory, use `(d/fill-transactional-columns! conn path n)`
 with the exact fact count and matching schema. Multiple admissions require

@@ -1,7 +1,8 @@
 (ns datajolt.lmdb
   "DLMDB handles and copied UTF-8 records. Cursors never escape their transaction."
-  (:include "dlmdb.h" "filesystem" "mutex")
-  (:require [clojure.string :as str]))
+  (:include "dlmdb.h" "filesystem" "jtl/immutable_string.hpp" "mutex" "string_view")
+  (:require [clojure.string :as str]
+            [datajolt.native-string :as native-string]))
 
 ;; jank's locking macro still expands to the JVM monitor primitives. Re-entering
 ;; is necessary for reads on the parent connection during a write scope.
@@ -71,6 +72,7 @@
                            (cpp/mdb_env_open env cpp/nullptr flags 384)))
         (when (zero? bytes) (check :mapsize (cpp/mdb_env_set_mapsize env 0)))
         (let [handle {:path path :env (cpp/box env) :closed (atom false)
+                      :borrowed-readers (atom 0)
                       :key-limit (int (cpp/mdb_env_get_maxkeysize env))}
               id (transact handle (zero? (bit-and flags cpp/MDB_RDONLY)) #(named-dbi % nil 0))]
           (vreset! ready true)
@@ -126,9 +128,19 @@
                              (if (= cpp/MDB_MAP_FULL (:code (ex-data e)))
                                [false e] (throw e))))]
       (if ok result
-        (let [size (map-size handle)]
-          (when (> size (quot 9223372036854775807 2)) (throw result))
-          (check :mapsize (cpp/mdb_env_set_mapsize (cpp/unbox (:* MDB_env) (:env handle)) (* size 2)))
+        (do
+          (locked
+            (fn []
+              ;; DLMDB unmaps the existing pages on resize. Readers still
+              ;; borrow those addresses, and anonymous maps have no file
+              ;; from which to recover the existing data.
+              (when (or (pos? @(:borrowed-readers handle))
+                        (pos? (bit-and (env-flags handle) cpp/MDB_INMEMORY)))
+                (throw result))
+              (let [size (map-size handle)]
+                (when (> size (quot 9223372036854775807 2)) (throw result))
+                (check :mapsize
+                       (cpp/mdb_env_set_mapsize (cpp/unbox (:* MDB_env) (:env handle)) (* size 2))))))
           (recur))))))
 
 (defn stats [[box dbi]]
@@ -145,12 +157,20 @@
   (when *record-mutation* (*record-mutation* (if delete? :drop :clear) name nil nil)))
 
 (defmacro ^:private copied [v]
-  `(cpp/std.string (cpp/unsafe-cast (:* char) (.-mv_data ~v)) (.-mv_size ~v)))
+  `(native-string/owned (cpp/unsafe-cast (:* char) (.-mv_data ~v)) (.-mv_size ~v)))
+
+(defmacro ^:private val-view [v]
+  `(cpp/std.string_view (cpp/unsafe-cast (:* char) (.-mv_data ~v)) (.-mv_size ~v)))
+
+;; DLMDB takes a mutable void* in MDB_val, but these calls only borrow the
+;; supplied bytes. Hold the immutable string owner until the call returns.
+(defmacro ^:private input-val [text]
+  `(cpp/MDB_val (.size ~text) (cpp/unsafe-cast (:* char) (.data ~text))))
 
 (defn lookup [[box dbi] key]
   (let [txn (cpp/unbox (:* MDB_txn) box)
-        text (cpp/cast cpp/std.string key)
-        k (cpp/MDB_val (.size text) (.data text))
+        text (cpp/cast cpp/jtl.immutable_string key)
+        k (input-val text)
         v (cpp/MDB_val)
         rc (cpp/mdb_get txn dbi (cpp/& k) (cpp/& v))]
     (when-not (= cpp/MDB_NOTFOUND rc)
@@ -161,26 +181,32 @@
   ([txn key value] (store! txn key value 0))
   ([[box dbi _ name] key value flags]
    (let [txn (cpp/unbox (:* MDB_txn) box)
-         text (cpp/cast cpp/std.string key)
-         k (cpp/MDB_val (.size text) (.data text))]
+         text (cpp/cast cpp/jtl.immutable_string key)
+         k (input-val text)]
      (if (nil? value)
        (let [rc (cpp/mdb_del txn dbi (cpp/& k) cpp/nullptr)]
          (when-not (= cpp/MDB_NOTFOUND rc) (check :delete rc)))
-       (let [data (cpp/cast cpp/std.string value)
-             v (cpp/MDB_val (.size data) (.data data))]
+       (let [data (cpp/cast cpp/jtl.immutable_string value)
+             v (input-val data)]
          (check :put (cpp/mdb_put txn dbi (cpp/& k) (cpp/& v) flags))))
      (when *record-mutation*
        (*record-mutation* (if (nil? value) :del :put) name key value)))))
 
-(defn reduce-range
-  "Seek to start in cursor order and stop at the opposite endpoint or a reduced result."
-  [[box dbi] forward? start include-start? stop include-stop? f init]
+(defn- reduce-cursor
+  [[box dbi] forward? start include-start? stop include-stop? prefix projection f init]
+  (when-not (contains? #{:entries :keys :values :none} projection)
+    (throw (ex-info "Invalid cursor projection" {:projection projection})))
   (let [cursor (#cpp (:* MDB_cursor))
         txn (cpp/unbox (:* MDB_txn) box)
-        bound (cpp/cast cpp/std.string (or start ""))
-        k (cpp/MDB_val (.size bound) (.data bound))
+        first-key (cpp/cast cpp/jtl.immutable_string (or start ""))
+        last-key (cpp/cast cpp/jtl.immutable_string (or stop ""))
+        lower (cpp/std.string_view (.data first-key) (.size first-key))
+        upper (cpp/std.string_view (.data last-key) (.size last-key))
+        k (input-val first-key)
         v (cpp/MDB_val)
-        step (if forward? cpp/MDB_NEXT cpp/MDB_PREV)]
+        step (if forward? cpp/MDB_NEXT cpp/MDB_PREV)
+        copy-key? (or (= projection :entries) (= projection :keys))
+        copy-val? (or (= projection :entries) (= projection :values))]
     (check :cursor-open (cpp/mdb_cursor_open txn dbi (cpp/& cursor)))
     (try
       (let [initial (cpp/mdb_cursor_get cursor (cpp/& k) (cpp/& v)
@@ -189,7 +215,7 @@
                  (and start (not forward?) (= cpp/MDB_NOTFOUND initial))
                  (cpp/mdb_cursor_get cursor (cpp/& k) (cpp/& v) cpp/MDB_LAST)
                  (and start (zero? initial))
-                 (let [c (compare (copied k) start)]
+                 (let [c (.compare (val-view k) lower)]
                    (if (or (and (zero? c) (not include-start?)) (and (not forward?) (pos? c)))
                      (cpp/mdb_cursor_get cursor (cpp/& k) (cpp/& v) step)
                      initial))
@@ -198,25 +224,49 @@
           (if (= cpp/MDB_NOTFOUND code) result
             (do
               (check :cursor-get code)
-              (let [key (copied k)
-                    c (when stop (compare key stop))]
-                (if (and stop (or (if forward? (pos? c) (neg? c))
-                                  (and (zero? c) (not include-stop?))))
-                  result
-                  (let [next-result (f result key (copied v))]
+              (let [outside? (cond
+                               prefix (not (.starts_with (val-view k) lower))
+                               stop (let [c (.compare (val-view k) upper)]
+                                      (or (if forward? (pos? c) (neg? c))
+                                          (and (zero? c) (not include-stop?))))
+                               :else false)]
+                (if outside? result
+                  ;; Only owned strings reach f, which can retain them or
+                  ;; perform writes that invalidate DLMDB's borrowed bytes.
+                  (let [next-result (f result (when copy-key? (copied k)) (when copy-val? (copied v)))]
                     (if (reduced? next-result) @next-result
                       (recur next-result (cpp/mdb_cursor_get cursor (cpp/& k) (cpp/& v) step))))))))))
       (finally (cpp/mdb_cursor_close cursor)))))
 
-(defn reduce-entries [txn lower upper f init]
-  (reduce-range txn true lower true upper false f init))
+(defn reduce-range
+  "Seek in cursor order. Projection defaults to :entries; :keys, :values and
+   :none omit unused arguments to (f acc key value) as nil. Strings returned
+   to f are owned and may outlive the transaction."
+  ([txn forward? start include-start? stop include-stop? f init]
+   (reduce-range txn forward? start include-start? stop include-stop? :entries f init))
+  ([txn forward? start include-start? stop include-stop? projection f init]
+   (reduce-cursor txn forward? start include-start? stop include-stop? nil projection f init)))
+
+(defn reduce-entries
+  ([txn lower upper f init]
+   (reduce-entries txn lower upper :entries f init))
+  ([txn lower upper projection f init]
+   (reduce-range txn true lower true upper false projection f init)))
+
+(defn reduce-prefix
+  "Reduce a forward byte-prefix range. An empty prefix visits all entries."
+  ([txn prefix f init]
+   (reduce-prefix txn prefix :entries f init))
+  ([txn prefix projection f init]
+   (let [prefix (when (pos? (count prefix)) prefix)]
+     (reduce-cursor txn true prefix true nil false prefix projection f init))))
 
 (defn borrowed
   "A borrowed binary value. Use it before the next write and within this transaction."
   [[box dbi] key]
   (let [txn (cpp/unbox (:* MDB_txn) box)
-        text (cpp/cast cpp/std.string key)
-        k (cpp/MDB_val (.size text) (.data text))
+        text (cpp/cast cpp/jtl.immutable_string key)
+        k (input-val text)
         v (cpp/MDB_val)
         rc (cpp/mdb_get txn dbi (cpp/& k) (cpp/& v))]
     (when-not (= cpp/MDB_NOTFOUND rc)
@@ -228,8 +278,8 @@
   (when *record-mutation*
     (throw (ex-info "Column admissions cannot use a write-ahead log" {})))
   (let [txn (cpp/unbox (:* MDB_txn) box)
-        text (cpp/cast cpp/std.string key)
-        k (cpp/MDB_val (.size text) (.data text))
+        text (cpp/cast cpp/jtl.immutable_string key)
+        k (input-val text)
         v (cpp/MDB_val (cpp/cast cpp/size_t size)
-                       (if (zero? size) (.data text) (cpp/unbox (:* char) ptr)))]
+                       (if (zero? size) (cpp/unsafe-cast (:* char) (.data text)) (cpp/unbox (:* char) ptr)))]
     (check :put (cpp/mdb_put txn dbi (cpp/& k) (cpp/& v) (or flags 0)))))
