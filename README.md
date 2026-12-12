@@ -1,8 +1,8 @@
-<img align="right" src="logo-datajolt.png" width="100" alt="Datajolt logo">
+<img align="right" src="logo-javelin.png" width="112" alt="Javelin logo">
 
-# Datajolt
+# Javelin
 
-Datajolt is a native [jank](https://jank-lang.org/) port of
+Javelin is a native [jank](https://jank-lang.org/) port of
 [Datalevin](https://github.com/datalevin/datalevin), an embedded Datalog
 database. The [`datalevin.core` API](src/datalevin/core.jank) exposes
 transactions, queries, search and named key-value stores. The importer and
@@ -10,14 +10,14 @@ query engine run in jank and access storage through the DLMDB C API.
 
 ## Performance on IMDb
 
-Datajolt ran all **113 queries in 5.035 seconds** on the IMDb Join Order
+Javelin ran all **113 queries in 5.035 seconds** on the IMDb Join Order
 Benchmark (JOB) over **277,878,454 facts**. The jank build took **20.7% less
 time** and used **27.6% less peak physical memory** than the archived Jolt
 build. All 904 timed answers across eight jank runs matched the reference.
 
 | Engine | Suite time | Peak physical footprint | Peak RSS |
 | --- | ---: | ---: | ---: |
-| **Datajolt on jank 0.1-alpha** | **5.035 s** | **201.1 MiB** | **2.480 GiB** |
+| **Javelin on jank 0.1-alpha** | **5.035 s** | **201.1 MiB** | **2.480 GiB** |
 | Jolt `b4480dfc` | 6.346 s | 278.0 MiB | 2.768 GiB |
 | JVM Datalevin `fc56446e` | 49.081 s | 2,446.0 MiB | 7.347 GiB |
 | PostgreSQL 18.6 | 172.430 s | 999.8 MiB | 0.978 GiB |
@@ -56,11 +56,11 @@ The [per-query comparison](benchmarks/JOB-bench/results/2026-12-12-jank/tuning.c
 shows that jank beat Jolt on 70 of 113 queries. The largest remaining gap
 was query 10b, which took 71.2 ms on jank and 6.6 ms on Jolt.
 
-## How Datajolt works
+## How Javelin works
 
 An ordinary [connection](src/datajolt/store.jank) keeps entity and attribute
 maps in memory. Calling `d/db` checks for new commits and returns an immutable
-snapshot. For large, read-only queries, Datajolt can read typed columns
+snapshot. For large, read-only queries, Javelin can read typed columns
 directly from a DLMDB transaction. JOB uses this second path.
 
 ### Typed column importer
@@ -161,18 +161,18 @@ The jank port keeps the JVM and Jolt implementations available for comparison.
 
 | December 2026 (JST) | Commit | Change |
 | --- | --- | --- |
-| Dec 6, 08:02 | [`50e4b87f`](https://github.com/harismh/datajolt/commit/50e4b87ff25880a019d7a4bc15a00a3643e1cf99) | Ran embedded transactions and indexed Datalog joins on Jolt. |
-| Dec 6, 09:43 | [`b6404cad`](https://github.com/harismh/datajolt/commit/b6404cada77af3ce913d86b36d3b7f080d6f37c2) | Added the C++ importer and aggregate queries over immutable columns. |
-| Dec 6, 09:51 | [`9bef30a2`](https://github.com/harismh/datajolt/commit/9bef30a2c76d5c90b5a730b90993c496cd57512d) | Replayed all 113 original JOB queries on the full IMDb data. |
-| Dec 6, 12:36 | [`84982b35`](https://github.com/harismh/datajolt/commit/84982b359b87cbd33a207aefaef5425b47e1875a) | Bounded intermediate results and added mixed-width column reads. |
-| Dec 6, 15:26 | [`0d752431`](https://github.com/harismh/datajolt/commit/0d752431caac84d89f4a83c793b9224771b84b83) | Added journal recovery for atomic key-value transactions. |
-| Dec 6, 15:33 | [`3a41f0d1`](https://github.com/harismh/datajolt/commit/3a41f0d1c863957f0c24bbf00204d6913cc13822) | Extended recovery to ordinary, explicit and bulk Datalog transactions. |
-| Dec 6, 15:42 | [`4539b8fd`](https://github.com/harismh/datajolt/commit/4539b8fddb0928c65381081c0e2f6975a29b7a2b) | Persisted lexical postings and ranked results from snapshots. |
-| Dec 6, 15:55 | [`48ce514f`](https://github.com/harismh/datajolt/commit/48ce514f72c629b4985e033f0a047ac09bd1e532) | Loaded typed IMDb columns into transactional DLMDB. |
-| Dec 6, 17:44 | [`336d40d1`](https://github.com/harismh/datajolt/commit/336d40d18ac4eee09e81651c29fad28fb0bfd2c2) | Added the authenticated loopback service. |
-| Dec 7, 14:40 | [`b4480dfc`](https://github.com/harismh/datajolt/commit/b4480dfcdab43a7018a2003b0de02c887519c3bd) | Added reference summaries and bounded scans in the Jolt build measured above. |
-| Dec 7, 22:26 | [`8bac6fcc`](https://github.com/harismh/datajolt/commit/8bac6fccb78af3571c8685e0bae024d5a45fdcf9) | Merged the Jolt port into Datajolt. |
-| Dec 12, 13:51 | [`acafa626`](https://github.com/harismh/datajolt/commit/acafa6266b382eb0411b96e8023451a205d6f93f) | Ported the runtime, importer and column query engine to jank and published the five-engine comparison. |
+| Dec 6, 08:02 | [`50e4b87f`](https://github.com/harismh/javelin/commit/50e4b87ff25880a019d7a4bc15a00a3643e1cf99) | Ran embedded transactions and indexed Datalog joins on Jolt. |
+| Dec 6, 09:43 | [`b6404cad`](https://github.com/harismh/javelin/commit/b6404cada77af3ce913d86b36d3b7f080d6f37c2) | Added the C++ importer and aggregate queries over immutable columns. |
+| Dec 6, 09:51 | [`9bef30a2`](https://github.com/harismh/javelin/commit/9bef30a2c76d5c90b5a730b90993c496cd57512d) | Replayed all 113 original JOB queries on the full IMDb data. |
+| Dec 6, 12:36 | [`84982b35`](https://github.com/harismh/javelin/commit/84982b359b87cbd33a207aefaef5425b47e1875a) | Bounded intermediate results and added mixed-width column reads. |
+| Dec 6, 15:26 | [`0d752431`](https://github.com/harismh/javelin/commit/0d752431caac84d89f4a83c793b9224771b84b83) | Added journal recovery for atomic key-value transactions. |
+| Dec 6, 15:33 | [`3a41f0d1`](https://github.com/harismh/javelin/commit/3a41f0d1c863957f0c24bbf00204d6913cc13822) | Extended recovery to ordinary, explicit and bulk Datalog transactions. |
+| Dec 6, 15:42 | [`4539b8fd`](https://github.com/harismh/javelin/commit/4539b8fddb0928c65381081c0e2f6975a29b7a2b) | Persisted lexical postings and ranked results from snapshots. |
+| Dec 6, 15:55 | [`48ce514f`](https://github.com/harismh/javelin/commit/48ce514f72c629b4985e033f0a047ac09bd1e532) | Loaded typed IMDb columns into transactional DLMDB. |
+| Dec 6, 17:44 | [`336d40d1`](https://github.com/harismh/javelin/commit/336d40d18ac4eee09e81651c29fad28fb0bfd2c2) | Added the authenticated loopback service. |
+| Dec 7, 14:40 | [`b4480dfc`](https://github.com/harismh/javelin/commit/b4480dfcdab43a7018a2003b0de02c887519c3bd) | Added reference summaries and bounded scans in the Jolt build measured above. |
+| Dec 7, 22:26 | [`8bac6fcc`](https://github.com/harismh/javelin/commit/8bac6fccb78af3571c8685e0bae024d5a45fdcf9) | Merged the Jolt port into `master`. |
+| Dec 12, 13:51 | [`acafa626`](https://github.com/harismh/javelin/commit/acafa6266b382eb0411b96e8023451a205d6f93f) | Ported the runtime, importer and column query engine to jank and published the five-engine comparison. |
 
 ## What's next
 
@@ -213,13 +213,13 @@ could finish against the base they opened.
 
 ### Choosing an access path
 
-Datajolt's [`d/datoms`](src/datalevin/core.jank) accepts the same two
+Javelin's [`d/datoms`](src/datalevin/core.jank) accepts the same two
 [index orders as Datalevin](https://datalevin.org/docs/15-index-architecture),
 `:eav` and `:ave`. The [typed columns](src/datajolt/columns.jank) give the
 planner another way to read the same facts. Their layout follows `AEV`
 because the attribute selects an array and the entity ID locates a cell.
 
-| Order | Example | Datajolt support |
+| Order | Example | Javelin support |
 | --- | --- | --- |
 | `EAV` | Read all attributes of person 101 | Public index order |
 | `AVE` | Find films released in 1999 | Public index order |

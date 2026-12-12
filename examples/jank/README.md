@@ -1,4 +1,4 @@
-# Datajolt on jank
+# Javelin on jank
 
 The [public API](../../src/datalevin/core.jank) keeps the `datalevin.core`
 namespace. The implementation lives under [src/datajolt](../../src/datajolt).
