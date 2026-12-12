@@ -1,5 +1,5 @@
 (ns csv-test
-  (:require [datalevin.csv :as csv]))
+  (:require [javelin.csv :as csv]))
 
 (defn check [expected actual]
   (when-not (= expected actual)

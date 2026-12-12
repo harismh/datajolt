@@ -8,9 +8,9 @@ case "$(uname -s)" in
   *) ext=so ;;
 esac
 include=${DLMDB_INCLUDE_DIR:-"$build/dlmdb/libraries/liblmdb"}
-library=${DATALEVIN_DLMDB_LIBRARY:-"$build/libdlmdb.$ext"}
+library=${DLMDB_LIBRARY:-"$build/libdlmdb.$ext"}
 if [ ! -f "$include/dlmdb.h" ] || [ ! -f "$library" ]; then
-  echo "Run $root/script/build-jank-dlmdb or set DLMDB_INCLUDE_DIR and DATALEVIN_DLMDB_LIBRARY." >&2
+  echo "Run $root/script/build-jank-dlmdb or set DLMDB_INCLUDE_DIR and DLMDB_LIBRARY." >&2
   exit 1
 fi
 export XDG_CACHE_HOME=${JANK_CACHE_HOME:-"$build/cache"}

@@ -1,6 +1,6 @@
 (ns sales
   (:require [javelin.edn :as edn]
-            [datalevin.core :as d]))
+            [javelin.core :as d]))
 
 (def schema
   {:customers/name {:db/valueType :db.type/string}

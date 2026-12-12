@@ -1,4 +1,4 @@
-(require '[datalevin.core :as d]
+(require '[javelin.core :as d]
          '[javelin.search.ranked-text :as rank])
 
 (assert (= {"istanbul" 1 "οσ" 1 "𐐀" 1 "cat" 2}

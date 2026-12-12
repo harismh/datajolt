@@ -1,5 +1,5 @@
 (ns javelin.remote-wire
-  "Bounded JLT1 EDN frames over IPv4 loopback sockets."
+  "Bounded JVL1 EDN frames over IPv4 loopback sockets."
   (:include "arpa/inet.h" "cerrno" "cstring" "fcntl.h" "netinet/tcp.h"
             "poll.h" "string" "sys/socket.h" "sys/time.h" "time.h" "unistd.h")
   (:require [javelin.edn :as edn]))
@@ -8,7 +8,7 @@
 (def default-timeout-ms 300000)
 (def max-frame-bytes (* 16 1024 1024))
 (def ^:private max-depth 128)
-(def ^:private magic 0x4a4c5431)
+(def ^:private magic 0x4a564c31)
 (def ^:private max-timeout 2147483647)
 
 ;; Native names for POSIX macros and the network byte-order conversion.
@@ -450,7 +450,7 @@ uint16_t network_short(uint16_t n) { return htons(n); }
              bytes (cpp/box (.data header))]
          (receive! fd bytes 8)
          (when-not (= magic (read-be32 bytes 0))
-           (fail "Expected Jolt remote protocol JLT1" :remote/protocol {}))
+           (fail "Expected Javelin remote protocol JVL1" :remote/protocol {}))
          (let [size (read-be32 bytes 4)]
            (when-not (<= 1 size maximum)
              (frame-error "Invalid remote frame length" {:size size :maximum maximum}))

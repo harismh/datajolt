@@ -7,8 +7,8 @@
             [javelin.writer :as writer]
             [clojure.string :as str]))
 
-(def ^:private catalog-name "datalevin/kv-info")
-(def ^:private catalog-key "datalevin.jank/kv-catalog-v1")
+(def ^:private catalog-name "javelin/kv-info")
+(def ^:private catalog-key "javelin/kv-catalog")
 (def ^:private env-bits {:nometasync 0x40000 :nosync 0x10000 :writemap 0x80000
                          :mapasync 0x100000 :notls 0x200000 :nordahead 0x800000
                          :nomeminit 0x1000000 :inmemory 0x4000000})
@@ -158,8 +158,7 @@
   ([path] (open-kv path {}))
   ([path opts]
    (when-not (and (or (nil? path) (string? path)) (map? opts)
-                  (every? #{:inmemory? :flags :mapsize :max-dbs :wal? :wal-durability-profile
-                            :wal-group-commit :wal-group-commit-ms} (keys opts)))
+                  (every? #{:inmemory? :flags :mapsize :max-dbs :wal?} (keys opts)))
      (fail "Invalid KV environment options" {:path path :options opts}))
    (let [memory? (or (nil? path) (:inmemory? opts))
          flags (get opts :flags #{:nordahead :notls})

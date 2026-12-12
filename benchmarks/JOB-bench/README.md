@@ -34,6 +34,13 @@ c94f406b3eba212ad1da900b839ccb7f8ad980f336034dd7e13a9364716645b4
 
 ## Run the current jank build
 
+The [runner](jank/job_bench.jank) prepares one temporary copy of the
+archived database before timing starts. It replaces the store header and
+the 21 column catalog identifiers, leaving all column values, bitmaps and
+string pools intact. Allow 3.3 GiB of temporary disk space. The collector
+checks both file hashes before and after the timed passes and records the
+copy's hash as `prepared_sha256`.
+
 Follow the [build guide](../../examples/jank/README.md) and set `JOB_STORE`
 to the directory containing the matching `data.mdb`. Run from the repository
 root with a new output directory.
@@ -46,7 +53,7 @@ python3 benchmarks/JOB-bench/jank/benchmark.py "$out" \
   --store "$JOB_STORE" --binary target/jank/job/job-bench --runs 8 --prime
 ```
 
-The [runner](jank/job_bench.jank) times each query through collection of
+The runner times each query through collection of
 its rows. The collector checks the priming pass and every timed answer,
 then combines the new jank measurements with the four saved series.
 To draw the charts with Matplotlib, run

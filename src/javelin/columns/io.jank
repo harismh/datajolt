@@ -5,7 +5,7 @@
 
 ;; Give macro constants native names. All mapping and encoding logic is in jank.
 (cpp/raw "
-namespace datalevin_jank_io {
+namespace javelin_io {
 constexpr int read_only = PROT_READ;
 constexpr int read_write = PROT_READ | PROT_WRITE;
 constexpr int shared = MAP_SHARED;
@@ -46,18 +46,18 @@ int publish(const char *staging, const char *target) {
                    (check (cpp/== (cpp/ftruncate fd (cpp/cast cpp/off_t length)) 0)
                           "Cannot size column" {:path path :size length})
                    length)
-                 (let [size (cpp/lseek fd 0 cpp/datalevin_jank_io.end)]
+                 (let [size (cpp/lseek fd 0 cpp/javelin_io.end)]
                    (check (cpp/>= size 0) "Cannot size file" {:path path})
                    size))]
       (if (zero? size)
         {:size 0 :path path}
         (let [p (cpp/mmap cpp/nullptr (cpp/cast cpp/size_t size)
-                          (if write? (cpp/int cpp/datalevin_jank_io.read_write)
-                                     (cpp/int cpp/datalevin_jank_io.read_only))
-                          (if write? (cpp/int cpp/datalevin_jank_io.shared)
-                                     (cpp/int cpp/datalevin_jank_io.private_map))
+                          (if write? (cpp/int cpp/javelin_io.read_write)
+                                     (cpp/int cpp/javelin_io.read_only))
+                          (if write? (cpp/int cpp/javelin_io.shared)
+                                     (cpp/int cpp/javelin_io.private_map))
                           fd 0)]
-          (check (cpp/!= p cpp/datalevin_jank_io.map_failed)
+          (check (cpp/!= p cpp/javelin_io.map_failed)
                  "Cannot map file" {:path path :size size})
           {:size size :path path :ptr (cpp/box (cpp/cast (:* char) p))})))))
 
@@ -77,7 +77,7 @@ int publish(const char *staging, const char *target) {
 (defn flush-map! [{:keys [ptr path size]}]
   (when ptr
     (let [p (cpp/unbox (:* char) ptr)]
-      (check (cpp/== (cpp/msync p (cpp/cast cpp/size_t size) cpp/datalevin_jank_io.sync) 0)
+      (check (cpp/== (cpp/msync p (cpp/cast cpp/size_t size) cpp/javelin_io.sync) 0)
              "Cannot flush column" {:path path}))))
 
 (defn unmap! [{:keys [ptr size]}]
@@ -137,7 +137,7 @@ int publish(const char *staging, const char *target) {
     (cpp/memcpy (cpp/& value) (cpp/& raw) 8)
     value))
 
-(defn little-endian? [] cpp/datalevin_jank_io.little_endian)
+(defn little-endian? [] cpp/javelin_io.little_endian)
 
 (defn slice-string [ptr offset size]
   (native-string/owned
@@ -167,7 +167,7 @@ int publish(const char *staging, const char *target) {
       (finally (close-file handle)))))
 
 (defn exists? [path]
-  (cpp/== (cpp/access path cpp/datalevin_jank_io.exists) 0))
+  (cpp/== (cpp/access path cpp/javelin_io.exists) 0))
 
 (defn create-staging! [target]
   (let [path (str target ".loading-XXXXXX")
@@ -177,7 +177,7 @@ int publish(const char *staging, const char *target) {
     (cpp/std.string created)))
 
 (defn publish! [staging target]
-  (check (cpp/== (cpp/datalevin_jank_io.publish staging target) 0)
+  (check (cpp/== (cpp/javelin_io.publish staging target) 0)
          "Cannot publish bulk snapshot" {:path target}))
 
 (defn remove-file! [path] (cpp/unlink path) nil)

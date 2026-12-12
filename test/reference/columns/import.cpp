@@ -176,7 +176,7 @@ int main(int argc, char **argv) {
     strings.close();
     std::ofstream index(staging / "catalog.tsv");
     index.exceptions(std::ios::badbit | std::ios::failbit);
-    index << v2_magic << '\t' << facts << "\n";
+    index << catalog_magic << '\t' << facts << "\n";
     for (auto &c : cols) {
       c.values->flush();
       c.bits->flush();

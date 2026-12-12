@@ -4,7 +4,7 @@
 
 Javelin is a native [jank](https://jank-lang.org/) port of
 [Datalevin](https://github.com/datalevin/datalevin), an embedded Datalog
-database. The [`datalevin.core` API](src/datalevin/core.jank) exposes
+database. The [`javelin.core` API](src/javelin/core.jank) exposes
 transactions, queries, search and named key-value stores. The importer and
 query engine run in jank and access storage through the DLMDB C API.
 
@@ -111,7 +111,7 @@ Given a typed snapshot `db`, this query finds the alphabetically first title
 among films with both an actor credit and a director credit.
 
 ```clojure
-(require '[datalevin.core :as d])
+(require '[javelin.core :as d])
 
 (d/q '[:find (min ?title)
        :where [?film :movie/title ?title]
@@ -161,8 +161,8 @@ Loading binary columns in bulk requires a store without journaling.
 
 ### Loopback service
 
-The [server](src/datalevin/server.jank) listens on `127.0.0.1`. A
-[`dtlv://` client](src/javelin/remote_client.jank) authenticates against a
+The [server](src/javelin/server.jank) listens on `127.0.0.1`. A
+[`javelin://` client](src/javelin/remote_client.jank) authenticates against a
 file that grants read and write access per user and store. Each session
 holds its snapshots and prepared queries on the server. Closing the session
 invalidates those handles.
@@ -224,7 +224,7 @@ A first experiment would find the earliest release year after a cutoff.
 ```
 
 One generated loop could skip missing years, apply the cutoff and track
-the minimum. [`d/prepare-q`](src/datalevin/core.jank) could cache that
+the minimum. [`d/prepare-q`](src/javelin/core.jank) could cache that
 function by plan shape, column types and widths. Each call would supply
 the cutoff and a snapshot, so the same code could run across revisions
 without retaining pointers to old data.
@@ -268,7 +268,7 @@ script/jank repl
 ```
 
 The [jank guide](examples/jank/README.md) covers the first transaction,
-column imports, server configuration and compatibility limits. Run
+column imports, server configuration and current limits. Run
 [`script/test-jank`](script/test-jank) for the regression suite.
 
 [License](LICENSE)

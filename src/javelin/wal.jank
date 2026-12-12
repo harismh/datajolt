@@ -6,20 +6,11 @@
             [javelin.wal-file :as file]
             [javelin.wal-frame :as frame]))
 
-(def ^:private applied-key "datalevin/jolt/wal-applied-v1")
-(def ^:private options-key "datalevin/jolt/wal-options-v1")
-(def ^:private filename "datalevin.jolt.wal")
-(def ^:private defaults {:wal? false :wal-durability-profile :strict
-                         :wal-group-commit 128 :wal-group-commit-ms 10})
+(def ^:private applied-key "javelin/wal-applied")
+(def ^:private options-key "javelin/wal-options")
+(def filename "javelin.wal")
 
-(defn- options [stored requested]
-  (let [{:keys [wal? wal-durability-profile wal-group-commit wal-group-commit-ms] :as opts}
-        (merge defaults stored (select-keys requested (keys defaults)))]
-    (when-not (and (or (nil? stored) (= :strict (:wal-durability-profile stored)))
-                   (boolean? wal?) (= :strict wal-durability-profile)
-                   (pos-int? wal-group-commit) (pos-int? wal-group-commit-ms))
-      (throw (ex-info "Jank requires strict journal durability" {:stored stored :options opts})))
-    opts))
+(defn journaled? [txn] (some? (lmdb/lookup txn options-key)))
 
 (defn- replay! [txn mutations]
   (let [dbis (volatile! {})]
@@ -54,11 +45,8 @@
             (io/check (<= applied previous) "Journal is missing committed records"
                       {:applied applied :journal previous})
             [previous (when (= :torn entry) position)])
-          (let [{:keys [lsn start end checkpoint?]} entry]
-            (io/check (if checkpoint?
-                        (and (< previous lsn) (<= lsn applied))
-                        (and (pos? lsn) (= lsn (inc previous))))
-                      "Journal sequence gap or invalid checkpoint"
+          (let [{:keys [lsn start end]} entry]
+            (io/check (= lsn (inc previous)) "Journal sequence gap"
                       {:offset position :previous previous :found lsn :applied applied})
             (when (> lsn applied)
               (let [mutations (volatile! [])]
@@ -83,9 +71,11 @@
   (lmdb/locked
     (fn []
       (let [stored (lmdb/transact handle false #(some-> (lmdb/lookup % options-key) edn/read-string))
-            opts (options stored requested)
+            opts (select-keys (merge {:wal? false} stored requested) [:wal?])
             path (when directory (str directory "/" filename))
             present? (and path (io/exists? path))]
+        (io/check (and (or (nil? stored) (boolean? (:wal? stored))) (boolean? (:wal? opts)))
+                  "Invalid journal options" {})
         (io/check (or directory (not (:wal? opts))) "Journaling requires an on-disk database" {})
         (io/check (or (nil? stored) present?) "Missing journal for this database" {:path path})
         (if (or present? (:wal? opts))
@@ -182,8 +172,7 @@
   (let [{:keys [state opts]} (:journal handle)]
     (if (:wal? opts)
       (let [{:keys [committed appended durable]} @state]
-        {:wal? true :rollout-mode :active :write-path-enabled? true :rollback? false
-         :durability-profile :strict :next-lsn (inc committed)
+        {:wal? true :next-lsn (inc committed)
          :last-committed-lsn committed :last-applied-lsn committed
          :last-appended-lsn appended :last-durable-lsn durable
          :pending-count (- appended durable)})

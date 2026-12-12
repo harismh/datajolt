@@ -112,17 +112,12 @@
         (check true (error? #(scan nil :fact/narrow 2)))
         (check true (error? #(estimate nil :fact/narrow 2)))
         (finally (columns/close-db db)))))
-  (let [db (columns/open-db (file "v1"))]
-    (try
-      (check [[2 :fact/narrow 4294967295] [17 :fact/narrow 7]
-              [17 :fact/text "V1"] [2 :fact/score -1]]
-             (into [] (columns/datoms db)))
-      (finally (columns/close-db db))))
   (let [db (columns/open-db (file "bad-string"))]
     (try
       (check true (error? #(columns/probe db :fact/text 17)))
       (finally (columns/close-db db))))
-  (doseq [store ["bad-width" "bad-count" "bad-bitmap" "bad-value-size" "bad-catalog-row"]]
+  (doseq [store ["bad-width" "bad-count" "bad-bitmap" "bad-value-size" "bad-catalog-row"
+                 "unknown-format" "missing-width"]]
     (check true (error? #(columns/open-db (file store)))))
   (check 0 (columns/import! (file "empty.bin") schema (file "empty")))
   (let [db (columns/open-db (file "empty"))]
@@ -173,8 +168,9 @@
         (check true (error? #(read [12])))
         (check 14 (:facts (stage target 12)))
         (check true (error? #(read [9 12])))
-        (check 14 (:facts (stage target nil)))
-        (check (read [9]) (read [])))
+        (check true (error? #(stage target nil)))
+        (check true (error? #(read [])))
+        (check true (error? #(read [nil]))))
       (finally (lmdb/close-env env)))))
 
 (println :jank-column-checks-passed)

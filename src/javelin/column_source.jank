@@ -3,9 +3,9 @@
   (:require [javelin.columns :as columns]
             [javelin.columns.io :as io]))
 
-;; DLVJREF1 followed by a u64 count and [reference entity] u64 pairs,
+;; JAVLREF1 followed by a u64 count and [reference entity] u64 pairs,
 ;; sorted by reference then entity. All integers are little-endian.
-(def ^:private index-magic 3550601575965019204)
+(def ^:private index-magic 3550601575998570826)
 (def ^:private header-bytes 16)
 (def ^:private pair-bytes 16)
 (def ^:private max-index-count 576460752303423486)

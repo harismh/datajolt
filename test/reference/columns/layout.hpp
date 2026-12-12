@@ -5,8 +5,7 @@
 #include <string>
 
 namespace bulk {
-inline constexpr char v1_magic[] = "DTLV-JOLT-BULK-LE64-V1";
-inline constexpr char v2_magic[] = "DTLV-JOLT-BULK-MIXED-LE-V2";
+inline constexpr char catalog_magic[] = "JAVELIN-COLUMNS-LE-V1";
 
 inline uint8_t value_width(char type, uint64_t maximum, bool force_wide = false) {
   if (type == 'l' || type == 'd')

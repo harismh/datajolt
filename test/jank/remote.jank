@@ -1,8 +1,8 @@
 (ns remote-checks
-  (:require [datalevin.core :as d]))
+  (:require [javelin.core :as d]))
 
 (def port (first *command-line-args*))
-(defn uri [user store] (str "dtlv://" user "@127.0.0.1:" port "/" store))
+(defn uri [user store] (str "javelin://" user "@127.0.0.1:" port "/" store))
 (defn failure [f] (try (f) nil (catch cpp/jank.runtime.object_ref e (:error (ex-data e)))))
 (def address (uri "writer:p%40ss" "people"))
 (def schema {:name {:db/valueType :db.type/string :db/unique :db.unique/identity}

@@ -1,5 +1,5 @@
 (ns sparse-checks
-  (:require [datalevin.core :as d]
+  (:require [javelin.core :as d]
             [javelin.lmdb :as lmdb]
             [javelin.edn :as edn]
             [javelin.index :as index]))

@@ -11,13 +11,16 @@
             [javelin.transaction :as tx]
             [javelin.transactional-columns :as columns]))
 
-(def ^:private header-key "datalevin/jolt/header")
+(def header-key "javelin/header")
+(def format-version 1)
 (defonce ^:private stores (atom {}))
+
+(defn snapshot? [data] (= format-version (:javelin/format data)))
 
 (defn- header [txn]
   (when-let [text (lmdb/lookup txn header-key)]
     (let [h (edn/read-string text)]
-      (when-not (and (#{1 2} (:datalevin.jolt/format h))
+      (when-not (and (snapshot? h)
                      (map? (:schema h)) (nat-int? (:high-id h)) (nat-int? (:revision h)))
         (throw (ex-info "Unrecognized database header" {})))
       (when-let [{:keys [id started]} (:remote-history h)]
@@ -25,6 +28,10 @@
                        (not (:transactional-base h)) (not (:sparse-base h)))
           (throw (ex-info "Invalid remote history marker" {}))))
       h)))
+
+(defn plain-datalog? [path]
+  (lmdb/with-read-only path
+    (fn [txn] (and (some? (header txn)) (not (wal/journaled? txn))))))
 
 (defn- write-header! [txn h]
   (lmdb/store! txn header-key (edn/encode h))
@@ -66,7 +73,7 @@
       (lmdb/transact handle false
         (fn [txn]
           (let [h (header txn)]
-            (when (lmdb/lookup txn "datalevin/jolt/wal-options-v1")
+            (when (wal/journaled? txn)
               (throw (ex-info "Borrowed columns require a non-journaled store" {})))
             (columns/with-snapshot txn h
               (fn [raw]
@@ -102,43 +109,27 @@
   (if-let [h (header txn)]
     (do
       (validate-schema! schema h)
-      (let [h (if (= 1 (:datalevin.jolt/format h))
-                (let [facts (for [[e attrs] (read-entities txn h) [a vs] attrs v vs]
-                              {:e e :a a :v v :added true})]
-                  (write-header! txn (assoc h :datalevin.jolt/format 2 :ave-overflow
-                                            (reduce (partial index/persist! txn (:schema h)) {} facts))))
-                h)
-            effective (merge-with (fn [a b] (if (map? b) (merge a b) b)) (:opts h {}) opts)]
+      (let [effective (merge-with (fn [a b] (if (map? b) (merge a b) b)) (:opts h {}) opts)]
         (if (= effective (:opts h {})) h
           (write-header! txn (-> h (assoc :opts effective) (update :revision inc))))))
     (do
       (when (lmdb/populated? txn)
         (throw (ex-info "Directory contains another database format" {})))
-      (write-header! txn {:datalevin.jolt/format 2 :schema (or schema {}) :opts opts
+      (write-header! txn {:javelin/format format-version :schema (or schema {}) :opts opts
                           :revision 0 :high-id 0 :ave-overflow {}}))))
-
-(def ^:private wal-options
-  #{:wal? :wal-durability-profile :wal-sync-mode :wal-group-commit :wal-group-commit-ms})
 
 (defn- validate-options! [opts]
   (let [kv (:kv-opts opts {})]
     (when-not (and (map? opts) (map? kv)
-                   (every? (into wal-options [:closed-schema? :validate-data? :background-sampling?
-                                              :cache-limit :kv-opts :search-domains :vector-opts]) (keys opts))
-                   (every? (into wal-options [:inmemory? :mapsize :flags]) (keys kv))
-                   (every? #(= :fsync (:wal-sync-mode % :fsync)) [opts kv])
-                   (not (:background-sampling? opts))
+                   (every? #{:closed-schema? :kv-opts :vector-opts :wal?} (keys opts))
+                   (every? #{:inmemory? :mapsize :flags} (keys kv))
+                   (boolean? (:wal? opts false))
+                   (boolean? (:closed-schema? opts false))
                    (boolean? (:inmemory? kv false))
-                   (every? boolean? (vals (select-keys opts [:closed-schema? :validate-data? :background-sampling?])))
-                   (= 0 (:cache-limit opts 0))
                    (or (nil? (:vector-opts opts))
                        (let [v (:vector-opts opts)]
                          (and (map? v) (every? #{:dimensions :metric-type} (keys v))
                               (= :euclidean (:metric-type v :euclidean)) (pos-int? (:dimensions v 128)))))
-                   (or (nil? (:search-domains opts))
-                       (and (map? (:search-domains opts))
-                            (every? (fn [[name spec]] (and (string? name) (= {} spec)))
-                                    (:search-domains opts))))
                    (or (nil? (:flags kv)) (and (set? (:flags kv))
                                               (every? #{:notls :nordahead :inmemory} (:flags kv))))
                    (integer? (:mapsize kv 256)) (<= 1 (:mapsize kv 256) 8796093022207))
@@ -156,7 +147,7 @@
         ready (volatile! false)]
     (try
       (let [current (atom nil)
-            active (wal/attach handle path (merge kv (select-keys opts wal-options))
+            active (wal/attach handle path opts
                      (fn [h]
                        (reset! current
                          (lmdb/transact-growing h

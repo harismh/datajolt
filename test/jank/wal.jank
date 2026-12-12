@@ -40,13 +40,13 @@
         (let [b (cpp/cast cpp/uint8_t (cpp/aget ptr (cpp/cast cpp/size_t at)))]
           (recur (inc at) (conj out b)))))))
 
-;; DJW1 header and CRC32 for the Java DataOutputStream mutation [:put nil "a" "b"].
-(check [68 74 87 49 0 0 0 21 255 255 255 234 222 229 27 6
+;; JVW1 header and CRC32 for the mutation [:put nil "a" "b"].
+(check [74 86 87 49 0 0 0 21 255 255 255 234 222 229 27 6
         0 0 0 0 0 0 0 1 1 0 0 0 0 0 1 97 0 0 0 1 98]
        (unsigned-bytes (frame/encode 1 [[:put nil "a" "b"]])))
 
-(let [directory (io/create-staging! (str (.string (cpp/std.filesystem.temp_directory_path)) "/dtlv-jank-wal"))
-      path (str directory "/datalevin.jolt.wal")
+(let [directory (io/create-staging! (str (.string (cpp/std.filesystem.temp_directory_path)) "/javelin-wal"))
+      path (str directory "/javelin.wal")
       value (str "a" (char 0) "值")
       key (str "k" (char 0) "ey")]
   (try

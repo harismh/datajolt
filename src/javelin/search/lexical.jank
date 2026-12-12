@@ -7,7 +7,7 @@
             [javelin.search.ranked-text :as rank]))
 
 (defn- options [opts]
-  (let [domain (get opts :domain "datalevin")]
+  (let [domain (get opts :domain "javelin")]
     (when-not (and (or (nil? opts) (map? opts))
                    (string? domain) (seq domain) (not (str/includes? domain (str (char 0))))
                    (every? #{:domain :analyzer :query-analyzer :index-position? :include-text? :search-opts}
@@ -19,7 +19,7 @@
 
 (defn- index [db opts]
   (let [opts (options opts)
-        table (str "datajolt.search.v1/" (:domain opts))]
+        table (str "javelin.search/" (:domain opts))]
     (kv/open-dbi db table)
     {:db db :table table :opts opts}))
 

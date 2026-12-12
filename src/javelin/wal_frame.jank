@@ -1,10 +1,10 @@
 (ns javelin.wal-frame
-  "Jolt-compatible DJW1 frames with ASCII database names."
+  "Javelin JVW1 frames with ASCII database names."
   (:include "string" "zlib.h")
   (:require [clojure.string :as str]
             [javelin.columns.io :as io]))
 
-(def ^:private magic 0x444a5731)
+(def ^:private magic 0x4a565731)
 (def header-size 16)
 (def ^:private u32-mask 0xffffffff)
 (def ^:private max-body 2147483647)
@@ -50,7 +50,7 @@
 (defn encode [lsn mutations]
   (let [body (str (big-endian 8 lsn) (str/join "" (map mutation mutations)))
         size (count body)]
-    (io/check (<= 8 size max-body) "Journal record is too large" {:length size})
+    (io/check (<= 11 size max-body) "Invalid journal record size" {:length size})
     (str (big-endian 4 magic)
          (big-endian 4 size)
          (big-endian 4 (bit-and u32-mask (bit-not size)))
@@ -108,7 +108,7 @@
             complement (io/be32 ptr (+ at 8))
             expected (io/be32 ptr (+ at 12))
             start (+ at header-size)]
-        (io/check (and (= tag magic) (<= 8 n max-body)
+        (io/check (and (= tag magic) (<= 11 n max-body)
                        (= (bit-and u32-mask (bit-not n)) complement))
                   "Invalid journal frame header" {:offset at})
         (if (> n (- remaining header-size))
@@ -116,5 +116,4 @@
           (do
             (io/check (= expected (mapping-crc ptr start n))
                       "Journal checksum mismatch" {:offset at})
-            {:lsn (io/be64 ptr start) :start start :end (+ start n)
-             :checkpoint? (and (= 9 n) (zero? (io/u8 ptr (+ start 8))))}))))))
+            {:lsn (io/be64 ptr start) :start start :end (+ start n)}))))))

@@ -1,7 +1,7 @@
 (ns column-overlay-checks
   "Compare borrowed views with ordinary snapshots across commits and reopen."
   (:include "dlmdb.h")
-  (:require [datalevin.core :as d]
+  (:require [javelin.core :as d]
             [javelin.query.reduce-tree :as tree]))
 
 (def root (first *command-line-args*))

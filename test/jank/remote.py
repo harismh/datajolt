@@ -20,7 +20,7 @@ def main():
                  "reader" {:password "view"
                            :stores {"people" {:type :datalog :allow #{:read}}}}}''')
         server = subprocess.Popen(
-            ["script/jank", "run-main", "datalevin.server", "--", tmp / "data", "0", auth],
+            ["script/jank", "run-main", "javelin.server", "--", tmp / "data", "0", auth],
             cwd=ROOT, stdout=subprocess.PIPE, text=True)
         try:
             with selectors.DefaultSelector() as selector:
@@ -28,7 +28,7 @@ def main():
                 if not selector.select(timeout=180):
                     raise TimeoutError("Loopback server did not start")
                 greeting = server.stdout.readline().strip()
-            match = re.fullmatch(r"JANK-REMOTE 1 (\d+)", greeting)
+            match = re.fullmatch(r"JAVELIN-REMOTE 1 (\d+)", greeting)
             if not match:
                 raise RuntimeError(f"Unexpected loopback greeting {greeting!r}")
             subprocess.run(["script/jank", "run", "test/jank/remote.jank", "--", match[1]],

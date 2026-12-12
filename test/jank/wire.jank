@@ -25,7 +25,7 @@
           (when-not (pos? sent) (throw (ex-info "Test socket write failed" {})))
           (recur (+ i sent)))))))
 
-(defn- raw-frame [text] (str "JLT1" (be32 (count text)) text))
+(defn- raw-frame [text] (str "JVL1" (be32 (count text)) text))
 
 (defn- with-pair [listener f]
   (let [client (wire/connect! (:port listener) 1000)]
@@ -82,12 +82,12 @@
           (send-raw! client (raw-frame (str "\"" bad "\"")))
           (check :remote/frame (error-of #(wire/read! peer))))))
 
-    (doseq [[payload maximum error] [[(str "JLP2" (be32 1)) 32 :remote/protocol]
-                                     [(str "JLT1" (be32 0)) 32 :remote/frame]
-                                     [(str "JLT1" (be32 33)) 32 :remote/frame]
-                                     [(str "JLT1" (be32 0xffffffff)) 32 :remote/frame]
-                                     [(str "JLT1" (be32 5) "x") 32 :remote/eof]
-                                     ["JL" 32 :remote/eof]]]
+    (doseq [[payload maximum error] [[(str "JLT1" (be32 1)) 32 :remote/protocol]
+                                     [(str "JVL1" (be32 0)) 32 :remote/frame]
+                                     [(str "JVL1" (be32 33)) 32 :remote/frame]
+                                     [(str "JVL1" (be32 0xffffffff)) 32 :remote/frame]
+                                     [(str "JVL1" (be32 5) "x") 32 :remote/eof]
+                                     ["JV" 32 :remote/eof]]]
       (with-pair listener
         (fn [client peer]
           (send-raw! client payload)

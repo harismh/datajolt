@@ -156,8 +156,12 @@ def main():
         forms, expected = Path(work) / "forms.edn", Path(work) / "answers.ednl"
         forms.write_bytes(queries)
         expected.write_bytes(answers)
-        process = [*command, store, forms, expected]
         env = dict(os.environ, JANK_MODULE_PATH=str(HERE))
+        snapshot = Path(work) / "snapshot"
+        snapshot.mkdir()
+        subprocess.run([*command, "--prepare", store, snapshot], check=True, cwd=ROOT, env=env)
+        metadata["prepared_sha256"] = digest(snapshot / "data.mdb")
+        process = [*command, snapshot, forms, expected]
         if args.prime:
             subprocess.run(process, check=True, stdout=subprocess.DEVNULL, cwd=ROOT, env=env)
             print("Priming pass verified", flush=True)
@@ -167,6 +171,8 @@ def main():
                 subprocess.run(process, check=True, stdout=stream, cwd=ROOT, env=env)
             sample = observations(path.read_text().splitlines())
             print(f"Round {i}  {sum(t for t, _ in sample.values()) / 1e9:.6f} s", flush=True)
+        if digest(snapshot / "data.mdb") != metadata["prepared_sha256"]:
+            raise ValueError("The prepared snapshot changed during the experiment")
     if digest(store / "data.mdb") != SNAPSHOT:
         raise ValueError("The benchmark snapshot changed during the experiment")
     summarize(output, metadata)

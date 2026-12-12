@@ -3,10 +3,7 @@
   (:require [clojure.string :as str]
             [javelin.columns.io :as io]))
 
-(def ^:private v1 "DTLV-JOLT-BULK-LE64-V1")
-(def ^:private v2 "DTLV-JOLT-BULK-MIXED-LE-V2")
-(def ^:private v1-types #{"s" "l" "r"})
-(def ^:private v2-types #{"s" "l" "r" "d" "t"})
+(def catalog-magic "JAVELIN-COLUMNS-LE-V1")
 (def ^:private u32-max 4294967295)
 (def ^:private i64-max 9223372036854775807)
 
@@ -40,14 +37,14 @@
     (io/check (even? (count tokens)) "Incomplete attribute schema" {:path schema})
     (check-attributes
       (mapv (fn [[name type]]
-              (io/check (contains? v2-types type) "Unknown column type" {:name name :type type})
+              (io/check (contains? value-types type) "Unknown column type" {:name name :type type})
               {:name name :attr (attr-key name) :type type :lo 0 :hi 0 :count 0 :maximum 0})
             (partition 2 tokens)))))
 
 (defn- width-valid? [type width]
   (if (or (= type "l") (= type "d"))
     (= width 8)
-    (and (contains? v2-types type) (or (= width 4) (= width 8)))))
+    (and (contains? value-types type) (or (= width 4) (= width 8)))))
 
 (defn- value-width [{:keys [type maximum]} force-wide?]
   (if (or force-wide? (= type "l") (= type "d") (> maximum u32-max))
@@ -142,7 +139,7 @@
     (io/write-value! (:ptr values) (* i width) width raw)))
 
 (defn- format-catalog [facts cols]
-  (str v2 "\t" facts "\n"
+  (str catalog-magic "\t" facts "\n"
        (apply str (map (fn [{:keys [name type width lo hi count]}]
                          (str (str/join "\t" [name type width lo hi count]) "\n"))
                        cols))))
@@ -183,7 +180,7 @@
 
 (defn import!
   "Import canonical facts and a whitespace-delimited attribute/type schema.
-  Publish a new V2 directory after both passes succeed. Return the fact count."
+  Publish the new directory after both passes succeed. Return the fact count."
   ([facts-file schema-file target]
    (import! facts-file schema-file target false))
   ([facts-file schema-file target force-wide?]
@@ -205,13 +202,11 @@
     (io/check (and (some? value) (not (neg? value))) "Invalid catalog integer" {:value text})
     value))
 
-(defn- parse-column [mixed? id line]
+(defn- parse-column [id line]
   (let [fields (words line)]
-    (io/check (= (if mixed? 6 5) (count fields)) "Invalid attribute catalog" {:line line})
+    (io/check (= 6 (count fields)) "Invalid attribute catalog" {:line line})
     (let [[name type & nums] fields
-          [width lo hi n] (mapv catalog-int (if mixed? nums (cons "8" nums)))]
-      (io/check (contains? (if mixed? v2-types v1-types) type)
-                "Invalid column type" {:type type :attribute name})
+          [width lo hi n] (mapv catalog-int nums)]
       (io/check (width-valid? type width) "Invalid column width" {:attribute name :width width})
       (io/check (if (zero? n)
                   (= 0 lo hi)
@@ -222,12 +217,11 @@
 (defn- read-catalog [{:keys [ptr size]}]
   (let [lines (str/split (io/slice-string ptr 0 size) #"\r?\n" -1)
         [header & rows] (if (= "" (peek lines)) (pop lines) lines)
-        [version count-token & extra] (words (or header ""))
-        mixed? (= v2 version)]
-    (io/check (and (or mixed? (= v1 version)) count-token (empty? extra))
+        [version count-token & extra] (words (or header ""))]
+    (io/check (and (= catalog-magic version) count-token (empty? extra))
               "Invalid bulk catalog" {})
     (let [facts (catalog-int count-token)
-          cols (check-attributes (mapv (partial parse-column mixed?) (range (count rows)) rows))
+          cols (check-attributes (mapv parse-column (range (count rows)) rows))
           unaccounted (reduce (fn [remaining col]
                                 (let [n (:count col)]
                                   (io/check (<= n remaining) "Invalid bulk catalog fact count"
@@ -263,7 +257,7 @@
   (doseq [mapping @mappings] (io/unmap! mapping)))
 
 (defn open-db
-  "Open a V1 or V2 snapshot. The caller owns the mappings until close-db."
+  "Open a column snapshot. The caller owns the mappings until close-db."
   [directory]
   (let [mappings (atom [])
         opened? (volatile! false)]
@@ -289,7 +283,7 @@
           (recur))))))
 
 (defn with-blobs
-  "Use borrowed V1/V2 blobs synchronously. Realize any scan within f."
+  "Use borrowed column blobs synchronously. Realize any scan within f."
   [borrow f]
   (let [load-blob (fn [name]
                     (let [mapping (borrow name)]

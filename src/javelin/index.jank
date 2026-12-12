@@ -1,5 +1,5 @@
 (ns javelin.index
-  "The embedded v2 AVE encoding, ordered by unsigned UTF-8 bytes."
+  "The embedded AVE encoding, ordered by unsigned UTF-8 bytes."
   (:include "cstring")
   (:require [javelin.edn :as edn]
             [javelin.lmdb :as lmdb]))

@@ -1,7 +1,7 @@
 (require '[clojure.string :as str]
          '[javelin.remote-client :as remote]
          '[javelin.remote-wire :as wire]
-         '[datalevin.client :as client])
+         '[javelin.core :as d])
 
 (defn- result-error [f]
   (try (f) nil (catch cpp/jank.runtime.object_ref e e)))
@@ -11,19 +11,19 @@
     (and (= :remote/uri (:error (ex-data error)))
          (not (str/includes? (pr-str error) "sample-secret")))))
 
-(doseq [path ["dtlv://user:sample-secret@example.com/store"
-              "dtlv://user:sample-secret@127.0.0.2/store"
-              "dtlv://user:sample-secret@localhost:70000/store"
-              "dtlv://user:sample-secret@localhost/store?extra=1"
-              "dtlv://user:sample-secret@localhost/%2Fstore"
-              "dtlv://user:sample-secret%00@localhost/store"
-              "dtlv://user:sample-secret%9G@localhost/store"
-              "dtlv://user:sample-secret%FF@localhost/store"
-              "dtlv://user:sample-secret@localhost/store/child"
-              "dtlv://user@localhost/store"]]
+(doseq [path ["javelin://user:sample-secret@example.com/store"
+              "javelin://user:sample-secret@127.0.0.2/store"
+              "javelin://user:sample-secret@localhost:70000/store"
+              "javelin://user:sample-secret@localhost/store?extra=1"
+              "javelin://user:sample-secret@localhost/%2Fstore"
+              "javelin://user:sample-secret%00@localhost/store"
+              "javelin://user:sample-secret%9G@localhost/store"
+              "javelin://user:sample-secret%FF@localhost/store"
+              "javelin://user:sample-secret@localhost/store/child"
+              "javelin://user@localhost/store"]]
   (assert (uri-error? path)))
 
-(doseq [value [nil 42 "dtlv://localhost/store" {:session :opaque}
+(doseq [value [nil 42 "javelin://localhost/store" {:session :opaque}
                (with-meta {} {:javelin.remote-client/marker :view})]]
   (assert (not (remote/handle? value)))
   (assert (not (remote/view? value)))
@@ -69,10 +69,10 @@
                                                 {:db-before before :db-after (view) :tx-data []})
                                     nil)})))
                 wire/close! (fn [{:keys [id]}] (swap! ended conj id))]
-    (let [denied (result-error #(client/client "dtlv://denied:sample-secret@127.0.0.1/store"))]
+    (let [denied (result-error #(d/get-conn "javelin://denied:sample-secret@127.0.0.1/store"))]
       (assert (= :remote/auth (:error (ex-data denied))))
       (assert (not (str/includes? (pr-str denied) "sample-secret"))))
-    (let [datalog (client/client "dtlv://a:p%40ss%C3%A9@localhost/%73tore")]
+    (let [datalog (d/get-conn "javelin://a:p%40ss%C3%A9@localhost/%73tore")]
       (try
         (assert (remote/datalog? datalog))
         (assert (remote/view? @datalog))
@@ -100,9 +100,9 @@
           (assert (= :remote/scope (:error (ex-data (result-error #(remote/db @saved)))))))
         (assert (some? (result-error #(remote/with-db datalog (fn [_] (throw (ex-info "stop" {})))))))
         (assert (= :scope-abort (:op (second (peek @messages)))))
-        (finally (client/disconnect datalog)))
+        (finally (d/close datalog)))
       (assert (remote/closed? datalog)))
-    (let [kv (remote/open! "dtlv://a:b@localhost/kv-store" :kv nil
+    (let [kv (remote/open! "javelin://a:b@localhost/kv-store" :kv nil
                            {:client-opts {:pool-size 2 :time-out 200}})]
       (try
         (let [[sid] (remote/call! kv :get-range "words" [:all] :string :data)

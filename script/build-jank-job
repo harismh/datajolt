@@ -5,14 +5,14 @@ root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 build="$root/target/jank"
 include=${DLMDB_INCLUDE_DIR:-"$build/dlmdb/libraries/liblmdb"}
 libdir="$build"
-if [ -n "${DATALEVIN_DLMDB_LIBRARY:-}" ]; then
-  libdir=$(dirname -- "$DATALEVIN_DLMDB_LIBRARY")
+if [ -n "${DLMDB_LIBRARY:-}" ]; then
+  libdir=$(dirname -- "$DLMDB_LIBRARY")
 fi
 export XDG_CACHE_HOME=${JANK_CACHE_HOME:-"$build/cache"}
 # Changing a macro does not invalidate its already compiled callers in 0.1-alpha.
 # Give each source revision a separate object directory.
 sources=$(cd "$root" && cat src/javelin/*.jank src/javelin/*/*.jank \
-  src/datalevin/*.jank benchmarks/JOB-bench/jank/*.jank \
+  benchmarks/JOB-bench/jank/*.jank \
   | cksum | awk '{print $1 "-" $2}')
 exec "${JANK:-jank}" -O 3 --module-path "$root/src:$root/benchmarks/JOB-bench/jank" \
   --target-dir "$build/job" --build-dir "$build/job/_cache/$sources" \

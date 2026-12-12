@@ -10,7 +10,6 @@ import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[2]
-V1 = b"DTLV-JOLT-BULK-LE64-V1"
 SCHEMA = [
     (":fact/text", "s"), (":fact/narrow", "r"), (":fact/wide", "r"),
     (":fact/score", "l"), (":fact/ratio", "d"), (":fact/pair", "t"),
@@ -65,23 +64,13 @@ def main():
         run(importer, facts, schema, workdir / "cpp")
         run(importer, facts, schema, workdir / "cpp-wide", "--force-wide")
 
-        v1 = workdir / "v1"
-        v1.mkdir()
-        (v1 / "catalog.tsv").write_bytes(
-            V1 + b"\t4\n:fact/narrow\tr\t2\t17\t2\n"
-            b":fact/text\ts\t17\t17\t1\n:fact/score\tl\t2\t2\t1\n"
-        )
-        (v1 / "0.v").write_bytes(struct.pack("<16Q", (1 << 32) - 1, *[0] * 14, 7))
-        (v1 / "0.b").write_bytes(b"\x01\x80")
-        (v1 / "1.v").write_bytes(b"\x00" * 8)
-        (v1 / "1.b").write_bytes(b"\x01")
-        (v1 / "2.v").write_bytes(struct.pack("<q", -1))
-        (v1 / "2.b").write_bytes(b"\x01")
-        (v1 / "strings.bin").write_bytes(struct.pack(">I", 2) + b"V1")
-
         for store in ("bad-width", "bad-count", "bad-bitmap", "bad-value-size", "bad-string", "bad-postings",
-                      "bad-occupancy", "bad-catalog-row"):
+                      "bad-occupancy", "bad-catalog-row", "unknown-format", "missing-width"):
             shutil.copytree(workdir / "cpp", workdir / store)
+        catalog = workdir / "unknown-format" / "catalog.tsv"
+        catalog.write_bytes(catalog.read_bytes().replace(b"JAVELIN-COLUMNS-LE-V1", b"DTLV-JOLT-BULK-MIXED-LE-V2"))
+        catalog = workdir / "missing-width" / "catalog.tsv"
+        catalog.write_bytes(catalog.read_bytes().replace(b":fact/text\ts\t4\t", b":fact/text\ts\t"))
         catalog = workdir / "bad-catalog-row" / "catalog.tsv"
         catalog.write_bytes(catalog.read_bytes() + b"\n")
         catalog = workdir / "bad-width" / "catalog.tsv"
@@ -95,7 +84,7 @@ def main():
         corrupt_index = workdir / "bad-postings" / "jank-ref-index"
         corrupt_index.mkdir()
         (corrupt_index / "1.refs").write_bytes(
-            b"DLVJREF1" + struct.pack("<7Q", 3, 3, 1, 7, 17, (1 << 32) - 1, 2)
+            b"JAVLREF1" + struct.pack("<7Q", 3, 3, 1, 7, 17, (1 << 32) - 1, 2)
         )
 
         cli = workdir / "cli"
@@ -110,7 +99,7 @@ def main():
         assert not list(workdir.rglob("*.loading-*"))
         narrow_index = workdir / "jank" / "jank-ref-index" / "1.refs"
         assert narrow_index.read_bytes() == (
-            b"DLVJREF1" + struct.pack("<7Q", 3, 2, 1, 7, 17, (1 << 32) - 1, 2)
+            b"JAVLREF1" + struct.pack("<7Q", 3, 2, 1, 7, 17, (1 << 32) - 1, 2)
         )
         for actual, expected in [("jank", "cpp"), ("jank-wide", "cpp-wide"), ("cli", "cpp-wide")]:
             files = sorted(file.name for file in (workdir / expected).iterdir())

@@ -1,5 +1,5 @@
 (ns job-store
-  (:require [datalevin.core :as d]
+  (:require [javelin.core :as d]
             [javelin.edn :as edn]
             [javelin.test.job :as job]))
 

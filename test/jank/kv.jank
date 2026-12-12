@@ -63,7 +63,7 @@
       (check [] (kv/get-range db "ordered" [:open 0 0] :long :string))
       (check true (fails? #(kv/get-range db "ordered" [:unknown] :long :string)))
       (check ["a" false] (first (kv/get-range db "strings" [:closed "a" "a"] :string :boolean)))
-      (check #{"ordered" "booleans" "strings" "doubles" "data" "keywords" "datalevin/kv-info"}
+      (check #{"ordered" "booleans" "strings" "doubles" "data" "keywords" "javelin/kv-info"}
              (set (kv/list-dbis db)))
       (check true (contains? (kv/get-env-flags db) :inmemory))
       (check 3 (kv/entries db "ordered"))
@@ -86,8 +86,8 @@
       (kv/drop-dbi db "data")
       (check true (fails? #(kv/open-dbi db (str "bad" (char 0) "name"))))
       (check true (fails? #(kv/open-dbi db "unsupported" {:flags #{:bad-flag}})))
-      (check true (fails? #(kv/open-dbi db "datalevin/kv-info")))
-      (check true (fails? #(kv/clear-dbi db "datalevin/kv-info")))
+      (check true (fails? #(kv/open-dbi db "javelin/kv-info")))
+      (check true (fails? #(kv/clear-dbi db "javelin/kv-info")))
       (check true (fails? #(kv/transact-kv db "ordered" [[:put 1.5 "bad"]] :long :string))))
     (finally (kv/close-kv db)))
   (check true (kv/closed-kv? db)))

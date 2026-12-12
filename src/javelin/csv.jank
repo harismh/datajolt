@@ -7,7 +7,7 @@
 ;; the terms of this license.
 ;; You must not remove this notice, or any other, from this software.
 ;;
-(ns ^:no-doc datalevin.csv
+(ns ^:no-doc javelin.csv
   "Streaming CSV reader and writer for jank."
   (:include "jtl/immutable_string.hpp" "string")
   (:require [clojure.string :as str]))

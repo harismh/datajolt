@@ -1,4 +1,4 @@
-(ns datalevin.server
+(ns javelin.server
   "Authenticated, bounded loopback server for Javelin on jank."
   (:include "mutex" "filesystem")
   (:require [clojure.string :as str]
@@ -6,12 +6,14 @@
             [javelin.edn :as edn]
             [javelin.lmdb :as lmdb]
             [javelin.remote-wire :as wire]
-            [datalevin.core :as d]
+            [javelin.store :as store]
+            [javelin.wal :as wal]
+            [javelin.core :as d]
             [javelin.idoc :as idoc]))
 
 (def ^:private session-idle-ms 3600000)
 (def ^:private limits {:views 1024 :queries 128 :readers 128 :clients 64})
-(def ^:private catalog-kind ".jolt-store-kind")
+(def ^:private catalog-kind ".javelin-store-kind")
 (defonce ^:private pool-mutex (cpp/box (cpp/new std.mutex)))
 
 (defn- fail [type message] (throw (ex-info message {:error type})))
@@ -57,18 +59,13 @@
 (defn- clean-options [kind options]
   (let [options (or options {})
         allowed (if (= :kv kind)
-                  #{:mapsize :max-dbs :client-opts :wal? :wal-durability-profile
-                    :wal-group-commit :wal-group-commit-ms}
-                  #{:kv-opts :client-opts :cache-limit :background-sampling?
-                    :wal? :wal-durability-profile :wal-sync-mode :wal-group-commit
-                    :wal-group-commit-ms :closed-schema? :validate-data?})
+                  #{:mapsize :max-dbs :client-opts :wal?}
+                  #{:kv-opts :client-opts :wal? :closed-schema?})
         selected (dissoc options :client-opts)
         storage (if (= :kv kind) selected (:kv-opts selected))]
     (when-not (and (map? options) (every? allowed (keys options))
                    (or (nil? storage) (map? storage))
-                   (or (= :kv kind) (every? #{:mapsize :wal? :wal-durability-profile
-                                               :wal-group-commit :wal-group-commit-ms}
-                                             (keys storage)))
+                   (or (= :kv kind) (every? #{:mapsize} (keys storage)))
                    (<= 1 (:mapsize storage 1000) 65536)
                    (<= 1 (:max-dbs storage 128) 256))
       (fail :remote/options "Unsupported remote store options"))
@@ -106,20 +103,10 @@
     (cpp/std.filesystem.is_symlink (cpp/std.filesystem.symlink_status p))))
 
 (defn- check-store-files! [path]
-  (doseq [file ["data.mdb" "lock.mdb" catalog-kind "datalevin.jolt.wal"]]
+  (doseq [file ["data.mdb" "lock.mdb" catalog-kind wal/filename]]
     (when (symlink? (str path "/" file))
       (fail :remote/permission "Store contains a symbolic link")))
   nil)
-
-(defn- ordinary-v2-store? [path]
-  (try
-    (lmdb/with-read-only path
-      (fn [txn]
-        (when-let [text (lmdb/lookup txn "datalevin/jolt/header")]
-          (let [header (edn/read-string text)]
-            (and (= 2 (:datalevin.jolt/format header))
-                 (not (get-in header [:opts :wal?])))))))
-    (catch cpp/jank.runtime.object_ref _ false)))
 
 (defn- open-store! [path kind schema options allow]
   (let [marker (str path "/" catalog-kind)
@@ -169,8 +156,8 @@
                   _ (when (and (nil? handle) has-data?
                                (not (io/exists? (str path "/" catalog-kind)))
                                (not (contains? allow :write))
-                               (not (and (= :datalog kind) (ordinary-v2-store? path))))
-                      (fail :remote/permission "Read-only access to an unmarked store requires a plain v2 Datalog store"))
+                               (not (and (= :datalog kind) (store/plain-datalog? path))))
+                      (fail :remote/permission "Read-only access to an unmarked store requires a plain Datalog store"))
                   handle (or handle (open-store! path kind schema options allow))]
               (swap! pool assoc store {:handle handle :users (inc (or users 0)) :stored-kind kind})
               (assoc session :handle handle :store store :kind kind :permissions allow))))))))
@@ -435,12 +422,12 @@
 (defn -main [root port authorization-file]
   (let [port (parse-long port)]
     (when-not (and root authorization-file (some? port) (<= 0 port 65535))
-      (fail :remote/options "Usage: script/jank run-main datalevin.server -- ROOT PORT AUTHORIZATION.edn"))
+      (fail :remote/options "Usage: script/jank run-main javelin.server -- ROOT PORT AUTHORIZATION.edn"))
     (let [canonical-root (lmdb/directory! root)
           users (edn/read-string (io/read-text authorization-file))]
       (when-not (and (map? users) (seq users))
         (fail :remote/auth "Expected an explicit nonempty authorization map"))
       (let [listener (wire/listen! port)]
-        (println "JANK-REMOTE" wire/version (:port listener))
+        (println "JAVELIN-REMOTE" wire/version (:port listener))
         (cpp/fflush cpp/nullptr)
         (serve! listener canonical-root users)))))

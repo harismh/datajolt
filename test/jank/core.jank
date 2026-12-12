@@ -1,4 +1,7 @@
-(ns core-checks (:require [datalevin.core :as d]))
+(ns core-checks
+  (:require [javelin.core :as d]
+            [javelin.lmdb :as lmdb]
+            [javelin.store :as store]))
 
 (defn fails? [f] (try (f) false (catch :default _ true)))
 (def root (first *command-line-args*))
@@ -12,6 +15,20 @@
              :team/score {:db/valueType :db.type/long}})
 (def label (str "東京" (char 0) "🍣"))
 (defn score [db] (d/q '[:find ?n . :where [11 :team/score ?n]] db))
+
+;; Unknown stores and unsupported versions must fail without an implicit upgrade.
+(doseq [[dir key value] [["foreign" "datalevin/jolt/header" "{:datalevin.jolt/format 2}"]
+                         ["future" store/header-key "{:javelin/format 99 :schema {} :revision 0 :high-id 0}"]]]
+  (let [location (path dir)
+        env (lmdb/open location 1048576 0xa00000 0)]
+    (try (lmdb/transact env true #(lmdb/store! % key value))
+         (finally (lmdb/close-env env)))
+    (assert (fails? #(d/get-conn location)))
+    (lmdb/with-read-only location
+      (fn [txn]
+        (assert (= value (lmdb/lookup txn key)))
+        (when (not= key store/header-key)
+          (assert (nil? (lmdb/lookup txn store/header-key))))))))
 
 (let [dir (path "records")
       conn (d/create-conn dir schema)

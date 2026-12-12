@@ -11,7 +11,7 @@
 (def ^:private view-marker (atom nil))
 (def ^:private transaction-marker (atom nil))
 
-(defn uri? [path] (and (string? path) (str/starts-with? path "dtlv://")))
+(defn uri? [path] (and (string? path) (str/starts-with? path "javelin://")))
 (defn handle? [value] (identical? handle-marker (::marker (meta value))))
 (defn view? [value] (identical? view-marker (::marker (meta value))))
 (defn tx? [value] (identical? transaction-marker (::marker (meta value))))
@@ -140,7 +140,7 @@
         value))))
 
 (defn- uri-error []
-  (ex-info "Expected a loopback dtlv URI with credentials and a store name" {:error :remote/uri}))
+  (ex-info "Expected a loopback javelin URI with credentials and a store name" {:error :remote/uri}))
 
 (defn- hexadecimal [byte]
   (cond
@@ -178,7 +178,7 @@
 (defn- uri-options [path]
   (let [[_ raw port store]
         (when (and (string? path) (<= (count path) 8192))
-          (re-matches #"dtlv://([^/?#@]+)@(?:localhost|127\.0\.0\.1)(?::([0-9]{1,5}))?/([^/?#]+)" path))]
+          (re-matches #"javelin://([^/?#@]+)@(?:localhost|127\.0\.0\.1)(?::([0-9]{1,5}))?/([^/?#]+)" path))]
     (when-not (and raw (every? #(or (>= (long %) 128)
                                    (contains? userinfo-chars %))
                                raw))
@@ -192,17 +192,16 @@
       {:port port :user user :password password :store store})))
 
 (defn- client-options [kind options]
-  (let [{:keys [pool-size read-cache-limit time-out] :as client} (:client-opts options)
+  (let [{:keys [pool-size time-out] :as client} (:client-opts options)
         size (or pool-size 1)
-        configured (cpp/getenv (cpp/cast (:* (:const char)) "DATALEVIN_JOLT_REMOTE_TIMEOUT_MS"))
+        configured (cpp/getenv (cpp/cast (:* (:const char)) "JAVELIN_REMOTE_TIMEOUT_MS"))
         ms (or time-out (when (cpp/!= configured cpp/nullptr) (parse-long (str (cpp/std.string configured))))
                wire/default-timeout-ms)]
     (when-not (and (or (nil? client) (map? client))
-                   (every? #{:pool-size :read-cache-limit :time-out} (keys client))
+                   (every? #{:pool-size :time-out} (keys client))
                    (integer? size) (<= 1 size (if (= kind :kv) 63 1))
-                   (or (nil? read-cache-limit) (= 0 read-cache-limit))
                    (integer? ms) (<= 1 ms 2147483647))
-      (throw (ex-info "Unsupported remote pool, cache, or timeout option" {:error :remote/client-options})))
+      (throw (ex-info "Unsupported remote pool or timeout option" {:error :remote/client-options})))
     [size ms]))
 
 (defn- connect! [{:keys [port user password store]} ms kind schema options]

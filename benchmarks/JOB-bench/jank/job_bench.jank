@@ -1,8 +1,43 @@
 (ns job-bench
   "Run the archived JOB forms through Javelin's public query API."
-  (:include "time.h" "cstdio")
-  (:require [datalevin.core :as d]
-            [javelin.edn :as edn]))
+  (:include "time.h" "cstdio" "filesystem")
+  (:require [clojure.string :as str]
+            [javelin.columns :as columns]
+            [javelin.core :as d]
+            [javelin.edn :as edn]
+            [javelin.lmdb :as lmdb]
+            [javelin.store :as store]))
+
+;; The published snapshot has a fixed SHA-256. Only the benchmark knows its
+;; original metadata. Column values, bitmaps and string pools stay untouched.
+(defn- prepare! [archive scratch]
+  (let [source (cpp/std.filesystem.path (cpp/cast cpp/std.string (str archive "/data.mdb")))
+        target (cpp/std.filesystem.path (cpp/cast cpp/std.string (str scratch "/data.mdb")))]
+    ;; copy_file fails if the destination already exists.
+    (when-not (cpp/std.filesystem.copy_file source target)
+      (throw (ex-info "Cannot create private JOB snapshot" {}))))
+  (let [env (lmdb/open scratch 0 0xa00000 0)]
+    (try
+      (lmdb/transact-growing env
+        (fn [txn]
+          (let [key "datalevin/jolt/header"
+                h (edn/read-string (lmdb/lookup txn key))
+                base (:transactional-base h)
+                prefix "DTLV-JOLT-BULK-MIXED-LE-V2\t"]
+            (when-not (= [2 21 21 277878454 (vec (range 1 22))]
+                         [(:datalevin.jolt/format h) (:revision h) (:revision base) (:facts base) (:groups base)])
+              (throw (ex-info "Unexpected JOB metadata" {})))
+            (doseq [id (:groups base)]
+              (let [path (str "column/" id "/catalog.tsv")
+                    catalog (lmdb/lookup txn path)]
+                (when-not (str/starts-with? catalog prefix)
+                  (throw (ex-info "Unexpected JOB catalog" {:group id})))
+                (lmdb/store! txn path (str columns/catalog-magic "\t" (subs catalog (count prefix))))))
+            (lmdb/store! txn key nil)
+            (lmdb/store! txn store/header-key
+              (edn/encode (-> h (dissoc :datalevin.jolt/format)
+                              (assoc :javelin/format store/format-version :opts {})))))))
+      (finally (lmdb/close-env env)))))
 
 (defn nanos []
   (let [ts (cpp/timespec)]
@@ -26,7 +61,9 @@
       (cpp/fflush cpp/nullptr))))
 
 (defn -main [dir queries answers]
-  (let [forms (edn/read-string (slurp queries))
-        reference (edn/read-string (str "[" (slurp answers) "]"))
-        expected (into {} (map (juxt :query :rows)) reference)]
-    (d/with-transactional-columns dir #(measure! % forms expected))))
+  (if (= "--prepare" dir)
+    (prepare! queries answers)
+    (let [forms (edn/read-string (slurp queries))
+          reference (edn/read-string (str "[" (slurp answers) "]"))
+          expected (into {} (map (juxt :query :rows)) reference)]
+      (d/with-transactional-columns dir #(measure! % forms expected)))))

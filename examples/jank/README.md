@@ -1,10 +1,8 @@
 # Javelin on jank
 
-The [public API](../../src/datalevin/core.jank) keeps the `datalevin.core`
-namespace. The implementation lives under [src/javelin](../../src/javelin).
-jank compiles the transaction, storage, query and import code. The runtime
-links the DLMDB C API and zlib. It does not load the JVM, Jolt, or the C++
-column executor.
+Use [`javelin.core`](../../src/javelin/core.jank) for embedded databases,
+column snapshots and loopback connections. jank compiles the database
+engine in [src/javelin](../../src/javelin) and links DLMDB and zlib.
 
 ## Build and run
 
@@ -21,12 +19,12 @@ script/jank repl
 The build checks out [DLMDB at the tested revision](https://github.com/datalevin/dlmdb/tree/32c59dd6e8eae08a7dd17ed8c2f0fa0a022bbec5)
 and compiles its C sources into `target/jank`. To use your own build, set
 `DLMDB_INCLUDE_DIR` to the directory containing `dlmdb.h` and
-`DATALEVIN_DLMDB_LIBRARY` to the absolute path of the shared library.
+`DLMDB_LIBRARY` to the absolute path of the shared library.
 `JANK` selects the compiler and `JANK_MODULE_PATH` adds source directories.
 The launcher directs compiler caches to `target/jank` by default.
 
 ```clojure
-(require '[datalevin.core :as d])
+(require '[javelin.core :as d])
 
 (def schema {:customer/name {:db/valueType :db.type/string}
              :order/customer {:db/valueType :db.type/ref}
@@ -43,7 +41,9 @@ The launcher directs compiler caches to `target/jank` by default.
 ;; #{["Jo" 42]}
 ```
 
-Use a directory in place of `nil` for a persistent database.
+Use a directory in place of `nil` for a persistent database. Start with an
+empty directory or reopen a store created by this build. Javelin rejects
+unknown formats. During development the on-disk format can change.
 [The sales example](sales.jank) checks a close and reopen in two processes.
 
 ```sh
@@ -70,19 +70,18 @@ script/jank run examples/jank/sales.jank -- check "$dir" examples/jank/sales17.e
   so give them sufficient map space with `{:kv-opts {:mapsize 512}}` in MiB.
 * `d/transact-async` and `d/transact-kv-async` order pending commits per
   handle. Closing a handle drains its writes. A callback runs after its commit.
-* For ordinary on-disk stores, `{:wal? true}` enables the local DJW1 journal
+* For ordinary on-disk stores, `{:wal? true}` enables the local `javelin.wal` journal
   with strict per-commit fsync. Recovery verifies frame checksums, contiguous
   sequence numbers and the applied marker. Named journaled databases require
   ASCII names. The journal has one process owner. Use
   `(d/txlog-watermarks (d/datalog-kv conn))` to inspect it.
 * `d/open-kv` supports named databases, ordered scalar keys, EDN values,
   prepared reads, atomic updates and bounded scans in both directions.
-  Its catalog and value encodings differ from Jolt's KV codec. Use a fresh
-  directory for KV and standalone search indexes.
+  Give KV stores their own directory separate from Datalog stores.
 
 ## Loopback service
 
-The [server](../../src/datalevin/server.jank) binds to `127.0.0.1` and
+The [server](../../src/javelin/server.jank) binds to `127.0.0.1` and
 requires an authorization file. Keep the file private and outside the
 store directory. The following example grants one account read and write
 access to a single Datalog database. Replace the password before use.
@@ -93,7 +92,7 @@ access to a single Datalog database. Replace the password before use.
 ```
 
 ```sh
-script/jank run-main datalevin.server -- ./stores 8898 ./users.edn
+script/jank run-main javelin.server -- ./stores 8898 ./users.edn
 ```
 
 In another jank process, pass a loopback URI to the same API. Percent-encode
@@ -101,13 +100,14 @@ reserved characters in the user name and password. Use `:type :kv` for
 named key-value stores and connect with `d/open-kv`.
 
 ```clojure
-(d/with-conn [c (d/get-conn "dtlv://analyst:replace-this@127.0.0.1:8898/sales" schema)]
+(d/with-conn [c (d/get-conn "javelin://analyst:replace-this@127.0.0.1:8898/sales" schema)]
   (d/transact! c [{:db/id 1 :customer/name "Jo"}])
   (d/with-db c (fn [db] (d/q '[:find ?name :where [?e :customer/name ?name]] db))))
 ```
 
-The [client](../../src/javelin/remote_client.jank) exchanges ordinary JLT1
-EDN frames of up to 16 MiB. Credentials travel in clear text. Use the
+The [client](../../src/javelin/remote_client.jank) exchanges EDN frames of
+up to 16 MiB. Set `JAVELIN_REMOTE_TIMEOUT_MS` to control the default
+timeout in milliseconds. Credentials travel in clear text. Use the
 service only on a trusted local machine. `d/db` refreshes a view from
 the server. `@c` returns the last fetched view or transaction report's
 snapshot. A session retains up to 1,024 snapshots and 128 prepared queries.
@@ -120,8 +120,8 @@ are unsupported.
 
 Use typed cardinality-one attributes for the bulk path. Strings, longs,
 positive references, doubles and pairs of longs have canonical encodings.
-A new V2 snapshot selects 32-bit or 64-bit widths per eligible column.
-The reader also accepts V1. These commands convert an existing big-endian
+The importer chooses a 32-bit or 64-bit width for each eligible column.
+These commands convert an existing big-endian
 fact stream and tab-delimited schema, then prepare optional reference indexes.
 
 ```sh
@@ -191,13 +191,6 @@ accelerator. The planner uses the general evaluator for shapes outside
 its optimized subset. Very large joins on that path can require substantial
 memory.
 
-The move to `javelin.*` keeps the previous jank build's DLMDB keys, journal
-filename and `datajolt.search.v1/` table prefix so existing stores reopen
-without renaming anything. The AVE encoding and ordinary record reader
-also support Jolt v2 data. Full migration between runtimes and concurrent
-writes from different runtimes remain unverified. Use a copy of existing
-stores for compatibility checks.
-
 ## Tests
 
 ```sh
@@ -206,7 +199,7 @@ script/test-jank
 
 The suite uses temporary stores and ephemeral loopback sockets. A C++17
 compiler builds the [reference importer](../../test/reference/columns/import.cpp)
-to check jank's V2 output byte for byte. The suite runs all 113 JOB queries
+to check the column files byte for byte. The suite runs all 113 JOB queries
 on small [fixtures](../../test/reference/job/fixtures.edn) and compares the
 results with [saved JVM answers](../../test/reference/job/expected.edn).
 The default run needs neither a JVM nor an IMDb download.

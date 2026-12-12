@@ -8,8 +8,8 @@
 /benchmarks/JOB-bench/data/*.csv
 data.mdb
 lock.mdb
-datalevin.jolt.wal
-.jolt-store-kind
+javelin.wal
+.javelin-store-kind
 jank-ref-index/
 
 # Native builds and Python helpers
