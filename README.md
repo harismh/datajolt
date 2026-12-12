@@ -174,6 +174,90 @@ The jank port keeps the JVM and Jolt implementations available for comparison.
 | Dec 7, 22:26 | [`8bac6fcc`](https://github.com/harismh/datajolt/commit/8bac6fccb78af3571c8685e0bae024d5a45fdcf9) | Merged the Jolt port into Datajolt. |
 | Dec 12, 13:51 | [`acafa626`](https://github.com/harismh/datajolt/commit/acafa6266b382eb0411b96e8023451a205d6f93f) | Ported the runtime, importer and column query engine to jank and published the five-engine comparison. |
 
+## What's next
+
+The goal is to let `d/q` choose between index lookups, column scans and
+graph traversal while every part of the query sees the same revision.
+
+### Column queries after writes
+
+Today the [write path](src/datajolt/store.jank) records changes to imported
+entities by revision. After the first ordinary write, queries use in-memory
+maps because the [direct column reader](src/datajolt/transactional_columns.jank)
+requires the current revision to match the imported one.
+
+The first step is a **per-column overlay**. Each addition or retraction
+identifies an entity and attribute. The schema tells the writer how to
+encode the change. A query would read the immutable columns together with
+just the changes visible at its revision.
+
+```text
+                       Datalog API
+                            │
+                     Unified planner
+                            │
+               DLMDB snapshot at revision 12
+                ┌───────────┴───────────┐
+        Immutable columns       Transaction delta
+           Revision 10           Revisions 11–12
+```
+
+Consider the film query above. At revision 10, a film has an actor credit
+but no director. Adding a director at revision 11 makes the film eligible.
+Retracting that credit at revision 12 removes it from consideration. A
+reader holding revision 11 would still see the director.
+
+**Compaction** would periodically fold changes into a new immutable base.
+Queries could use the overlay immediately, and readers of earlier revisions
+could finish against the base they opened.
+
+### Choosing an access path
+
+Datajolt's [`d/datoms`](src/datalevin/core.jank) accepts the same two
+[index orders as Datalevin](https://datalevin.org/docs/15-index-architecture),
+`:eav` and `:ave`. The [typed columns](src/datajolt/columns.jank) give the
+planner another way to read the same facts. Their layout follows `AEV`
+because the attribute selects an array and the entity ID locates a cell.
+
+| Order | Example | Datajolt support |
+| --- | --- | --- |
+| `EAV` | Read all attributes of person 101 | Public index order |
+| `AVE` | Find films released in 1999 | Public index order |
+| `AEV` | Scan release years in entity order | Typed column layout |
+| `VAE` | Find all incoming references to person 104 | Proposed reverse index |
+
+These orders also appear as the first three fields of
+[Datomic's four indexes](https://docs.datomic.com/indexes/index-model.html),
+where the final `T` sorts by transaction.
+
+For a selective year filter, `AVE` can seek directly to the matching
+values. When most films qualify, scanning a contiguous array of years
+may be cheaper. The planner could use estimated match counts to choose.
+
+For a known relationship, `[?person :knows 104]` already has an `AVE`
+lookup. With packed lists in both directions, the planner could answer
+`[101 :knows ?x] [?x :knows 104]` by intersecting two lists.
+
+```text
+Outgoing from 101    [102, 103]
+Incoming to 104      [103]
+Intersection         [103]
+```
+
+A reference-only `VAE` index would help when the relationship is unknown.
+It could find incoming `:knows`, `:manages` and `:mentors` links to 104 in a
+single range scan. The two remaining orders, `EVA` and `VEA`, would need
+to justify their storage and write costs on a specific workload.
+
+### More queries on typed columns
+
+- **Multiple values per entity.** For `:db.cardinality/many`, store values
+  in a packed array with offsets marking each entity's range.
+- **Counts, sums and grouped results.** Extend the planner to track which
+  combinations of values contribute to each result. The film query only
+  needs to establish that both credits exist. A query returning distinct
+  actor–director pairs must preserve all 40 combinations in that example.
+
 ## Run locally
 
 On Apple silicon with the macOS command line tools, run these commands from
