@@ -1,0 +1,102 @@
+(ns column-count-test
+  (:include "filesystem" "string")
+  (:require [javelin.columns :as columns]
+            [javelin.columns.io :as io]
+            [javelin.core :as d]
+            [javelin.query.count-tree :as count-tree]))
+
+(defn- be [width value]
+  (let [bytes (cpp/std.string)]
+    (dotimes [i width]
+      (let [octet (cpp/int (bit-and 255 (unsigned-bit-shift-right value (* 8 (- width 1 i)))))]
+        (.push_back bytes (cpp/cast cpp/char octet))))
+    bytes))
+
+(defn- equivalent! [db expected form]
+  (assert (= expected (count (d/q form db)) (d/count-query form db))))
+
+(defn- fast! [db expected form]
+  (assert (= expected (count-tree/run form db)))
+  (equivalent! db expected form))
+
+(let [path (io/create-staging!
+              (str (.string (cpp/std.filesystem.temp_directory_path)) "/javelin-count"))
+      facts (str path "/facts")
+      schema (str path "/schema")
+      snapshot (str path "/store")
+      u1 6500000001 u2 (inc u1) dangling (+ u1 2)
+      p1 10800000001 p2 (inc p1) p3 (+ p1 2) p4 (+ p1 3)
+      c1 15300000001
+      far (+ u1 4294967296)
+      rows [[u1 0 1] [u2 0 2]
+            [p1 1 u1] [p2 1 u1] [p3 1 u2] [p4 1 dangling]
+            [c1 2 u1] [(+ c1 1) 2 u1] [(+ c1 2) 2 u1]
+            [(+ c1 3) 2 u2] [(+ c1 4) 2 u2] [(+ c1 5) 2 dangling]
+            [c1 3 p1] [(+ c1 1) 3 p1] [(+ c1 2) 3 p2]
+            [(+ c1 3) 3 p3] [(+ c1 4) 3 p3] [(+ c1 5) 3 p4]
+            [p1 4 u1] [p2 4 far] [c1 5 u1] [(inc c1) 5 far]
+            [p1 6 9] [p2 6 0] [p3 6 9] [p4 6 -3]
+            [p1 8 1] [p2 8 1] [p3 8 2] [p4 8 2]]]
+  (try
+    (io/write-text! schema (str ":user/id l\n:post/user r\n:comment/user r\n:comment/post r\n"
+                                ":post/wide r\n:comment/wide r\n:post/score l\n:post/absent l\n"
+                                ":post/bucket r\n"))
+    (io/write-text! facts (apply str (map (fn [[e a v]] (str (be 8 e) (be 1 a) (be 8 v))) rows)))
+    (columns/import! facts schema snapshot)
+    (let [db (d/open-column-db snapshot)]
+      (try
+        (fast! db 8 '[:find ?p ?c ?u
+                      :where [?c :comment/user ?u] [?p :post/user ?u]
+                             [?u :user/id _] [?u :user/id _]])
+        (fast! db 9 '[:find ?p ?c :where [?p :post/user ?shared] [?c :comment/user ?shared]])
+        (fast! db 6 '[:find ?p ?other :where [?p :post/user ?shared] [?other :post/user ?shared]])
+        (assert (= [4 8] (mapv #(get-in db [:columns % :width]) [:post/bucket :post/user])))
+        (fast! db 8 '[:find ?p ?q :where [?p :post/bucket ?k] [?q :post/bucket ?k]])
+        (fast! db 2 '[:find ?p :where [?p :post/score ?s] [(<= ?s 0)]])
+        (fast! db 1 '[:find ?p :where [?p :post/score ?s] [(< ?s -1)]])
+        (assert (= [[-3]] (d/q '[:find (min ?s) :where [?p :post/score ?s] [(<= ?s 0)]] db)))
+        (fast! db 5 '[:find ?p ?c ?u
+                      :where [?p :post/user ?u] [?c :comment/user ?u] [?u :user/id _]
+                             [?p :post/score ?score] [(<= 8 ?score 10)]])
+        (fast! db 0 '[:find ?p ?u :where [?p :post/user ?u] [?u :user/id _] [?p :post/absent _]])
+        (fast! db 0 '[:find ?p ?u :where [?p :post/user ?u] [?u :user/id _]
+                                       [?p :post/score ?score] [(< ?score 0)]])
+        (assert (= 9 (d/count-query '[:where [?p :post/user ?shared] [?c :comment/user ?shared]] db)))
+        (doseq [[expected form] [[3 '[:find ?p :where [?p :post/user ?u] [?u :user/id _]
+                                                    [?c :comment/user ?u]]]
+                                 [5 '[:find ?p ?c ?u
+                                       :where [?p :post/user ?u] [?c :comment/user ?u]
+                                              [?u :user/id _] [?c :comment/post ?p]]]
+                                 [2 '[:find ?p ?c :where [?p :post/wide ?shared]
+                                                         [?c :comment/wide ?shared]]]
+                                 [0 '[:find ?p :where [?p :post/user ?p]]]]]
+          (assert (nil? (count-tree/run form db)))
+          (equivalent! db expected form))
+        ;; Exercise overflow in both multiplication and the final sum.
+        ;; Each bucket contributes 2^62, which fits in a signed long alone.
+        (let [posts (mapv #(symbol (str "?post" %)) (range 64))
+              bucket-posts (subvec posts 0 62)
+              product {:find (into '[?u] posts)
+                       :where (into '[[?u :user/id 1]] (map (fn [a] [a :post/user '?u])) posts)}
+              sum {:find bucket-posts
+                   :where (mapv (fn [a] [a :post/bucket '?k]) bucket-posts)}]
+          (assert (= 18446744073709551616N (d/count-query product db)))
+          (assert (= 9223372036854775808N (d/count-query sum db))))
+        (let [directory (str path "/transactional")
+              form '[:find ?p ?c ?u
+                     :where [?p :post/user ?u] [?c :comment/user ?u] [?u :user/id _]]]
+          (d/with-conn [conn (d/create-conn directory (:schema db))]
+            (d/fill-transactional-columns! conn snapshot (count rows))
+            (d/with-transactional-columns directory #(fast! % 8 form))
+            (d/transact! conn [[:db/retract p2 :post/user u1]])
+            (d/with-transactional-columns directory #(fast! % 5 form))
+            (d/transact! conn [[:db/add 20000000001 :post/user u1]])
+            (d/with-transactional-columns directory
+              (fn [view]
+                (assert (nil? (count-tree/run form view)))
+                (equivalent! view 8 form)))))
+        (finally (d/close-db db))))
+    (finally (cpp/std.filesystem.remove_all
+               (cpp/std.filesystem.path (cpp/cast cpp/std.string path))))))
+
+(println :jank-column-count-checks-passed)

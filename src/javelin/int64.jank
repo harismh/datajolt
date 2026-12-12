@@ -1,0 +1,10 @@
+(ns javelin.int64
+  "Signed 64-bit bounds shared by column filters, transactions and key encoders.")
+
+(def maximum 9223372036854775807)
+;; jank 0.1-alpha AOT can emit the minimum integer literal as a small
+;; positive real. Derive its bits from the maximum in both build modes.
+(def minimum (bit-not maximum))
+
+(defn fits? [value]
+  (and (integer? value) (<= minimum value maximum)))

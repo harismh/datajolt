@@ -1,0 +1,14 @@
+{
+  "revision": "670cb8d4bf4cbfa32f94fdf17f33973d3fd67d1b",
+  "sha256": {
+    "workloads/stats_CEB/stats_CEB.sql": "8c4f9dca3e4aef8f7d86a3662739e3c2bfa3caec01b23f30b143325a306f86a3",
+    "datasets/stats_simplified/badges.csv": "ad99b96804a61dc2d608504518d47bf584e174bcce74fd229e0487db0391902d",
+    "datasets/stats_simplified/comments.csv": "691c11551ecec80a125f9671d6f370e1d0935f44d249a02aae933ce0b92f81c7",
+    "datasets/stats_simplified/postHistory.csv": "b155a8564aac8fb8a278ebbb2648af3cbdb7017165ebfb6866c8fb4fc7e9c757",
+    "datasets/stats_simplified/postLinks.csv": "25161d611c2b557f087dc7d29832ee3d232c8fdb08955847ae6d842a4f66377e",
+    "datasets/stats_simplified/posts.csv": "91a170bbadb95b8f350e56b4ddea3eaefcdb19d0641484cc14c8d611a5bd1e9f",
+    "datasets/stats_simplified/tags.csv": "92491cf4891a56bc5b8a83c2370ac6ec5e9dfd9619616638f0693974afcad108",
+    "datasets/stats_simplified/users.csv": "b661c8a090af80e644db63daa93f0944ee5c018a7c26f32d519123da0704cd6d",
+    "datasets/stats_simplified/votes.csv": "fadd897b84f5ed715ad4b8d66b6d2d1da8463ff1fafcc86dce9a7210786c9531"
+  }
+}

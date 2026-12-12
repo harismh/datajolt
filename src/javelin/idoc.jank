@@ -1,6 +1,7 @@
 (ns javelin.idoc
   "EDN document values, patches and matching for the embedded store."
-  (:require [javelin.edn :as edn]))
+  (:require [javelin.edn :as edn]
+            [javelin.int64 :as int64]))
 
 (def ^:dynamic *trace* nil)
 
@@ -33,7 +34,7 @@
                {} node)
     (vector? node) (mapv #(normalize-node % (inc depth)) node)
     (integer? node)
-    (if (<= -9223372036854775808 node 9223372036854775807)
+    (if (int64/fits? node)
       (long node)
       (invalid "Idoc integer outside signed 64-bit range" node))
     (number? node)

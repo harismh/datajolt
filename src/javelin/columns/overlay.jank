@@ -2,10 +2,10 @@
   "Present current entity replacements over borrowed cardinality-one columns."
   (:include "cstdint" "cstdlib" "cstring" "string")
   (:require [javelin.columns :as columns]
-            [javelin.columns.io :as io]))
+            [javelin.columns.io :as io]
+            [javelin.int64 :as int64]))
 
 (def ^:private copy-budget (* 64 1024 1024))
-(def ^:private i64-max 9223372036854775807)
 (def ^:private u32-max 4294967295)
 
 (defn- attribute-patches [base replacements]
@@ -102,15 +102,13 @@
                                     :else n))
                    :else facts))}))
 
-(defn- signed64? [v] (and (integer? v) (<= -9223372036854775808 v i64-max)))
-
 (defn- eligible-value? [type value]
   (case type
     "s" (string? value)
-    "l" (signed64? value)
-    "r" (and (signed64? value) (pos? value))
+    "l" (int64/fits? value)
+    "r" (and (int64/fits? value) (pos? value))
     "d" (double? value)
-    "t" (and (vector? value) (= 2 (count value)) (every? signed64? value))
+    "t" (and (vector? value) (= 2 (count value)) (every? int64/fits? value))
     false))
 
 (defn- native-string-size [value]

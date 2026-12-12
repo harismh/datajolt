@@ -1,0 +1,20 @@
+{
+  "revision": "670cb8d4bf4cbfa32f94fdf17f33973d3fd67d1b",
+  "facts": 4945922,
+  "rows": 1029842,
+  "queries": 146,
+  "templates": 58,
+  "forms_sha256": "3c3be87ef722d1a9c376427ad444c30a122677b8c94dab51200a079094338694",
+  "binary_sha256": "d1f4246f06aef2d4386778d4cd31953c8043e3dd6247b4a30fa9d526243b82f9",
+  "timeout_s": 8,
+  "prime_passes": 0,
+  "runs": [
+    {
+      "run": 1,
+      "verified": 28,
+      "timeouts": 118,
+      "capped_s": 1052.075412
+    }
+  ],
+  "median_capped_s": 1052.075412
+}

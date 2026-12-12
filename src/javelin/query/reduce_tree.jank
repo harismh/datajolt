@@ -1,13 +1,12 @@
 (ns javelin.query.reduce-tree
   "Full semijoin reduction for acyclic, cardinality-one minimum queries."
-  (:require [javelin.columns :as columns]
+  (:require [javelin.int64 :as int64]
+            [javelin.columns :as columns]
             [javelin.query.minimum :as minimum]
             [javelin.query.masks :as masks]
             [javelin.query.semijoin :as semijoin]
             [javelin.query.text-scan :as text]))
 
-(def ^:private least -9223372036854775808)
-(def ^:private greatest 9223372036854775807)
 (def ^:private reverse-op '{< >, <= >=, > <, >= <=, = =, not= not=})
 
 (defn- compare! [mask col operator a b]
@@ -15,10 +14,10 @@
         op (if (keyword? a) operator (reverse-op operator))
         [lo hi] (case op
                   (= not=) [value value]
-                  <= [least value]
-                  >= [value greatest]
-                  < (if (= value least) [1 0] [least (dec value)])
-                  > (if (= value greatest) [1 0] [(inc value) greatest]))]
+                  <= [int64/minimum value]
+                  >= [value int64/maximum]
+                  < (if (= value int64/minimum) [1 0] [int64/minimum (dec value)])
+                  > (if (= value int64/maximum) [1 0] [(inc value) int64/maximum]))]
     (masks/numeric! mask col lo hi (= 'not= op))))
 
 (declare restrict!)
@@ -35,7 +34,9 @@
       (masks/combine! mask hits :and)
       (finally (masks/release! hits)))))
 
-(defn- restrict! [mask columns [op a b :as form]]
+(defn restrict!
+  "Apply a lowered local predicate to a typed-column candidate mask."
+  [mask columns [op a b :as form]]
   (case op
     and (doseq [child (rest form)] (restrict! mask columns child))
     or (any-of! mask columns (rest form))
@@ -187,6 +188,15 @@
 (defn- empty-node? [[_ {:keys [synthetic? lo hi]}]]
   (and (not synthetic?) (> lo hi)))
 
+(defn bounded-tree
+  "Resolve synthetic reference domains and attach the value pool to each column."
+  [db {:keys [nodes edges]}]
+  (let [graph (reduce connect {} edges)
+        cols (into {} (map (fn [[a c]] [a (assoc c :pool (or (:pool c) (:pool db)))]))
+                   (:columns db))
+        bounded (into {} (map (partial bounds graph cols (:ref-bounds-cache db))) nodes)]
+    {:graph graph :columns cols :nodes bounded}))
+
 (defn run
   "Return nil to defer to the general evaluator. A successful empty query returns ()."
   [form db]
@@ -195,11 +205,8 @@
       (fn []
         (if (some empty-node? nodes)
           (list)
-          (let [graph (reduce connect {} edges)
-                cols (into {} (map (fn [[a c]] [a (assoc c :pool (or (:pool c) (:pool db)))]))
-                           (:columns db))
-                bounded (into {} (map (partial bounds graph cols (:ref-bounds-cache db))) nodes)]
+          (let [{:keys [graph columns] bounded :nodes} (bounded-tree db {:nodes nodes :edges edges})]
             ;; Use the general evaluator for very sparse key spaces.
             (when (and (every? #(<= 1 (:lo %) (:hi %)) (vals bounded))
                        (<= (reduce + 0 (map masks/size (vals bounded))) 536870912))
-              (execute db bounded graph cols minima))))))))
+              (execute db bounded graph columns minima))))))))

@@ -1,0 +1,200 @@
+(ns javelin.query.count-tree
+  "Cardinality-one join counts using sum/product messages on an alias tree."
+  (:include "cstdint" "cstdlib" "cstring")
+  (:require [javelin.columns :as columns]
+            [javelin.query.masks :as masks]
+            [javelin.query.reduce-tree :as tree]
+            [javelin.query.semijoin :as plan]))
+
+;; Native checked arithmetic with the loop and factor operations in jank.
+(cpp/raw "
+namespace javelin_count_tree {
+inline bool add(int64_t a, int64_t b, int64_t *out) {
+  return __builtin_add_overflow(a, b, out);
+}
+inline bool multiply(int64_t a, int64_t b, int64_t *out) {
+  return __builtin_mul_overflow(a, b, out);
+}
+}")
+
+(def ^:private max-domain-rows 16777216)
+
+(defn- overflow! []
+  (throw (ex-info "Promote column count to arbitrary precision" {::overflow true})))
+
+(defn- allocate-weights [n]
+  (let [p (cpp/calloc (cpp/size_t n) 8)]
+    (when (cpp/== p cpp/nullptr)
+      (throw (ex-info "Cannot allocate join weights" {:rows n})))
+    (cpp/box (cpp/cast (:* int64_t) p))))
+
+(defn- release-weights! [pointer]
+  (cpp/free (cpp/unbox (:* int64_t) pointer))
+  nil)
+
+(defn- node-mask [node columns]
+  (let [mask (masks/allocate node 1)]
+    (try
+      (doseq [a (:attrs node)]
+        (masks/presence! mask (get columns a) false))
+      (doseq [predicate (:filters node)]
+        (when (masks/nonempty? mask)
+          (tree/restrict! mask columns predicate)))
+      mask
+      (catch cpp/jank.runtime.object_ref e (masks/release! mask) (throw e)))))
+
+(defn- empty-node? [node] (> (:lo node) (:hi node)))
+
+(defn- children [graph nodes alias parent]
+  (sort-by (fn [{:keys [other]}] (masks/size (get nodes other)))
+           (remove #(= parent (:other %)) (get graph alias))))
+
+(defmacro ^:private multiply-cell! [target-ptr i weight]
+  `(let [at# (cpp/+ ~target-ptr ~i)]
+     (when (cpp/javelin_count_tree.multiply (cpp/aget ~target-ptr ~i) ~weight at#)
+       (overflow!))))
+
+(defmacro ^:private ref-rows [[i ref] from col & body]
+  (let [emit (fn [width type]
+               `(let [raw# (cpp/unbox (:* char) (get-in ~col [:values :ptr]))
+                      values# (cpp/+ raw# (cpp/long (* ~width (- (:lo ~from) (:lo ~col)))))
+                      mask# (cpp/unbox (:* char) (:ptr ~from))]
+                  (masks/active-rows [~i (masks/size ~from)] mask#
+                    (let [slot# (~type)]
+                      (cpp/memcpy (cpp/& slot#) (cpp/+ values# (cpp/* ~i ~width)) ~width)
+                      (let [~ref (cpp/uint64_t slot#)] ~@body nil)))))]
+    `(if (= 4 (:width ~col))
+       ~(emit 4 'cpp/uint32_t)
+       ~(emit 8 'cpp/int64_t))))
+
+(defn- gather-weights! [parent weights col child child-weights]
+  (let [p (cpp/unbox (:* int64_t) weights)
+        c (cpp/unbox (:* int64_t) child-weights)
+        active (cpp/unbox (:* char) (:ptr parent))
+        base (cpp/uint64_t (:lo child))
+        n (cpp/uint64_t (masks/size child))]
+    (ref-rows [i ref] parent col
+      (let [index (cpp/- ref base)
+            factor (if (cpp/< index n) (cpp/aget c index) (cpp/int64_t 0))]
+        (multiply-cell! p i factor)
+        (cpp/= (cpp/aget active i) (cpp/!= 0 (cpp/aget p i)))))))
+
+(defn- scatter-sums! [child child-weights col parent sums]
+  (let [c (cpp/unbox (:* int64_t) child-weights)
+        out (cpp/unbox (:* int64_t) sums)
+        base (cpp/uint64_t (:lo parent))
+        n (cpp/uint64_t (masks/size parent))]
+    (ref-rows [i ref] child col
+      (let [index (cpp/- ref base)]
+        (when (cpp/< index n)
+          (let [spot (cpp/+ out index)]
+            (when (cpp/javelin_count_tree.add (cpp/aget out index) (cpp/aget c i) spot)
+              (overflow!))))))))
+
+(defn- multiply-sums! [parent weights sums]
+  (let [p (cpp/unbox (:* int64_t) weights)
+        factor (cpp/unbox (:* int64_t) sums)
+        active (cpp/unbox (:* char) (:ptr parent))]
+    (masks/active-rows [i (masks/size parent)] active
+      (multiply-cell! p i (cpp/aget factor i))
+      (cpp/= (cpp/aget active i) (cpp/!= 0 (cpp/aget p i))))))
+
+(defn- absorb! [parent weights child child-weights col out?]
+  (if out?
+    (gather-weights! parent weights col child child-weights)
+    (let [sums (allocate-weights (masks/size parent))]
+      (try
+        (scatter-sums! child child-weights col parent sums)
+        (multiply-sums! parent weights sums)
+        (finally (release-weights! sums))))))
+
+(defn- initialize-weights! [mask weights]
+  (let [p (cpp/unbox (:* int64_t) weights)
+        active (cpp/unbox (:* char) (:ptr mask))]
+    (masks/active-rows [i (masks/size mask)] active
+      (cpp/= (cpp/aget p i) (cpp/int64_t 1)))))
+
+(defn- weights-total [mask weights]
+  (let [p (cpp/unbox (:* int64_t) weights)
+        active (cpp/unbox (:* char) (:ptr mask))
+        total (cpp/int64_t 0)]
+    (masks/active-rows [i (masks/size mask)] active
+      (when (cpp/javelin_count_tree.add total (cpp/aget p i) (cpp/& total))
+        (overflow!)))
+    total))
+
+(defn- with-weights [{:keys [nodes graph columns] :as context} alias parent consume]
+  (let [mask (node-mask (get nodes alias) columns)]
+    (try
+      (let [weights (allocate-weights (masks/size mask))]
+        (try
+          (initialize-weights! mask weights)
+          (doseq [{:keys [other attr out?]} (children graph nodes alias parent)]
+            (when (masks/nonempty? mask)
+              (with-weights context other alias
+                (fn [child child-weights]
+                  (absorb! mask weights child child-weights (get columns attr) out?)))))
+          (consume mask weights)
+          (finally (release-weights! weights))))
+      (finally (masks/release! mask)))))
+
+(defn- one-per-candidate [node columns]
+  (let [mask (node-mask node columns)]
+    (try
+      (let [active (cpp/unbox (:* char) (:ptr mask))
+            result (volatile! (transient {}))]
+        (masks/active-rows [i (masks/size mask)] active
+          (vswap! result assoc! (+ (:lo mask) i) 1))
+        (persistent! @result))
+      (finally (masks/release! mask)))))
+
+(defn- big-weights [db {:keys [nodes graph columns] :as context} alias parent]
+  (reduce (fn [weights {:keys [other attr out?]}]
+            (if (empty? weights)
+              (reduced weights)
+              (let [child (big-weights db context other alias)
+                    factors (if out? child
+                                (reduce-kv (fn [sums e n]
+                                             (update sums (columns/probe db attr e) (fnil +' 0) n))
+                                           {} child))]
+                (persistent!
+                  (reduce-kv (fn [out e n]
+                               (let [key (if out? (columns/probe db attr e) e)
+                                     factor (get factors key)]
+                                 (if factor (assoc! out e (*' n factor)) out)))
+                             (transient {}) weights)))))
+          (one-per-candidate (get nodes alias) columns)
+          (children graph nodes alias parent)))
+
+(defn run
+  "Count a supported typed-column tree, or return nil for general execution."
+  [form db]
+  (when-let [shape (plan/count-plan form db)]
+    (columns/with-read db
+      (fn []
+        (let [real (remove :synthetic? (vals (:nodes shape)))]
+          (cond
+            (some empty-node? real) 0
+
+            ;; ref-bounds scans a full reference column. Check those source
+            ;; spans before resolving synthetic domains, then cap the total.
+            (and (<= (reduce +' 0 (map masks/size real)) max-domain-rows)
+                 (every? #(<= (masks/size (get-in db [:columns (second %)])) max-domain-rows)
+                         (:edges shape)))
+            (let [{:keys [nodes graph] :as context} (tree/bounded-tree db shape)]
+              (cond
+                (some empty-node? (vals nodes)) 0
+                (and (every? #(pos? (:lo %)) (vals nodes))
+                     (<= (reduce +' 0 (map masks/size (vals nodes))) max-domain-rows))
+                (let [root (first (sort-by (fn [node] [(- (count (get graph node)))
+                                                     (masks/size (get nodes node)) (str node)])
+                                           (keys nodes)))]
+                  (try
+                    (with-weights context root nil weights-total)
+                    (catch cpp/jank.runtime.object_ref e
+                      (if (::overflow (ex-data e))
+                        (reduce +' 0 (vals (big-weights db context root nil)))
+                        (throw e)))))
+                :else nil))
+
+            :else nil))))))

@@ -8,6 +8,7 @@
             [javelin.index :as index]
             [javelin.kv :as kv]
             [javelin.query :as query]
+            [javelin.query.count-tree :as count-tree]
             [javelin.query.reduce-tree :as tree]
             [javelin.remote-client :as remote]
             [javelin.search :as search-engine]
@@ -331,9 +332,10 @@
 (defn count-query [form & inputs]
   (if (remote/view? (first inputs))
     (remote/call! (first inputs) :count-query form (vec (rest inputs)))
-    (if-let [result (column-minima form inputs)]
-      (count result)
-      (apply query/count-query form (query/map-sources form source inputs)))))
+    (or (when (and (= 1 (count inputs)) (:columns (first inputs)) (:state (first inputs)))
+          (count-tree/run form (checked (first inputs))))
+        (when-let [result (column-minima form inputs)] (count result))
+        (apply query/count-query form (query/map-sources form source inputs)))))
 
 (defn explain [options form & inputs]
   (if (remote/view? (first inputs))

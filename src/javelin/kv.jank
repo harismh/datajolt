@@ -1,7 +1,8 @@
 (ns javelin.kv
   "Embedded key/value environments backed by named DLMDB databases."
   (:refer-clojure :exclude [sync])
-  (:require [javelin.edn :as edn]
+  (:require [javelin.int64 :as int64]
+            [javelin.edn :as edn]
             [javelin.lmdb :as lmdb]
             [javelin.wal :as wal]
             [javelin.writer :as writer]
@@ -49,7 +50,7 @@
   (- (reduce (fn [n ch] (+ (* n 10) (str/index-of "0123456789" ch))) 0N s)
      9223372036854775808N))
 (defn- ordered-long [x]
-  (when-not (and (integer? x) (<= -9223372036854775808 x 9223372036854775807))
+  (when-not (int64/fits? x)
     (fail "Expected a signed 64-bit integer KV key" {:value x}))
   x)
 (defn- ordered-double [x]
@@ -58,7 +59,7 @@
         bits (cpp/int64_t)]
     (cpp/memcpy (cpp/& bits) (cpp/& n) 8)
     (if (neg? x) (bit-not (long bits))
-        (bit-xor (long bits) -9223372036854775808))))
+        (bit-xor (long bits) int64/minimum))))
 (defn- scalar-type [x]
   (cond (string? x) :string (keyword? x) :keyword (symbol? x) :symbol
         (boolean? x) :boolean (integer? x) :long (number? x) :double
@@ -92,7 +93,7 @@
     (:long :id) (decode-long (subs key 1))
     :double (let [ordered (reduce (fn [n ch] (bit-or (bit-shift-left n 4) (hex-value ch)))
                                   0 (subs key 1))
-                  bits (if (neg? ordered) (bit-xor ordered -9223372036854775808)
+                  bits (if (neg? ordered) (bit-xor ordered int64/minimum)
                            (bit-not ordered))
                   raw (cpp/int64_t bits)
                   value (cpp/double)]
@@ -116,7 +117,7 @@
   (when (nil? x) (fail "KV value is nil" {}))
   (let [ok? (case type
               :data true :string (string? x) :keyword (keyword? x) :symbol (symbol? x)
-              :boolean (boolean? x) :long (and (integer? x) (<= -9223372036854775808 x 9223372036854775807))
+              :boolean (boolean? x) :long (int64/fits? x)
               :id (and (integer? x) (<= 0 x 9223372036854775807))
               :double (and (number? x) (not (cpp/std.isnan (cpp/double x))))
               :int (and (integer? x) (<= -2147483648 x 2147483647))

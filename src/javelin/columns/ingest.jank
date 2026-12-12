@@ -2,7 +2,8 @@
   "Encode an ordinary datom stream once, then build an immutable column directory."
   (:include "filesystem" "cstring")
   (:require [javelin.columns :as columns]
-            [javelin.columns.io :as io]))
+            [javelin.columns.io :as io]
+            [javelin.int64 :as int64]))
 
 (defn- write-int! [out n width]
   (let [file (cpp/unbox (:* FILE) out)]
@@ -13,7 +14,7 @@
         (recur (dec i))))))
 
 (defn- write-long! [out n]
-  (io/check (and (integer? n) (<= -9223372036854775808 n 9223372036854775807))
+  (io/check (int64/fits? n)
             "Expected a signed 64-bit integer" {:value n})
   (write-int! out n 8))
 

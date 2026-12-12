@@ -182,7 +182,7 @@ column admission.
 | --- | --- |
 | Import | [Ingestion](../../src/javelin/columns/ingest.jank) encodes datoms as a fact stream. [`javelin.columns`](../../src/javelin/columns.jank) defines the layout, imports the stream in two passes and opens immutable snapshots. |
 | Column access | The [query source](../../src/javelin/columns/source.jank) provides scans, postings and cardinality estimates. [Transactional reads](../../src/javelin/columns/transactional.jank) borrow column groups from DLMDB and apply [overlays](../../src/javelin/columns/overlay.jank) for later writes. |
-| Datalog | The [general evaluator](../../src/javelin/query.jank) handles input bindings, rules, expressions, joins, aggregates, ordering, windows, pull and projected counts. The [tree planner](../../src/javelin/query/semijoin.jank) recognizes eligible minimum queries by structure. [Semijoin reduction](../../src/javelin/query/reduce_tree.jank) prunes candidates in both directions and computes minima without producing the full join. |
+| Datalog | The [general evaluator](../../src/javelin/query.jank) handles input bindings, rules, expressions, joins, aggregates, ordering, windows, pull and projected counts. On typed columns the [tree planner](../../src/javelin/query/semijoin.jank) can compute [minima](../../src/javelin/query/reduce_tree.jank) and [join counts](../../src/javelin/query/count_tree.jank) without producing the full join. |
 | Search | [Datalog search](../../src/javelin/search.jank) evaluates documents and text against the snapshot and uses exact float32 squared L2 for vectors. The [standalone lexical engine](../../src/javelin/search/lexical.jank) persists term postings in named KV databases. |
 | Data operations | [Transactions](../../src/javelin/transaction.jank), [pull](../../src/javelin/pull.jank), [document operations](../../src/javelin/idoc.jank) and [text ranking](../../src/javelin/search/ranked_text.jank) run directly in jank. |
 | Native interop | [DLMDB](../../src/javelin/lmdb.jank), [file mapping](../../src/javelin/columns/io.jank) and [journal I/O](../../src/javelin/wal_file.jank) use jank's C and C++ interop. The small raw adapters expose platform constants, errno and atomic publication. |
@@ -214,5 +214,6 @@ python3 test/jank/job.py --jvm-root ../datalevin --corpus target/jank/fixture.ed
 script/test-jank --job-corpus target/jank/fixture.edn
 ```
 
-For the full IMDb snapshot and the five-engine charts, see the
-[benchmark guide](../../benchmarks/JOB-bench/README.md).
+The [JOB guide](../../benchmarks/JOB-bench/README.md) covers the full IMDb
+snapshot and the five-engine charts. The [STATS-CEB guide](../../benchmarks/stats-ceb/README.md)
+shows how to verify all 146 join counts against the published answers.

@@ -1,6 +1,8 @@
 (ns javelin.query.semijoin
-  "Recognize column queries whose minima can be reduced on a tree of entity aliases."
-  (:require [clojure.set :as set]
+  "Recognize typed column queries whose minima or full join counts can be
+  reduced on a tree of entity aliases and shared reference keys."
+  (:require [javelin.int64 :as int64]
+            [clojure.set :as set]
             [javelin.query.expression :as expr]))
 
 (defn- decline []
@@ -8,7 +10,7 @@
 
 (def ^:private query-sections #{:find :where :in})
 
-(defn- query-sections-of [form]
+(defn- query-sections-of [form operation]
   (let [query (cond
                 (map? form) form
                 (sequential? form)
@@ -24,7 +26,8 @@
                          [{} nil] form))
                 :else (decline))]
     (when-not (and (every? query-sections (keys query))
-                   (sequential? (:find query)) (seq (:find query))
+                   (or (and (= operation :count) (not (contains? query :find)))
+                       (and (sequential? (:find query)) (seq (:find query))))
                    (sequential? (:where query)) (seq (:where query))
                    (or (not (contains? query :in)) (= '[$] (:in query))))
       (decline))
@@ -40,7 +43,7 @@
 (defn- literal-of-type? [type value]
   (case type
     "s" (string? value)
-    "l" (and (integer? value) (<= -9223372036854775808 value 9223372036854775807))
+    "l" (int64/fits? value)
     "r" (and (integer? value) (<= 1 value 9223372036854775807))
     false))
 
@@ -209,15 +212,22 @@
                (recur (conj visited node) (into (pop pending) (get adjacency node))))
              (= (count nodes) (count visited)))))))
 
-(defn- compile-plan [form columns]
-  (let [{:keys [find where]} (query-sections-of form)
+(defn- compile-plan [form columns operation]
+  (let [{:keys [find where]} (query-sections-of form operation)
         patterns (filterv positive-pattern? where)
         indexed (index-patterns columns patterns)
         {:keys [attrs]} indexed
         {:keys [edges synthetic]} (make-edges indexed)
         {:keys [optional] expr-filters :filters}
         (lower-expressions columns indexed (remove positive-pattern? where))
-        projections (minima find indexed optional)
+        projections (if (= operation :minima)
+                      (minima find indexed optional)
+                      (do
+                        (when (or (seq optional)
+                                  (and find (not (and (= (count find) (count attrs))
+                                                      (= (set find) (set (keys attrs)))))))
+                          (decline))
+                        nil))
         filters (merge-with into (:filters indexed) expr-filters)
         nodes (into (zipmap synthetic (repeat {:lo 1 :hi nil :attrs #{} :filters [] :synthetic? true}))
                     (map (fn [[entity required]]
@@ -227,11 +237,19 @@
     (when-not (and (seq nodes) (connected-tree? nodes edges)) (decline))
     {:nodes nodes :edges edges :minima projections}))
 
+(defn- typed-plan [form database operation]
+  (when-let [columns (:columns database)]
+    (try
+      (compile-plan form columns operation)
+      (catch cpp/jank.runtime.object_ref e
+        (when-not (::unsupported (ex-data e)) (throw e))))))
+
 (defn plan
   "Return a scalar minima semijoin tree for a supported typed column query."
   [form database]
-  (when-let [columns (:columns database)]
-    (try
-      (compile-plan form columns)
-      (catch cpp/jank.runtime.object_ref e
-        (when-not (::unsupported (ex-data e)) (throw e))))))
+  (typed-plan form database :minima))
+
+(defn count-plan
+  "Return a weighted join tree for a complete subject projection or where-only query."
+  [form database]
+  (typed-plan form database :count))

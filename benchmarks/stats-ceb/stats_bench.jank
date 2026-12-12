@@ -1,0 +1,33 @@
+(ns stats-bench
+  "Time the public count API against a read-only STATS-CEB snapshot."
+  (:include "time.h" "cstdio")
+  (:require [javelin.core :as d]
+            [javelin.edn :as edn]))
+
+(defn- nanos []
+  (let [ts (cpp/timespec)]
+    (when-not (cpp/== 0 (cpp/clock_gettime cpp/CLOCK_MONOTONIC (cpp/& ts)))
+      (throw (ex-info "Cannot read monotonic clock" {})))
+    (long (cpp/+ (cpp/* (cpp/int64_t (.-tv_sec ts)) 1000000000) (.-tv_nsec ts)))))
+
+(defn- emit! [line]
+  (println line)
+  (cpp/fflush cpp/nullptr))
+
+(defn -main [dir first-id]
+  (let [forms (edn/read-string (slurp (str dir "/queries.edn")))
+        resume (edn/read-string first-id)
+        db (d/open-column-db (str dir "/columns"))]
+    (try
+      (emit! (str "ready " (:count db)))
+      (doseq [{:keys [id query expected-count]} forms :when (>= id resume)]
+        ;; The driver starts its deadline here and can resume at the next id.
+        (emit! (str "start " id))
+        (let [start (nanos)
+              actual (d/count-query query db)
+              elapsed (long (cpp/- (cpp/int64_t (nanos)) (cpp/int64_t start)))]
+          (when-not (= expected-count actual)
+            (throw (ex-info "Incorrect STATS-CEB count"
+                            {:id id :expected expected-count :actual actual})))
+          (emit! (str "count " id " " actual " " elapsed))))
+      (finally (d/close-db db)))))

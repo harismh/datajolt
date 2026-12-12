@@ -1,0 +1,26 @@
+#!/bin/sh
+# Compile the benchmark with the same options for each Javelin source tree.
+set -eu
+root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+build="$root/target/jank"
+case "${1:-}" in
+  job)       module=job-bench;   bench="$root/benchmarks/JOB-bench/jank" ;;
+  stats-ceb) module=stats-bench; bench="$root/benchmarks/stats-ceb" ;;
+  *) echo "Usage: $0 job|stats-ceb [source-directory [target-directory]]" >&2; exit 2 ;;
+esac
+src=${2:-"$root/src"}
+target=${3:-"$build/$1"}
+include=${DLMDB_INCLUDE_DIR:-"$build/dlmdb/libraries/liblmdb"}
+libdir="$build"
+if [ -n "${DLMDB_LIBRARY:-}" ]; then
+  libdir=$(dirname -- "$DLMDB_LIBRARY")
+fi
+export XDG_CACHE_HOME=${JANK_CACHE_HOME:-"$build/cache"}
+# Changing a macro does not invalidate its already compiled callers in 0.1-alpha.
+# Give each source revision a separate object directory.
+sources=$(cat "$src"/javelin/*.jank "$src"/javelin/*/*.jank "$bench"/*.jank \
+  | cksum | awk '{print $1 "-" $2}')
+exec "${JANK:-jank}" -O 3 --module-path "$src:$bench" \
+  --target-dir "$target" --build-dir "$target/_cache/$sources" \
+  -I "$include" -L "$libdir" -l dlmdb -l z \
+  --name "$module" compile "$module"

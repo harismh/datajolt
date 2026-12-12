@@ -1,7 +1,8 @@
 (ns javelin.index
   "The embedded AVE encoding, ordered by unsigned UTF-8 bytes."
   (:include "cstring")
-  (:require [javelin.edn :as edn]
+  (:require [javelin.int64 :as int64]
+            [javelin.edn :as edn]
             [javelin.lmdb :as lmdb]))
 
 (def ^:private digits "0123456789abcdef")
@@ -32,7 +33,7 @@
         bits (cpp/int64_t)]
     (cpp/memcpy (cpp/& bits) (cpp/& n) 8)
     (let [b (if (neg? v) (bit-not (long bits))
-                (bit-xor (long bits) (- -9223372036854775807 1)))]
+                (bit-xor (long bits) int64/minimum))]
       (apply str (map #(nth digits (bit-and 15 (bit-shift-right b %))) (range 60 -1 -4))))))
 
 (defn- component [v]

@@ -8,7 +8,8 @@
   without upserting a new entity. Some
   forward lookup refs to future transaction forms are unsupported. Conflicting
   identities or explicit EIDs fail the whole transaction."
-  (:require [javelin.edn :as edn]
+  (:require [javelin.int64 :as int64]
+            [javelin.edn :as edn]
             [javelin.idoc :as idoc]))
 
 (defn- invalid [message form] (throw (ex-info message {:form form})))
@@ -128,7 +129,7 @@
     :db.type/boolean (boolean? v)
     :db.type/keyword (edn-keyword? v)
     :db.type/double (and (double? v) (not (cpp/std.isnan (cpp/double v))))
-    :db.type/long (and (integer? v) (<= -9223372036854775808 v 9223372036854775807))
+    :db.type/long (int64/fits? v)
     :db.type/ref (eid? v)
     :db.type/instant (inst? v)
     :db.type/tuple (vector? v)

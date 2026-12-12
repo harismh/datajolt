@@ -77,12 +77,25 @@ once reduced the median from 5.087 s to 4.657 s. Checking four reference
 IDs at a time on dense columns brought it to **4.090 s**. The combined
 build took **19.6% less time** than the baseline in the same experiment.
 
+## Performance on STATS-CEB
+
+Javelin ran all **146 queries** in [STATS-CEB](benchmarks/stats-ceb/README.md)
+in **0.565 seconds** at the median of eight passes. All 1,168 timed counts
+matched the published answers. The previous engine finished 28 queries
+within the [eight-second limit](benchmarks/stats-ceb/README.md#results).
+
+The dataset has 1,029,842 rows across eight tables. Query 58 joins six
+of them and counts **17,849,233,970 combinations**. By counting matches
+on each branch of the join tree, Javelin computed that total in a median
+of **5.65 ms**.
+
 ## How Javelin works
 
 An ordinary [connection](src/javelin/store.jank) keeps entity and attribute
 maps in memory. Calling `d/db` checks for new commits and returns an immutable
 snapshot. For large, read-only queries, Javelin can read typed columns
-directly from a DLMDB transaction. JOB uses this second path.
+directly from a DLMDB transaction, as JOB does. STATS-CEB reads the same
+column format from memory-mapped files.
 
 ### Typed column importer
 
@@ -120,8 +133,8 @@ the base and replacement records as it scans.
 
 The [general evaluator](src/javelin/query.jank) uses bound variables and
 estimated match counts to pick the next clause. For typed columns, the
-[planner](src/javelin/query/semijoin.jank) recognizes a more specific case
-where the references form a tree and the query asks for one or more minima.
+[planner](src/javelin/query/semijoin.jank) recognizes queries where the
+references form a tree. The result determines how it evaluates that tree.
 
 Given a typed snapshot `db`, this query finds the alphabetically first title
 among films with both an actor credit and a director credit.
@@ -148,8 +161,18 @@ different row.
 
 On large branches the reducer applies cheap numeric comparisons early and
 delays [text filters](src/javelin/query/text_scan.jank) until joins have
-narrowed the candidates. Unsupported query shapes fall back to the general
-evaluator, where large joins can use substantially more memory.
+narrowed the candidates.
+
+Change the projection to `:find ?film ?a ?d` and call `d/count-query`.
+The [count executor](src/javelin/query/count_tree.jank) multiplies the
+number of actor credits by the number of director credits for each film
+and sums across films. The example contributes 20 × 2 = 40 without
+allocating 40 pairs.
+
+This works when `:find` lists every entity variable or the query has only
+a `:where` clause. Projecting only `?film` requires distinct results.
+That query and other unsupported shapes use the general evaluator, where
+large joins can require substantially more memory.
 
 ### Search
 
@@ -191,12 +214,12 @@ a trusted local machine.
 
 ### Benchmarks
 
-[JOB](benchmarks/JOB-bench/README.md) is the only full benchmark suite
-currently runnable in Javelin. It measures read-only joins over imported
-columns. The other 13 suites in [Datalevin at `fc56446e`](https://github.com/datalevin/datalevin/tree/fc56446e29e0384e4ce5e373c29b6c524c263255/benchmarks)
+[JOB](benchmarks/JOB-bench/README.md) and
+[STATS-CEB](benchmarks/stats-ceb/README.md) exercise read-only joins
+over imported columns. The other 12 suites in [Datalevin at `fc56446e`](https://github.com/datalevin/datalevin/tree/fc56446e29e0384e4ce5e373c29b6c524c263255/benchmarks)
 still need jank runners and result checks.
 
-- **Joins and analytics** — STATS-CEB, TPC-H and the TPC-DS-derived DSB workload.
+- **Joins and analytics** — TPC-H and the TPC-DS-derived DSB workload.
 - **Graph queries and rules** — LDBC SNB interactive reads, OpenRuleBench,
   Math Genealogy and DataScript.
 - **Writes and concurrency** — Write, YCSB-style workloads and the
@@ -236,7 +259,7 @@ local clients only.
 
 The goal is to **compile repeated Datalog queries directly into jank**.
 The [semijoin planner](src/javelin/query/semijoin.jank) already represents
-joins, filters and minima as data. A compiler could use the schema and
+joins, filters and projections as data. A compiler could use the schema and
 column layout to turn that plan into ordinary jank forms. Those forms
 would serve as the intermediate representation. `d/explain` could show
 the plan and the generated jank code side by side.
@@ -282,10 +305,9 @@ would tell us how many calls it takes to recover that cost.
   would also allow one scan to find incoming references across attributes.
 - **Multiple values and aggregates.** Packed values and per-entity offsets
   would let the compiler generate loops over `:db.cardinality/many`.
-  For counts, sums and grouped results, the planner must decide which
-  combinations contribute. The [film title query](#query-planner) only
-  tests whether both credits exist. Counting distinct actor–director pairs
-  must account for all 40 combinations.
+  For sums and grouped results, generated code could reuse the branch
+  counts from the [film example](#query-planner) to weight each film's
+  contribution. Projecting fewer variables may require deduplication.
 - **Overlays and compaction.** Tracking [changes](src/javelin/columns/overlay.jank)
   by block would let generated code scan unchanged blocks directly
   and merge updates only where needed. Compaction would fold changes into
@@ -317,5 +339,8 @@ column imports, server configuration and current limits. Run
 - Viktor Leis and coauthors introduced the
   [Join Order Benchmark](https://github.com/gregrahn/join-order-benchmark)
   in [How Good Are Query Optimizers, Really?](https://www.vldb.org/pvldb/vol9/p204-leis.pdf).
+- The [STATS-CEB authors](https://github.com/Nathaniel-Han/End-to-End-CardEst-Benchmark/tree/670cb8d4bf4cbfa32f94fdf17f33973d3fd67d1b)
+  published the simplified dataset, SQL queries and reference counts.
+  Javelin adapts [Datalevin's translation to Datalog](https://github.com/datalevin/datalevin/blob/fc56446e29e0384e4ce5e373c29b6c524c263255/benchmarks/stats-ceb/scripts/prepare.py).
 
 [Eclipse Public License 2.0](LICENSE)
