@@ -10,25 +10,25 @@ query engine run in jank and access storage through the DLMDB C API.
 
 ## Performance on IMDb
 
-Javelin ran all **113 queries in 5.035 seconds** on the IMDb Join Order
-Benchmark (JOB) over **277,878,454 facts**. The jank build took **20.7% less
-time** and used **27.6% less peak physical memory** than the archived Jolt
+Javelin ran all **113 queries in 4.090 seconds** on the IMDb Join Order
+Benchmark (JOB) over **277,878,454 facts**. The jank build took **35.5% less
+time** and used **27.4% less peak physical memory** than the archived Jolt
 build. All 904 timed answers across eight jank runs matched the reference.
 
 | Engine | Suite time | Peak physical footprint | Peak RSS |
 | --- | ---: | ---: | ---: |
-| **Javelin on jank 0.1-alpha** | **5.035 s** | **201.1 MiB** | **2.480 GiB** |
+| **Javelin on jank 0.1-alpha** | **4.090 s** | **201.9 MiB** | **2.481 GiB** |
 | Jolt `b4480dfc` | 6.346 s | 278.0 MiB | 2.768 GiB |
 | JVM Datalevin `fc56446e` | 49.081 s | 2,446.0 MiB | 7.347 GiB |
 | PostgreSQL 18.6 | 172.430 s | 999.8 MiB | 0.978 GiB |
 | SQLite 3.51.1 | ≥ 846.094 s | 115.7 MiB | 1.006 GiB |
 
-![Query time by IMDb query family for jank, Jolt, JVM Datalevin, PostgreSQL and SQLite](benchmarks/JOB-bench/results/2026-12-12-jank/job-family-latency.svg)
+![Query time by IMDb query family for jank, Jolt, JVM Datalevin, PostgreSQL and SQLite](benchmarks/JOB-bench/results/2026-12-12-jank-simd/job-family-latency.svg)
 
-[All 113 queries](benchmarks/JOB-bench/results/2026-12-12-jank/job-query-latency.svg) ·
-[Per-query timings](benchmarks/JOB-bench/results/2026-12-12-jank/per-query.csv) ·
-[Memory samples](benchmarks/JOB-bench/results/2026-12-12-jank/memory-samples.csv) ·
-[Method and reproduction](benchmarks/JOB-bench/results/2026-12-12-jank/README.md)
+[All 113 queries](benchmarks/JOB-bench/results/2026-12-12-jank-simd/job-query-latency.svg) ·
+[Per-query timings](benchmarks/JOB-bench/results/2026-12-12-jank-simd/per-query.csv) ·
+[Memory samples](benchmarks/JOB-bench/results/2026-12-12-jank-simd/memory-samples.csv) ·
+[Method and reproduction](benchmarks/JOB-bench/results/2026-12-12-jank-simd/README.md)
 
 All five engines ran on the same 14-core Apple M4 Pro with 24 GiB of RAM.
 The December 12, 2026 run measured jank and reused the other four results
@@ -50,11 +50,16 @@ server and workers. SQLite includes its JDBC host.
 The first jank build decoded text for movies that other joins would discard.
 Pruning candidates before reading strings, skipping empty ranges and checking
 UTF-8 byte lengths before comparing strings cut the suite median from
-**13.150 s to 5.035 s**. Query 5c alone fell from 404.5 ms to 22.4 ms.
+[13.150 s to 5.035 s](benchmarks/JOB-bench/results/2026-12-12-jank/README.md).
 
-The [per-query comparison](benchmarks/JOB-bench/results/2026-12-12-jank/tuning.csv)
-shows that jank beat Jolt on 70 of 113 queries. The largest remaining gap
-was query 10b, which took 71.2 ms on jank and 6.6 ms on Jolt.
+The [SIMD experiment](benchmarks/JOB-bench/results/2026-12-12-jank-simd/README.md)
+reran that build alongside two new versions. Checking 16 presence bits at
+once reduced the median from 5.087 s to 4.657 s. Checking four reference
+IDs at a time on dense columns brought it to **4.090 s**. The combined
+build took **19.6% less time** than the baseline in the same experiment.
+
+Javelin beat the archived Jolt build on 85 of 113 queries. The largest
+remaining gap was query 10b at 51.3 ms on jank and 6.6 ms on Jolt.
 
 ## How Javelin works
 
@@ -173,6 +178,7 @@ The jank port keeps the JVM and Jolt implementations available for comparison.
 | Dec 7, 14:40 | [`b4480dfc`](https://github.com/harismh/javelin/commit/b4480dfcdab43a7018a2003b0de02c887519c3bd) | Added reference summaries and bounded scans in the Jolt build measured above. |
 | Dec 7, 22:26 | [`8bac6fcc`](https://github.com/harismh/javelin/commit/8bac6fccb78af3571c8685e0bae024d5a45fdcf9) | Merged the Jolt port into `master`. |
 | Dec 12, 13:51 | [`acafa626`](https://github.com/harismh/javelin/commit/acafa6266b382eb0411b96e8023451a205d6f93f) | Ported the runtime, importer and column query engine to jank and published the five-engine comparison. |
+| Dec 12, 18:52 | [`d6e10405`](https://github.com/harismh/javelin/commit/d6e10405134f96fff78c4fb518bfa4cce8007aac) | Applied SIMD to presence filters and dense reference checks, cutting [median JOB time](benchmarks/JOB-bench/results/2026-12-12-jank-simd/README.md) from 5.087 s to 4.090 s. |
 
 ## What's next
 
@@ -257,6 +263,22 @@ to justify their storage and write costs on a specific workload.
   combinations of values contribute to each result. The film query only
   needs to establish that both credits exist. A query returning distinct
   actor–director pairs must preserve all 40 combinations in that example.
+
+### Compiling repeated queries with jank
+
+The [column planner](src/datajolt/query/semijoin.jank) already represents
+joins and filters as data. Following the approach behind
+[pgrust's Gravity engine](https://pgrust.com/blog/programming-at-light-speed/),
+we could lower that plan to a small, typed intermediate representation (IR)
+expressed as Lisp forms. The first experiment would generate jank code
+from those forms. For example, one loop could check for a release year,
+apply a cutoff and track the earliest qualifying year.
+
+For prepared queries, we could cache the compiled loop by plan shape and
+column layout, passing parameters and the current snapshot at execution.
+Benchmarking a hand-written loop alongside the existing SIMD executor
+would show how much time is left to save. Measuring compilation and repeat
+calls separately would tell us how many executions justify compiling.
 
 ## Run locally
 
