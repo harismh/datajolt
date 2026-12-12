@@ -1,12 +1,183 @@
-# Datajolt on jank
+<img align="right" src="logo-datajolt.png" width="100" alt="Datajolt logo">
 
-The [jank implementation](src/datalevin/core.jank) provides Datalog,
-transactions, named key-value databases, search, typed column queries and
-an authenticated loopback server.
-The [importer and query engine](src/datajolt) run in jank and call the
-DLMDB C library directly. The JVM and Jolt implementations remain available.
+# Datajolt
 
-On macOS, run these commands from the repository root.
+Datajolt is a native [jank](https://jank-lang.org/) port of
+[Datalevin](https://github.com/datalevin/datalevin), an embedded Datalog
+database. The [`datalevin.core` API](src/datalevin/core.jank) exposes
+transactions, queries, search and named key-value stores. The importer and
+query engine run in jank and access storage through the DLMDB C API.
+
+## Performance on IMDb
+
+Datajolt ran all **113 queries in 5.035 seconds** on the IMDb Join Order
+Benchmark (JOB) over **277,878,454 facts**. The jank build took **20.7% less
+time** and used **27.6% less peak physical memory** than the archived Jolt
+build. All 904 timed answers across eight jank runs matched the reference.
+
+| Engine | Suite time | Peak physical footprint | Peak RSS |
+| --- | ---: | ---: | ---: |
+| **Datajolt on jank 0.1-alpha** | **5.035 s** | **201.1 MiB** | **2.480 GiB** |
+| Jolt `b4480dfc` | 6.346 s | 278.0 MiB | 2.768 GiB |
+| JVM Datalevin `fc56446e` | 49.081 s | 2,446.0 MiB | 7.347 GiB |
+| PostgreSQL 18.6 | 172.430 s | 999.8 MiB | 0.978 GiB |
+| SQLite 3.51.1 | ≥ 846.094 s | 115.7 MiB | 1.006 GiB |
+
+![Query time by IMDb query family for jank, Jolt, JVM Datalevin, PostgreSQL and SQLite](benchmarks/JOB-bench/results/2026-12-12-jank/job-family-latency.svg)
+
+[All 113 queries](benchmarks/JOB-bench/results/2026-12-12-jank/job-query-latency.svg) ·
+[Per-query timings](benchmarks/JOB-bench/results/2026-12-12-jank/per-query.csv) ·
+[Memory samples](benchmarks/JOB-bench/results/2026-12-12-jank/memory-samples.csv) ·
+[Method and reproduction](benchmarks/JOB-bench/results/2026-12-12-jank/README.md)
+
+All five engines ran on the same 14-core Apple M4 Pro with 24 GiB of RAM.
+The December 12, 2026 run measured jank and reused the other four results
+from December 6–7. SQLite's total is a lower bound because nine queries hit
+the 60-second limit. Nine completed SQLite queries returned different
+answers under its default `LIKE` semantics.
+
+The jank time is the median of eight fresh processes with a warm file cache.
+Each timer covered the `d/q` call and collection of its result rows. Startup,
+opening the database and verifying answers fell outside the timer.
+
+Memory was sampled separately. The table shows the median peak for repeated
+runs. Physical footprint measures memory charged by macOS. Resident set size
+(RSS) also includes resident file mappings. PostgreSQL includes the client,
+server and workers. SQLite includes its JDBC host.
+
+### Where the time went
+
+The first jank build decoded text for movies that other joins would discard.
+Pruning candidates before reading strings, skipping empty ranges and checking
+UTF-8 byte lengths before comparing strings cut the suite median from
+**13.150 s to 5.035 s**. Query 5c alone fell from 404.5 ms to 22.4 ms.
+
+The [per-query comparison](benchmarks/JOB-bench/results/2026-12-12-jank/tuning.csv)
+shows that jank beat Jolt on 70 of 113 queries. The largest remaining gap
+was query 10b, which took 71.2 ms on jank and 6.6 ms on Jolt.
+
+## How Datajolt works
+
+An ordinary [connection](src/datajolt/store.jank) keeps entity and attribute
+maps in memory. Calling `d/db` checks for new commits and returns an immutable
+snapshot. For large, read-only queries, Datajolt can read typed columns
+directly from a DLMDB transaction. JOB uses this second path.
+
+### Typed column importer
+
+The [importer](src/datajolt/columns.jank) uses a schema to convert a stream of
+entity–attribute–value facts into columns. It accepts attributes with at most
+one value per entity.
+
+1. The first pass counts facts and finds each attribute's entity ID range.
+   References and pool offsets use 32 bits when they fit and 64 bits otherwise.
+2. The second pass writes fixed-width cells at positions relative to the
+   column's lowest entity ID. A presence bitmap distinguishes missing values
+   from zero and catches duplicates. Strings and pairs of integers live in
+   a shared pool.
+
+After validating the counts, the importer publishes the directory with an
+atomic rename. Applications can memory-map the files or load disjoint groups
+of attributes into [DLMDB](src/datajolt/transactional_columns.jank). As long
+as no ordinary writes have followed the import, `d/with-transactional-columns`
+borrows the column bytes for the lifetime of a read transaction. Collect
+results inside its callback.
+
+### Query planner
+
+The [general evaluator](src/datajolt/query.jank) uses bound variables and
+estimated match counts to pick the next clause. For typed columns, the
+[planner](src/datajolt/query/semijoin.jank) recognizes a more specific case
+where the references form a tree and the query asks for one or more minima.
+
+Given a typed snapshot `db`, this query finds the alphabetically first title
+among films with both an actor credit and a director credit.
+
+```clojure
+(require '[datalevin.core :as d])
+
+(d/q '[:find (min ?title)
+       :where [?film :movie/title ?title]
+              [?a :credit/movie ?film] [?a :credit/role "actor"]
+              [?d :credit/movie ?film] [?d :credit/role "director"]]
+     db)
+```
+
+A film with 20 actors and two directors has 40 matching pairs. The query
+only needs to know whether each kind of credit exists. The
+[semijoin reducer](src/datajolt/query/reduce_tree.jank) keeps a candidate mask
+for each entity variable. It removes films missing either credit and finds
+the minimum title among the survivors without building the pairs.
+
+When a query asks for values from several branches, a second pass carries
+restrictions back down just those branches. Each minimum can come from a
+different row.
+
+On large branches the reducer applies cheap numeric comparisons early and
+delays [text filters](src/datajolt/query/text_scan.jank) until joins have
+narrowed the candidates. Unsupported query shapes fall back to the general
+evaluator, where large joins can use substantially more memory.
+
+### Search
+
+[Datalog search](src/datajolt/search.jank) reads the same snapshot as the
+rest of the query. `idoc-match` checks structured documents, `fulltext`
+builds postings for the requested terms, and `vec-neighbors` ranks vectors
+by exact squared Euclidean distance using float32 components.
+
+For repeated text searches, the [standalone index](src/datajolt/search/lexical.jank)
+persists term-to-document postings in a named key-value database. Both text
+paths [rank documents](src/datalevin/jolt/ranked_text.cljc) by the number
+of matching terms, then by TF-IDF within each group.
+
+### Write-ahead journal
+
+With `{:wal? true}`, the [journal](src/datajolt/wal.jank) records each
+transaction's key-value mutations in a checksummed frame and calls `fsync`
+before DLMDB commits. DLMDB stores the last applied sequence number in the
+same transaction as the data.
+
+On reopen, recovery checks the sequence and checksums, replays complete
+frames beyond that marker and trims an incomplete final frame. One process
+owns the journal. It supports ordinary on-disk Datalog and key-value writes.
+Loading binary columns in bulk requires a store without journaling.
+
+### Loopback service
+
+The [server](src/datalevin/server.jank) listens on `127.0.0.1`. A
+[`dtlv://` client](src/datajolt/remote_client.jank) authenticates against a
+file that grants read and write access per user and store. Each session
+holds its snapshots and prepared queries on the server. Closing the session
+invalidates those handles.
+
+The [wire protocol](src/datajolt/remote_wire.jank) carries EDN in frames of
+up to 16 MiB. Credentials travel in clear text, so use the service only on
+a trusted local machine.
+
+## Major commits
+
+The first native implementation paired Jolt with a C++ column engine.
+The jank port keeps the JVM and Jolt implementations available for comparison.
+
+| December 2026 (JST) | Commit | Change |
+| --- | --- | --- |
+| Dec 6, 08:02 | [`50e4b87f`](https://github.com/harismh/datajolt/commit/50e4b87ff25880a019d7a4bc15a00a3643e1cf99) | Ran embedded transactions and indexed Datalog joins on Jolt. |
+| Dec 6, 09:43 | [`b6404cad`](https://github.com/harismh/datajolt/commit/b6404cada77af3ce913d86b36d3b7f080d6f37c2) | Added the C++ importer and aggregate queries over immutable columns. |
+| Dec 6, 09:51 | [`9bef30a2`](https://github.com/harismh/datajolt/commit/9bef30a2c76d5c90b5a730b90993c496cd57512d) | Replayed all 113 original JOB queries on the full IMDb data. |
+| Dec 6, 12:36 | [`84982b35`](https://github.com/harismh/datajolt/commit/84982b359b87cbd33a207aefaef5425b47e1875a) | Bounded intermediate results and added mixed-width column reads. |
+| Dec 6, 15:26 | [`0d752431`](https://github.com/harismh/datajolt/commit/0d752431caac84d89f4a83c793b9224771b84b83) | Added journal recovery for atomic key-value transactions. |
+| Dec 6, 15:33 | [`3a41f0d1`](https://github.com/harismh/datajolt/commit/3a41f0d1c863957f0c24bbf00204d6913cc13822) | Extended recovery to ordinary, explicit and bulk Datalog transactions. |
+| Dec 6, 15:42 | [`4539b8fd`](https://github.com/harismh/datajolt/commit/4539b8fddb0928c65381081c0e2f6975a29b7a2b) | Persisted lexical postings and ranked results from snapshots. |
+| Dec 6, 15:55 | [`48ce514f`](https://github.com/harismh/datajolt/commit/48ce514f72c629b4985e033f0a047ac09bd1e532) | Loaded typed IMDb columns into transactional DLMDB. |
+| Dec 6, 17:44 | [`336d40d1`](https://github.com/harismh/datajolt/commit/336d40d18ac4eee09e81651c29fad28fb0bfd2c2) | Added the authenticated loopback service. |
+| Dec 7, 14:40 | [`b4480dfc`](https://github.com/harismh/datajolt/commit/b4480dfcdab43a7018a2003b0de02c887519c3bd) | Added reference summaries and bounded scans in the Jolt build measured above. |
+| Dec 7, 22:26 | [`8bac6fcc`](https://github.com/harismh/datajolt/commit/8bac6fccb78af3571c8685e0bae024d5a45fdcf9) | Merged the Jolt port into Datajolt. |
+| Dec 12, 13:51 | [`acafa626`](https://github.com/harismh/datajolt/commit/acafa6266b382eb0411b96e8023451a205d6f93f) | Ported the runtime, importer and column query engine to jank and published the five-engine comparison. |
+
+## Run locally
+
+On Apple silicon with the macOS command line tools, run these commands from
+the repository root.
 
 ```sh
 brew install jank-lang/jank/jank
@@ -14,494 +185,8 @@ script/build-jank-dlmdb
 script/jank repl
 ```
 
-[Quickstart and compatibility](examples/jank/README.md) ·
-[Five-engine JOB charts and measurements](benchmarks/JOB-bench/results/2026-12-12-jank/README.md)
-
-## Datalevin
-
-<p align="center"><img src="logo.png" alt="datalevin logo"
-height="140"></img></p>
-<h1 align="center">Datalevin</h1>
-<p align="center"> 🧘 Simple, fast and versatile Datalog database for everyone
-💽 </p>
-<p align="center">
-<a href="https://central.sonatype.com/artifact/org.datalevin/datalevin-java"><img
-src="https://img.shields.io/maven-central/v/org.datalevin/datalevin-java.svg?color=success"
-alt="datalevin-java on maven central"></img></a>
-<a href="https://www.npmjs.com/package/datalevin-node"><img
-src="https://img.shields.io/npm/v/datalevin-node.svg?color=success"
-alt="datalevin-node on npm"></img></a>
-<a href="https://pypi.org/project/datalevin/"><img
-src="https://img.shields.io/pypi/v/datalevin.svg?color=success"
-alt="datalevin on pypi"></img></a>
-<a href="https://clojars.org/datalevin"><img
-src="https://img.shields.io/clojars/v/datalevin.svg?color=success"
-alt="datalevin on clojars"></img></a>
-<a
-href="https://github.com/datalevin/datalevin/blob/master/doc/install.md#babashka-pod"><img
-src="https://raw.githubusercontent.com/babashka/babashka/master/logo/badge.svg"
-alt="bb compatible"></img></a>
-</p>
-<p align="center">
-<a href="https://javadoc.io/doc/org.datalevin/datalevin-java/latest/"><img
-src="https://javadoc.io/badge2/org.datalevin/datalevin-java/javadoc.svg"
-alt="datalevin-java javadocs"></img></a>
-<a href="https://cljdoc.org/d/datalevin/datalevin"><img
-src="https://cljdoc.org/badge/datalevin/datalevin" alt="datalevin on
-cljdoc"></img></a>
-</p>
-
-> I love Datalog, why hasn't everyone used this already?
-
-**Datalevin** (/ˈdadə ˈlevən/, "levin" means "lightning") is a simple durable
-[Datalog](https://en.wikipedia.org/wiki/Datalog) database. Here's what a Datalog
-query looks like in Datalevin:
-
-```Clojure
-(d/q '[:find  ?name ?total
-       :in    $ ?year
-       :where [?sales :sales/year ?year]
-              [?sales :sales/total ?total]
-              [?sales :sales/customer ?customer]
-              [?customer :customers/name ?name]]
-      (d/db conn) 2026)
-```
-
-The [Jolt guide](examples/jolt/README.md) walks through the sales join on an embedded DLMDB store. The [native executor](src/native/README.md) implements indexed scans, joins, and aggregates. The [Jolt benchmarks](benchmarks/jolt/README.md) include replays against JVM results.
-
-## :question: Why
-
-The rationale is to have a simple, fast, versatile and open source Datalog query
-engine running on durable storage. An extensive discussion of the rationale is
-at https://datalevin.org/
-
-It is our observation that many developers prefer
-the flavor of Datalog popularized by [Datomic®](https://www.datomic.com) over
-any flavor of SQL, once they get to use it. Perhaps it is because Datalog is
-more declarative and composable than SQL, e.g. the automatic implicit joins seem
-to be its killer feature. In addition, the recursive rules feature of Datalog
-makes it suitable for [graph queries](benchmarks/LDBC-SNB-bench) and
-[deductive reasoning](benchmarks/openrulebench).
-
-The feature set of Datomic® may not be a good fit for some use cases. One thing
-that may [confuse some
-users](https://vvvvalvalval.github.io/posts/2017-07-08-Datomic-this-is-not-the-history-youre-looking-for.html)
-is its [temporal
-features](https://docs.datomic.com/cloud/whatis/data-model.html#time-model). To
-keep things simple and familiar, Datalevin behaves the same way as most other
-databases: when data are deleted, they are gone. Datalevin also follows the
-widely accepted principles of ACID, instead of introducing [unusual
-semantics](https://jepsen.io/analyses/datomic-pro-1.0.7075).
-
-In addition to support Datomic® flavor of Datalog query language, Datalevin has
-a [novel cost-based query optimizer](doc/query.md) with a much better query
-performance, which is competitive with SQL RDBMS such as
-[PostgreSQL and SQLite](benchmarks/JOB-bench) and graph databases such as
-[Neo4j](benchmarks/LDBC-SNB-bench).
-
-Datalevin provides robust ACID transaction features on the basis of [our
-fork](https://github.com/huahaiy/dlmdb) of
-[LMDB](https://en.wikipedia.org/wiki/Lightning_Memory-Mapped_Database), known
-for its high read performance. With built-in support for WAL and
-asynchronous transaction, Datalevin can also handle [write intensive
-workload](benchmarks/write-bench).
-
-Datalevin can store large document (< 2 GiB) and automatically build index by
-paths for JSON, EDN and Markdown [documents](doc/idoc.md), so it can be used as
-a document database, similar to MongoDB or PostgreSQL JSONB column.
-
-Datalevin supports [vector database](doc/vector.md) features by integrating an
-efficient SIMD accelerated vector indexing and search
-[library](https://github.com/unum-cloud/usearch). Datalevin has a [novel full-text search
-engine](doc/search.md) that has [competitive](benchmarks/search-bench) search
-performance.
-
-Datalevin is also AI-native. It ships with a built-in local [MCP
-server](doc/mcp.md). Datalevin supports in-DB embedding and text generation with
-built-in [llama.cpp](https://github.com/ggml-org/llama.cpp).
-
-Datalevin can be used as a fast key-value store for
-[EDN](https://en.wikipedia.org/wiki/Extensible_Data_Notation) data. The native
-EDN data capability of Datalevin should be beneficial for Clojure programs.
-
-Datalevin can be used as a library, embedded in applications to manage state,
-e.g. used like SQLite; or it can run in a networked
-[client/server](https://github.com/datalevin/datalevin/blob/master/doc/server.md)
-mode (default port is 8898) with a Raft consensus based high availability
-cluster configuration with full-fledged role-based access control (RBAC); or it
-can be used as a [babashka
-pod](https://github.com/babashka/pod-registry/blob/master/examples/datalevin.clj)
-for shell scripting.
-
-For embedded usage, [Java](examples/java/README.md),
-[Python](bindings/python/README.md), [Node.js](bindings/javascript/README.md)
-and [Clojure](https://cljdoc.org/d/datalevin/datalevin) are currently supported.
-
-More information about our vision and design decisions can be found in these
-resources in chronicle order:
-
-* Post [Datalevin 1.1.0: State-of-the-Art Performance Across Data Models](https://yyhh.org/blog/2026/09/datalevin-1-1-0-performance/)
-* Interview [Clojure Corner Interview with Huahai Yang](https://www.youtube.com/watch?v=1XMU5mdDj7I)
-* **Book [Datalevin: the Definite Guide to Logical and Intelligent Databases](https://datalevin.org/docs)**
-* Post [Triple Store, Triple Progress: Datalevin Posited for the Future](https://yyhh.org/blog/2026/01/triple-store-triple-progress-datalevin-posited-for-the-future/)
-* Post [Achieving High Throughput and Low Latency through Adaptive Asynchronous Transaction](https://yyhh.org/blog/2025/02/achieving-high-throughput-and-low-latency-through-adaptive-asynchronous-transaction/)
-* Post [Competing for the JOB with a Triplestore](https://yyhh.org/blog/2024/09/competing-for-the-job-with-a-triplestore/)
-* Post [If I had to Pick One: Datalevin](https://vimsical.notion.site/If-I-Had-To-Pick-One-Datalevin-be5c4b62cda342278a10a5e5cdc2206d)
-* Post [T-Wand: Beat Lucene in Less Than 600 Lines of Code](https://yyhh.org/blog/2021/11/t-wand-beat-lucene-in-less-than-600-lines-of-code/)
-* Presentation [2020 London Clojurians Meetup](https://youtu.be/-5SrIUK6k5g)
-
-## :truck: [Installation](doc/install.md)
-
-Datalevin is simple to add as a dependency to your project written in Java,
-Python, node.js or Clojure. There are also several other installation options.
-Please see details in [Installation Documentation](doc/install.md)
-
-## :green_book: Documentation
-
-The searchable [online user guide](https://datalevin.org) accepts
-user-submitted examples so practical usage patterns can be shared with the
-community.
-
-The [complete book is available in print and ebook
-formats](https://www.amazon.com/dp/B0H8X1QF2Q/). It includes five additional
-chapters on AI memory that are not part of the online guide.
-
-Please refer to the [Clojure API
-documentation](https://cljdoc.org/d/datalevin/datalevin) and
-[JavaDoc](https://javadoc.io/doc/org.datalevin/datalevin-java/latest/datalevin/package-summary.html)
-for API details.
-
-For source integration development, see the
-[federation adapter guide](../federation/doc/adapter-development.md), covering the current
-embedded query-source SPI, mapping examples, and adapter validation.
-
-## :tada: Quick Examples
-
-Datalevin is aimed to be a versatile database.
-
-### Use as a Datalog store
-
-Here is a simple Clojure code example using Datalevin:
-
-```clojure
-(require '[datalevin.core :as d])
-
-;; Define an optional schema.
-;; Note that pre-defined schema is optional, as Datalevin does schema-on-write.
-;; However, attributes requiring special handling need to be defined in schema,
-;; e.g. range query, many cardinality, uniqueness, reference type, etc.
-;; Similar to Datascript, Datalevin schemas differ from Datomic®:
-;; - The schema must be a map of maps, not a vector of maps.
-;; - It is not `transact`ed into the db but passed when acquiring connections.
-;; - Use `update-schema` to update the schema of an open connection to a DB.
-(def schema {:aka  {:db/cardinality :db.cardinality/many}
-             ;; :db/valueType is optional, if unspecified, the attribute will be
-             ;; treated as EDN blobs, and may not be optimal for range queries
-             :name {:db/valueType :db.type/string
-                    :db/unique    :db.unique/identity}})
-
-;; Create DB on disk and connect to it, assume write permission to create the dir
-(def conn (d/get-conn "/tmp/datalevin/mydb" schema))
-;; or if you have a Datalevin server running on myhost with default port 8898
-;; (def conn (d/get-conn "dtlv://myname:mypasswd@myhost/mydb" schema))
-
-;; Schema input patches existing attribute definitions: omitted properties are
-;; preserved. Use :db/retract as a property value to remove that property.
-;; Internal :db/aid values returned by d/schema are ignored in schema input.
-;; Property patches, value migrations, deletions, and renames commit atomically;
-;; repeating a completed deletion or rename is safe.
-;; (d/update-schema conn {:name {:db/unique :db/retract}})
-
-;; New idoc and vec attributes default to :db/noindex true, unless unique or
-;; explicitly declared with :db/noindex false. Existing attributes keep their
-;; indexing policy. Other types participate in AVE by default. For values read
-;; only through entity access or pull, declare :db/noindex true to omit AVE:
-;; (d/update-schema conn {:document/body {:db/valueType :db.type/string
-;;                                       :db/noindex true}})
-;; Query conditions on that attribute throw an error. To enable them later,
-;; atomically backfill AVE and remove :db/noindex, including on a remote DB:
-;; (d/index-attr conn :document/body)
-;; Unique and reference attributes cannot opt out. Directly changing
-;; :db/noindex on a populated attribute is rejected; use index-attr to enable it.
-
-;; Transact some data
-;; `:nation` is not defined in schema, so it will be treated as an EDN blob
-(d/transact! conn
-            [{:name "Frege", :db/id -1, :nation "France", :aka ["foo" "fred"]}
-             {:name "Peirce", :db/id -2, :nation "france"}
-             {:name "De Morgan", :db/id -3, :nation "English"}])
-
-;; Query the data
-(d/q '[:find ?nation
-       :in $ ?alias
-       :where
-       [?e :aka ?alias]
-       [?e :nation ?nation]]
-     (d/db conn)
-     "fred")
-;; => #{["France"]}
-
-;; Retract the name attribute of an entity
-(d/transact! conn [[:db/retract 1 :name "Frege"]])
-
-;; Pull the entity, now the name is gone
-(d/q '[:find (pull ?e [*])
-       :in $ ?alias
-       :where
-       [?e :aka ?alias]]
-     (d/db conn)
-     "fred")
-;; => ([{:db/id 1, :aka ["foo" "fred"], :nation "France"}])
-
-;; Close DB connection
-(d/close conn)
-```
-
-### Use as a key-value store
-
-Datalevin packages the underlying LMDB database as a convenient key-value store
-for EDN data.
-
-```clojure
-(require '[datalevin.core :as d])
-(import '[java.util Date])
-
-;; Open a key value DB on disk and get the DB handle
-(def db (d/open-kv "/tmp/datalevin/mykvdb"))
-;; or if you have a Datalevin server running on myhost with default port 8898
-;; (def db (d/open-kv "dtlv://myname:mypasswd@myhost/mykvdb" schema))
-
-;; Define some table (called "dbi", or sub-databases in LMDB) names
-(def misc-table "misc-test-table")
-(def date-table "date-test-table")
-
-;; Open the tables
-(d/open-dbi db misc-table)
-(d/open-dbi db date-table)
-
-;; Transact some data, a transaction can put data into multiple tables
-;; Optionally, data type can be specified to help with range query
-(d/transact-kv
-  db
-  [[:put misc-table :datalevin "Hello, world!"]
-   [:put misc-table 42 {:saying "So Long, and thanks for all the fish"
-                        :source "The Hitchhiker's Guide to the Galaxy"}]
-   [:put date-table #inst "1991-12-25" "USSR broke apart" :instant]
-   [:put date-table #inst "1989-11-09" "The fall of the Berlin Wall" :instant]])
-
-;; Get the value with the key
-(d/get-value db misc-table :datalevin)
-;; => "Hello, world!"
-(d/get-value db misc-table 42)
-;; => {:saying "So Long, and thanks for all the fish",
-;;     :source "The Hitchhiker's Guide to the Galaxy"}
-
-
-;; Range query, from unix epoch time to now
-(d/get-range db date-table [:closed (Date. 0) (Date.)] :instant)
-;; => [[#inst "1989-11-09T00:00:00.000-00:00" "The fall of the Berlin Wall"]
-;;     [#inst "1991-12-25T00:00:00.000-00:00" "USSR broke apart"]]
-
-;; This returns a PersistentVector - e.g. reads all data in JVM memory
-(d/get-range db misc-table [:all])
-;; => [[42 {:saying "So Long, and thanks for all the fish",
-;;          :source "The Hitchhiker's Guide to the Galaxy"}]
-;;     [:datalevin "Hello, world!"]]
-
-;; This allows you to iterate over all DB keys inside a transaction.
-;; You can perform writes inside the transaction.
-;; Avoid long-lived transactions. Read transactions prevent reuse of pages freed
-;; by newer write transactions, thus the database can grow quickly.
-;; Write transactions prevent other write transactions, since writes are serialized.
-(d/visit db misc-table
-            (fn [kv]
-               (let [k (d/read-buffer (d/k kv) :data)]
-                  (when (= k 42)
-                    (d/transact-kv db [[:put misc-table 42 "Don't panic"]]))))
-              [:all])
-
-(d/get-range db misc-table [:all])
-;; => [[42 "Don't panic"] [:datalevin "Hello, world!"]]
-
-;; Delete some data
-(d/transact-kv db [[:del misc-table 42]])
-
-;; Now it's gone
-(d/get-value db misc-table 42)
-;; => nil
-
-;; Close key value db
-(d/close-kv db)
-
-```
-
-## :bar_chart: Benchmarks
-
-This repository contains several [benchmarks](benchmarks) that compare
-performance of Datalevin with other systems.
-
-The snapshots summarized below were conducted on a 2023 MacBook Pro, Apple M3
-Pro chip with 12 cores, 36 GB memory and 1TB SSD drive.
-
-### Write
-
-The [write benchmark](benchmarks/write-bench) compares Datalevin Datalog
-transactions with SQLite under explicitly verified durability settings.
-
-In pure write, the one-million-person-record matrix covers batches 1, 10, 100,
-and 1000. Datalevin led at default sync mode in batches 1 and 1000, and default
-WAL mode in batches 10, 100 and 1000; SQLite led the other rows. Datalevin's
-async write modes are much faster, as expected.
-
-For concurrent writes in default WAL mode, Datalevin led in all batches in both
-2 and 4 concurrent threads.
-
-For 50/50 mixed read/write, Datalevin held slight lead.
-
-### Read
-
-Datalevin supports multiple database paradigms.
-
-#### Relational
-
-<p align="center">
-<img src="benchmarks/JOB-bench/results/2026-12-12-jank/job-family-latency.svg" alt="IMDb JOB latency for jank, Jolt, JVM, PostgreSQL and SQLite across all 33 query families" width="100%">
-</p>
-
-The jank build took **5.035 s** across the 113 queries, measured as the
-median of eight fresh processes. All 904 results matched the archived answers.
-The chart reuses the earlier timings for the other four engines.
-[Per-query chart and reproduction steps](benchmarks/JOB-bench/results/2026-12-12-jank/README.md)
-· [Original two-engine chart](benchmarks/JOB-bench/job_benchmark_log_bars.svg)
-
-##### Earlier two-engine comparison
-
-Across the 113 IMDb queries in the Join Order Benchmark, Datalevin averaged
-**14.44 seconds** including planning, compared with **135.17 seconds** for
-PostgreSQL 18.6 on the same machine. Datalevin was **9.36× faster** over the
-full suite and faster on **109 of 113 queries**. The median per-query speedup
-was **4.40×**.
-
-The December 2026 comparison used two warm Datalevin passes with a fresh plan
-cache for every query and a separately measured warm PostgreSQL pass.
-The benchmark README includes per-query timings and the earlier SQLite results.
-[JOB benchmark and data](benchmarks/JOB-bench/README.md#results)
-
-##### Earlier four-engine comparison
-
-Jolt Datalevin `b4480dfc` answered all **113 IMDb JOB queries** in **6.346 s**, compared with **49.081 s** for the archived original JVM Datalevin `fc56446e`. The median peak charged memory was **278.0 MiB** for Jolt and **2,446.0 MiB** for the JVM. That experiment measures packed reference scans and range summaries that survive a database reopen, including checks on 45 DSB queries from another schema.
-[JOB timings, memory and charts](benchmarks/JOB-bench/results/2026-12-07-job-range-scans/README.md) · [Four-engine chart](benchmarks/JOB-bench/results/2026-12-07-job-range-scans/job-family-latency.svg) · [Earlier join-order and mapped-index measurements](benchmarks/JOB-bench/results/2026-12-07-job-joins-mapped/README.md)
-
-The technical report measures Jolt’s native-region compiler on a matched IMDb filter, times the C++ query call, and traces the port from its first working join to the full benchmark.
-[Jolt compiler measurements and port timeline](benchmarks/JOB-bench/results/2026-12-06-four-engines/jolt-jvm-design.md)
-
-#### Graph
-
-We compare Datalevin with Neo4j Community Embedded using the 21 read queries in
-the [LDBC SNB benchmark](benchmarks/LDBC-SNB-bench), an unofficial,
-single-execution local scale factor 1 snapshot. Datalevin's summed measured
-query time was 3.890 seconds versus 27.406 seconds for Neo4j. Neo4j's sum was
-7.046X Datalevin's, the equal-query Neo4j/Datalevin geometric-mean ratio was
-4.996X, and Datalevin had the lower time on 20 of 21 queries.
-
-#### Document
-
-The [idoc benchmark](benchmarks/idoc-bench) compares Datalevin's indexed
-documents with PostgreSQL JSONB, SQLite JSON1, and MongoDB BSON. It combines
-YCSB-style reads and writes with nested equality, range, wildcard-path, and
-array-match queries.
-
-At one caller, Datalevin had the highest throughput in all three workloads.
-Workload A mixes reads and updates, C is read-only, and F uses
-read-modify-write.
-
-| Workload | Datalevin | PostgreSQL | SQLite | MongoDB |
-|---|---:|---:|---:|---:|
-| A | 3,358/s | 2,270/s | 438/s | 309/s |
-| C | 11,454/s | 2,039/s | 437/s | 2,868/s  |
-| F | 2,680/s | 1,789/s | 416/s | 192/s |
-
-#### Logic
-
-Datalevin's [rule engine](doc/rules.md) is evaluated with a portable
-[OpenRuleBench-derived suite](benchmarks/openrulebench). It covers recursive
-transitive closure (TC), nonlinear recursive same-generation fixed points
-(SG), and nonrecursive Join1 rule DAGs. The benchmark compares Datalevin with 6
-alternative systems.
-
-In the current representative comparison, Datalevin had the lowest latency in
-all ten selected cells. `FF` means both query arguments are free, `BF` fixes the
-first argument, and `FB` fixes the second. The last column divides the fastest
-alternative's latency by Datalevin's latency.
-
-| Task | Result rows | Datalevin (ms) | Fastest alternative (ms) | Alternative / Datalevin |
-|---|---:|---:|---:|---:|
-| TC 50K cyclic FF | 1,000,000 | 67.88 | Soufflé 1,030.36 | 15.18X |
-| TC 50K acyclic FF | 473,807 | 45.20 | Soufflé 371.93 | 8.23X |
-| TC 50K cyclic BF | 1,000 | 4.71 | SQLite 7.04 | 1.49X |
-| SG 6K cyclic FF | 869,923 | 70.23 | Soufflé 865.82 | 12.33X |
-| SG 6K acyclic FF | 215,263 | 18.91 | Soufflé 89.43 | 4.73X |
-| SG 6K acyclic BF | 533 | 6.09 | PostgreSQL 7.28 | 1.20X |
-| SG 6K acyclic FB | 541 | 4.66 | PostgreSQL 6.81 | 1.46X |
-| Join1 50K b1 FF | 1,000,000 | 86.65 | XSB 1,795.00 | 20.72X |
-| Join1 50K b2 FF | 917,680 | 124.85 | XSB 174.00 | 1.39X |
-| Join1 50K a BF | 1,000 | 12.01 | XSB 120.00 | 9.99X |
-
-## :rocket: Status
-
-Datalevin is extensively tested with property-based testing. It is used
-in production at Juji (acquired by Accenture), Roam Research, Toka, among many
-other companies.
-
-If your project is using Datalevin in production, drop a comment in [this
-issue](https://github.com/datalevin/datalevin/issues/383).
-
-## :earth_americas: Roadmap
-
-The goal of Datalevin is to simplify data storage and access. We aim to support
-diverse workloads and use cases.
-
-* 1.3.0 Data federation, encryption at rest and in transit.
-* 1.4.0 Derived-fact views, rule-head aggregation, and incremental maintenance
-* 2.0.0 Compression and KV TTL
-* 2.1.0 Entity-level security
-* 2.2.0 Provenance annotations
-* 3.0.0 Local sharding
-* 3.1.0 Distributed data
-
-Completed milestones:
-
-* 0.4.0 ~~Native image and native command line tool.~~ [Done 2021/02/27]
-* 0.5.0 ~~Networked server mode with role based access control.~~ [Done 2021/09/06]
-* 0.6.0 ~~As a search engine: full-text search across database.~~ [Done 2022/03/10]
-* 0.7.0 ~~Explicit transactions, lazy results loading, and results spill to disk
-  when memory is low.~~ [Done 2022/12/15]
-* 0.8.0 ~~Long ids; composite tuples; enhanced search engine ingestion speed.~~
-  [Done 2023/01/19]
-* 0.9.0 ~~New Datalog query engine with improved performance.~~ [Done 2024/03/09]
-* 0.10.0 ~~Async transaction; boolean search expression and phrase search; as a
-  vector database; counted and prefix compressed KV storage; auto upgrade
-  migration; new rule engine.~~[Done 2026/01/22]
-* 1.0.0 ~~As a document database with automatic path indexing; WAL mode;
-  transaction log access API;  read-only replicas; high availability; JSON API;
-  library for Java, Python, and JavaScript; Book.~~[Done 2026/07/20]
-* 1.1.0 ~~AVE storage optimization; transaction and query performance
-  enhancement.~~ [Done 2026/09/02]
-* 1.2.0 ~~extensible storage/query for arbitrary data.~~ [Done 2026/10/13]
-
-## :arrows_clockwise: Contact
-
-Datalevin will remain open source for the foreseeable future. We appreciate and
-welcome your contributions or suggestions. Please feel free to file issues or
-pull requests.
-
-You can join the discussions in the `#datalevin` channel on [Clojurians
-Slack](http://clojurians.net/) or use the Github Discussions feature above.
-
-If commercial support is needed, reach out to https://agenwiz.com
-
-## License
-
-Copyright © 2020-2026 [Huahai Yang](https://huahaiy.github.io/) and contributors.
-
-Licensed under Eclipse Public License (see [LICENSE](LICENSE)).
+The [jank guide](examples/jank/README.md) covers the first transaction,
+column imports, server configuration and compatibility limits. Run
+[`script/test-jank`](script/test-jank) for the regression suite.
+
+[License](LICENSE)
