@@ -187,6 +187,49 @@ The [wire protocol](src/javelin/remote_wire.jank) carries EDN in frames of
 up to 16 MiB. Credentials travel in clear text, so use the service only on
 a trusted local machine.
 
+## What's missing from the Datalevin port
+
+### Benchmarks
+
+[JOB](benchmarks/JOB-bench/README.md) is the only full benchmark suite
+currently runnable in Javelin. It measures read-only joins over imported
+columns. The other 13 suites in [Datalevin at `fc56446e`](https://github.com/datalevin/datalevin/tree/fc56446e29e0384e4ce5e373c29b6c524c263255/benchmarks)
+still need jank runners and result checks.
+
+- **Joins and analytics** — STATS-CEB, TPC-H and the TPC-DS-derived DSB workload.
+- **Graph queries and rules** — LDBC SNB interactive reads, OpenRuleBench,
+  Math Genealogy and DataScript.
+- **Writes and concurrency** — Write, YCSB-style workloads and the
+  TPC-C-derived transaction benchmark.
+- **Search and access paths** — iDOC, Wikipedia full-text search and the
+  access-path benchmark for adaptive limits and top-k queries.
+
+### Indexes
+
+Both databases expose `:eav` and `:ave` datom orders. Datalevin also
+maintains four kinds of [secondary index](https://github.com/datalevin/datalevin/blob/fc56446e29e0384e4ce5e373c29b6c524c263255/src/datalevin/secondary_index.clj)
+as transactions add and retract facts.
+
+| Index | Javelin today | Still missing |
+| --- | --- | --- |
+| Full-text | Datalog builds postings at query time. The standalone search engine persists them. | Automatic updates on Datalog writes and term positions for phrase search. |
+| Documents (iDOC) | `idoc-match` checks each document for the attribute. | A persistent index of nested paths and values to narrow the candidate set. |
+| Vectors | `vec-neighbors` scans vectors and computes exact squared Euclidean distances. | A persistent HNSW graph for approximate nearest-neighbor search. |
+| Embeddings | Applications compute and supply their own vectors. | `:db/embedding` to generate and index vectors from strings and return the source datoms. |
+
+Javelin also lacks Datalevin's durable queue for asynchronous index
+updates, [custom sort keys](https://github.com/datalevin/datalevin/blob/fc56446e29e0384e4ce5e373c29b6c524c263255/doc/custom-data.md)
+for user-defined types and
+`index-attr`, which backfills AVE when an attribute was originally declared
+with `:db/noindex true`.
+
+### Large queries and deployment
+
+Javelin keeps query intermediates in memory and journals transactions
+individually. Disk spilling, group commit, read replicas and automatic
+failover remain unported. The [server](#loopback-service) currently serves
+local clients only.
+
 ## What's next
 
 ### A Datalog-to-jank compiler
