@@ -215,5 +215,5 @@ script/test-jank --job-corpus target/jank/fixture.edn
 ```
 
 The [JOB guide](../../benchmarks/JOB-bench/README.md) covers the full IMDb
-snapshot and the five-engine charts. The [STATS-CEB guide](../../benchmarks/stats-ceb/README.md)
+snapshot and the four-engine charts. The [STATS-CEB guide](../../benchmarks/stats-ceb/README.md)
 shows how to verify all 146 join counts against the published answers.

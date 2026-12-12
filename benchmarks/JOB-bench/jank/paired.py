@@ -194,7 +194,6 @@ def report(raw, out):
     mem = {k: median(peaks[k]) for k in ENGINES}
     controls = json.loads((job.CONTROL / "summary.json").read_text())
     sqlite = controls["sql"]["sqlite"]["retained"]
-    mem["jolt"] = controls["series"]["combined"]["peak_bytes"][FOOTPRINT]
     mem["jvm"] = controls["series"]["jvm"]["peak_bytes"][FOOTPRINT]
     mem["sqlite"] = sqlite["peak"][FOOTPRINT]
     summary = {
@@ -206,7 +205,6 @@ def report(raw, out):
         "javelin_faster_queries": sum(mids["javelin"][q] < mids["postgres"][q] for q in order),
         "peak_footprint_bytes": mem, "time_reduction_pct": 100 * (1 - j / pg),
         "footprint_reduction_pct": 100 * (1 - mem["javelin"] / mem["postgres"]),
-        "jolt_median_seconds": controls["series"]["combined"]["median_s"],
         "jvm_median_seconds": controls["series"]["jvm"]["median_s"],
         "sqlite_lower_bound_seconds": sqlite["lower_bound_s"],
         "sqlite_timeouts": sqlite["timeouts"], "sqlite_differences": sqlite["differences"],
@@ -221,7 +219,7 @@ def report(raw, out):
         writer.writerow(["round", "engine", "seconds", "samples", "peak_footprint_bytes", "peak_footprint_mib"])
         writer.writerows(runs)
     with (out / "per-query.csv").open("w", newline="") as stream:
-        fields = ["query", "family", "jank_ms", "b4480dfc_ms", "fc56446e_ms",
+        fields = ["query", "family", "jank_ms", "fc56446e_ms",
                   "postgres_ms", "sqlite_lower_bound_ms", "sqlite_status"]
         writer = csv.DictWriter(stream, fields, extrasaction="ignore", lineterminator="\n")
         writer.writeheader()

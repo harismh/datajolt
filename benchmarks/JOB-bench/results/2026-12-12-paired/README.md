@@ -25,11 +25,11 @@ not measure page faults, so the cause remains open.
 
 We then ran each engine's passes consecutively to match the
 [earlier warm-cache experiment](../2026-12-12-jank-simd/README.md).
-The five-engine charts use this series. Javelin had a lower median on
-106 of 113 queries in the consecutive series and 99 in the alternating
-series.
+The charts below use this series. Javelin had a lower median than
+PostgreSQL on 106 of 113 queries in the consecutive series and 99 in
+the alternating series.
 
-[Five engines by family](job-family-latency.svg) · [All 113 queries](job-query-latency.svg)
+[Four engines by family](job-family-latency.svg) · [All 113 queries](job-query-latency.svg)
 
 | Series | Per pass | Per query | Summary | Raw answers and memory samples |
 | --- | --- | --- | --- | --- |
@@ -86,8 +86,8 @@ supply the Datalog reference results. SQL uses the corresponding
 with fixed or repeated projections and SQL nulls for empty aggregates.
 The runner checks each answer and the query order, including warm-ups.
 
-The five-engine charts retain the December 6–7 results for the Jolt
-rewrite, original Datalevin and SQLite. SQLite's time is a lower bound.
+The charts also show the December 6–7 results for Datalevin on the JVM
+and SQLite. SQLite's time is a lower bound.
 Nine queries reached the 60-second limit and nine other answers differed
 under SQLite's default `LIKE` semantics.
 

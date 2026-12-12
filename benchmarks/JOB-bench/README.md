@@ -9,7 +9,7 @@ come from the workload described by Viktor Leis et al. in
   eight measured passes per engine under two run orders. The
   [family](results/2026-12-12-paired/job-family-latency.svg) and
   [per-query](results/2026-12-12-paired/job-query-latency.svg) charts include
-  the saved Jolt, JVM and SQLite results.
+  the saved results for Datalevin and SQLite.
 - [SIMD results](results/2026-12-12-jank-simd/README.md) compare three
   jank builds to isolate the effect of vectorized filters and joins.
 - [First jank measurements](results/2026-12-12-jank/README.md) trace the
@@ -64,7 +64,8 @@ python3 benchmarks/JOB-bench/jank/benchmark.py "$out" \
 
 The runner times each query through collection of
 its rows. The collector checks the priming pass and every timed answer,
-then combines the new jank measurements with the four archived series,
-including the original single PostgreSQL pass.
+then checks that the archived results cover the same queries. The charts
+compare Javelin with Datalevin, SQLite and the single archived
+PostgreSQL pass.
 To draw the charts with Matplotlib, run
 `python3 benchmarks/JOB-bench/jank/render.py "$out"`.

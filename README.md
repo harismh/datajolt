@@ -25,19 +25,18 @@ PostgreSQL 18.6 and had an **80.3% smaller peak physical footprint**.
 | Engine | Suite time | Peak physical footprint |
 | --- | ---: | ---: |
 | **Javelin** | **3.977 s** | **201.0 MiB** |
-| Jolt rewrite | 6.346 s | 278.0 MiB |
-| Original Datalevin | 49.081 s | 2,446.0 MiB |
+| Datalevin | 49.081 s | 2,446.0 MiB |
 | PostgreSQL 18.6 | 109.386 s | 1,019.0 MiB |
 | SQLite 3.51.1 | ≥ 846.094 s | 115.7 MiB |
 
-![JOB query times by family for Javelin, the Jolt rewrite, original Datalevin, PostgreSQL and SQLite](benchmarks/JOB-bench/results/2026-12-12-paired/job-family-latency.svg)
+![JOB query times by family for Javelin, Datalevin, PostgreSQL and SQLite](benchmarks/JOB-bench/results/2026-12-12-paired/job-family-latency.svg)
 
 [All 113 queries](benchmarks/JOB-bench/results/2026-12-12-paired/job-query-latency.svg) ·
 [Per-query timings](benchmarks/JOB-bench/results/2026-12-12-paired/per-query.csv) ·
 [Time and footprint by run](benchmarks/JOB-bench/results/2026-12-12-paired/runs.csv) ·
 [Method and reproduction](benchmarks/JOB-bench/results/2026-12-12-paired/README.md)
 
-Javelin had the lower median on **106 of 113 queries**. Its largest
+Javelin had a lower median than PostgreSQL on **106 of 113 queries**. Its largest
 gain came on query 16b, which took 81.4 ms in Javelin and 9.44 s in
 PostgreSQL. PostgreSQL had its biggest lead on query 6c, finishing in
 3.8 ms to Javelin's 28.1 ms.
@@ -59,7 +58,7 @@ Physical footprint measures memory charged by macOS. It generally excludes
 clean file-backed pages, including much of Javelin's mapped data.
 PostgreSQL includes the client, server and workers.
 
-The [Jolt, Datalevin and SQLite results](benchmarks/JOB-bench/results/2026-12-07-job-range-scans/README.md)
+The [Datalevin and SQLite results](benchmarks/JOB-bench/results/2026-12-07-job-range-scans/README.md)
 come from December 6–7 on the same machine. SQLite includes its JDBC host.
 Its time is a lower bound because nine queries hit the 60-second limit.
 Nine other answers differed under SQLite's default `LIKE` semantics.
@@ -79,10 +78,28 @@ build took **19.6% less time** than the baseline in the same experiment.
 
 ## Performance on STATS-CEB
 
-Javelin ran all **146 queries** in [STATS-CEB](benchmarks/stats-ceb/README.md)
-in **0.565 seconds** at the median of eight passes. All 1,168 timed counts
-matched the published answers. The previous engine finished 28 queries
-within the [eight-second limit](benchmarks/stats-ceb/README.md#results).
+Javelin completed all **146** [STATS-CEB queries](benchmarks/stats-ceb/README.md)
+in a median of **0.565 seconds**. Datalevin 1.2.11 took
+**10.76× as long** in its fastest measured configuration, with a warm JVM
+and plan reuse enabled. Javelin had a lower median on every query in all
+three comparisons.
+
+| Engine | Process and plans | Median suite time | Time relative to Javelin |
+| --- | --- | ---: | ---: |
+| **Javelin** | Fresh native process, fresh plans | **0.565 s** | **1.00×** |
+| Datalevin | Fresh JVM, fresh plans | 7.710 s | 13.65× |
+| Datalevin | Warm JVM, fresh plans | 6.471 s | 11.45× |
+| Datalevin | Warm JVM, plan reuse enabled | 6.081 s | 10.76× |
+
+[Per-query medians](benchmarks/stats-ceb/results/2026-12-12/datalevin/per-query.csv) ·
+[Pass times](benchmarks/stats-ceb/results/2026-12-12/datalevin/runs.csv) ·
+[Measurement details](benchmarks/stats-ceb/README.md#measurement)
+
+We ran the engines in separate sessions on the same M4 Pro. Each setup
+ran one warm-up and eight measured passes. All **4,672 timed counts**
+matched the published answers. We timed planning and execution after
+startup and data loading. Javelin read memory-mapped typed columns.
+Datalevin used its standard indexes with result caching disabled.
 
 The dataset has 1,029,842 rows across eight tables. Query 58 joins six
 of them and counts **17,849,233,970 combinations**. By counting matches

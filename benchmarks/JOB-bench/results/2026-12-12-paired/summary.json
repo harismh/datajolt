@@ -133,13 +133,11 @@
   "peak_footprint_bytes": {
     "javelin": 210815880.0,
     "postgres": 1068480476.0,
-    "jolt": 291458192.0,
     "jvm": 2564831392.0,
     "sqlite": 121292504
   },
   "time_reduction_pct": 96.36423948492993,
   "footprint_reduction_pct": 80.26956179964864,
-  "jolt_median_seconds": 6.3459,
   "jvm_median_seconds": 49.081488558000004,
   "sqlite_lower_bound_seconds": 846.09386,
   "sqlite_timeouts": [

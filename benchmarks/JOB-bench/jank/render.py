@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Five-engine edition of the archived range-scans plot_job.py charts."""
+"""Plot JOB timings for Javelin, Datalevin, PostgreSQL and SQLite."""
 
 import argparse
 import csv
@@ -14,9 +14,8 @@ from matplotlib.ticker import FixedLocator, FuncFormatter, NullLocator
 from matplotlib.patches import Rectangle
 
 ENGINES = [
-    ("jank_ms", "jank", "#c52e49", "jank_median_seconds"),
-    ("b4480dfc_ms", "Jolt", "#ff7f0e", "jolt_median_seconds"),
-    ("fc56446e_ms", "JVM", "#2ca02c", "jvm_median_seconds"),
+    ("jank_ms", "Javelin", "#c52e49", "jank_median_seconds"),
+    ("fc56446e_ms", "Datalevin", "#2ca02c", "jvm_median_seconds"),
     ("postgres_ms", "PostgreSQL", "#1f77b4", "postgres_seconds"),
     ("sqlite_lower_bound_ms", "SQLite", "#76549b", "sqlite_lower_bound_seconds"),
 ]
@@ -53,18 +52,19 @@ def panel(ax, items, lo, hi, variants=False):
     for side in ("top", "left", "right"):
         ax.spines[side].set_visible(False)
     ax.spines["bottom"].set_color(GRID)
-    width = .162
+    width = .81 / len(ENGINES)
     for i, (field, engine, color, _) in enumerate(ENGINES):
         for x, group in enumerate(items):
             t = sum(float(row[field]) for row in group)
             statuses = {row["sqlite_status"] for row in group} if engine == "SQLite" else set()
             timeout = "timeout" in statuses
-            pos = x + (i - 2) * width
+            pos = x + (i - (len(ENGINES) - 1) / 2) * width
             ax.bar(pos, t - lo, bottom=lo, color=color, width=width * .91,
                    hatch="////" if timeout else None, edgecolor="#39204e" if timeout else color,
                    linewidth=.4 if timeout else 0, zorder=2)
             if "different" in statuses:
-                ax.plot(pos, t, marker="o", ms=3.6, mew=.9, mfc="white", mec="#361c50", zorder=3)
+                ax.plot(pos, t, marker="o", linestyle="none", ms=3.6, mew=.9,
+                        mfc="white", mec="#361c50", zorder=3)
     ax.set_xlim(-.58, len(items) - .42)
     labels = [group[0]["query" if variants else "family"] for group in items]
     ax.set_xticks(range(len(items)), labels=labels, rotation=45 if variants else 0,
@@ -74,24 +74,23 @@ def panel(ax, items, lo, hi, variants=False):
 def header(fig, summary, title, subtitle):
     height = fig.get_figheight()
     paired = "postgres_suite_seconds" in summary
-    labels = {"jank": "Javelin", "Jolt": "Jolt rewrite", "JVM": "Original Datalevin"} if paired else {}
     fig.text(.027, 1 - .39 / height, title, color=INK, fontsize=19, weight="bold")
     fig.text(.027, 1 - .68 / height, subtitle, color=MUTED, fontsize=10.5)
     for i, (_, label, color, key) in enumerate(ENGINES):
-        x = .028 + i * .19
+        x = .028 + i * .95 / len(ENGINES)
         y = 1 - 1.16 / height
         fig.add_artist(Rectangle((x, y), .008, .18 / height, transform=fig.transFigure, color=color))
-        fig.text(x + .014, y, labels.get(label, label), va="baseline", color=INK, weight="bold", fontsize=11.5)
+        fig.text(x + .014, y, label, va="baseline", color=INK, weight="bold", fontsize=11.5)
         lower = "≥ " if label == "SQLite" else ""
         fig.text(x + .014, y - .25 / height, f"{lower}{summary[key]:.3f} s",
                  color=MUTED, fontsize=10.5)
     if paired:
         order = summary["measurement"]["schedule"]
         note = (f"Javelin and PostgreSQL show medians from {summary['timed_passes_per_engine']} {order} runs each. "
-                "The other three engines use the December 6–7, 2026 results on the same M4 Pro. ")
+                "Datalevin and SQLite use December 6–7, 2026 results on the same M4 Pro. ")
     else:
-        note = (f"Only jank was timed again ({len(summary['jank_suite_seconds'])} fresh processes). "
-                "The other four series reuse the December 6–7, 2026 results on the same M4 Pro. ")
+        note = (f"Javelin ran in {len(summary['jank_suite_seconds'])} fresh processes. "
+                "The other engines use December 6–7, 2026 results on the same M4 Pro. ")
     fig.text(.027, .33 / height, note + "Legend times cover all 113 queries.", fontsize=9, color=MUTED)
     fig.text(.027, .12 / height,
              f"Hatching marks {len(summary['sqlite_timeouts'])} SQLite timeouts counted at 60 s each. "
@@ -135,7 +134,7 @@ def render(out):
     if len(rows) != 113 or not all(groups):
         raise ValueError("Incomplete comparison")
     plt.rcParams.update({"font.family": "DejaVu Sans", "svg.fonttype": "none",
-                         "svg.hashsalt": "datajolt-five-engines", "hatch.linewidth": .65})
+                         "svg.hashsalt": "javelin-job", "hatch.linewidth": .65})
     alternating = out / "alternating/summary.json"
     if alternating.is_file():
         order_chart(out, summary, json.loads(alternating.read_text()))
