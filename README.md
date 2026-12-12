@@ -194,99 +194,64 @@ The jank port keeps the JVM and Jolt implementations available for comparison.
 
 ## What's next
 
-The goal is to let `d/q` choose between index lookups, column scans and
-graph traversal while every part of the query sees the same revision.
+### A Datalog-to-jank compiler
 
-### Smaller overlays and compaction
-
-Today a single changed value can require copying a whole column or
-switching to a general scan. Each Datalog addition or retraction already
-identifies an entity and attribute, and the schema tells the writer how to
-encode the value. Recording those changes by column and block would let
-the planner reuse untouched blocks of large columns.
+The goal is to **compile repeated Datalog queries directly into jank**.
+The [semijoin planner](src/datajolt/query/semijoin.jank) already represents
+joins, filters and minima as data. A compiler could use the schema and
+column layout to turn that plan into ordinary jank forms. Those forms
+would serve as the intermediate representation. `d/explain` could show
+the plan and the generated jank code side by side.
 
 ```text
-                       Datalog API
-                            │
-                     Unified planner
-                            │
-               DLMDB snapshot at revision 12
-                ┌───────────┴───────────┐
-        Immutable columns       Transaction delta
-           Revision 10           Revisions 11–12
+Datalog query → optimized plan → jank forms → native function
+                                                    ↑
+                                  parameters + DLMDB snapshot at revision N
+                                                  ╱     ╲
+                                  immutable columns     committed changes
 ```
 
-Consider the film query above. At revision 10, a film has an actor credit
-but no director. Adding a director at revision 11 makes the film eligible.
-Retracting that credit at revision 12 removes it from consideration. A
-reader holding revision 11 still sees the director.
+A first experiment would find the earliest release year after a cutoff.
 
-**Compaction** would periodically fold changes into a new immutable base,
-bounding the work needed to open a new snapshot. Existing readers could
-finish against the base they opened.
-
-### Choosing an access path
-
-Javelin's [`d/datoms`](src/datalevin/core.jank) accepts the same two
-[index orders as Datalevin](https://datalevin.org/docs/15-index-architecture),
-`:eav` and `:ave`. The [typed columns](src/datajolt/columns.jank) give the
-planner another way to read the same facts. Their layout follows `AEV`
-because the attribute selects an array and the entity ID locates a cell.
-
-| Order | Example | Javelin support |
-| --- | --- | --- |
-| `EAV` | Read all attributes of person 101 | Public index order |
-| `AVE` | Find films released in 1999 | Public index order |
-| `AEV` | Scan release years in entity order | Typed column layout |
-| `VAE` | Find all incoming references to person 104 | Proposed reverse index |
-
-These orders also appear as the first three fields of
-[Datomic's four indexes](https://docs.datomic.com/indexes/index-model.html),
-where the final `T` sorts by transaction.
-
-For a selective year filter, `AVE` can seek directly to the matching
-values. When most films qualify, scanning a contiguous array of years
-may be cheaper. The planner could use estimated match counts to choose.
-
-For a known relationship, `[?person :knows 104]` already has an `AVE`
-lookup. With packed lists in both directions, the planner could answer
-`[101 :knows ?x] [?x :knows 104]` by intersecting two lists.
-
-```text
-Outgoing from 101    [102, 103]
-Incoming to 104      [103]
-Intersection         [103]
+```clojure
+[:find (min ?year)
+ :in $ ?cutoff
+ :where [?film :movie/year ?year]
+        [(> ?year ?cutoff)]]
 ```
 
-A reference-only `VAE` index would help when the relationship is unknown.
-It could find incoming `:knows`, `:manages` and `:mentors` links to 104 in a
-single range scan. The two remaining orders, `EVA` and `VEA`, would need
-to justify their storage and write costs on a specific workload.
+One generated loop could skip missing years, apply the cutoff and track
+the minimum. [`d/prepare-q`](src/datalevin/core.jank) could cache that
+function by plan shape, column types and widths. Each call would supply
+the cutoff and a snapshot, so the same code could run across revisions
+without retaining pointers to old data.
 
-### More queries on typed columns
+Following [Gravity's approach](https://pgrust.com/blog/programming-at-light-speed/),
+we'd benchmark the generated loop against a hand-written loop and the
+existing SIMD executor with the same cutoff. Timing compilation separately
+would tell us how many calls it takes to recover that cost.
 
-- **Multiple values per entity.** For `:db.cardinality/many`, store values
-  in a packed array with offsets marking each entity's range.
-- **Counts, sums and grouped results.** Extend the planner to track which
-  combinations of values contribute to each result. The film query only
-  needs to establish that both credits exist. A query returning distinct
-  actor–director pairs must preserve all 40 combinations in that example.
+### Choosing what to compile
 
-### Compiling repeated queries with jank
-
-The [column planner](src/datajolt/query/semijoin.jank) already represents
-joins and filters as data. Following the approach behind
-[pgrust's Gravity engine](https://pgrust.com/blog/programming-at-light-speed/),
-we could lower that plan to a small, typed intermediate representation (IR)
-expressed as Lisp forms. The first experiment would generate jank code
-from those forms. For example, one loop could check for a release year,
-apply a cutoff and track the earliest qualifying year.
-
-For prepared queries, we could cache the compiled loop by plan shape and
-column layout, passing parameters and the current snapshot at execution.
-Benchmarking a hand-written loop alongside the existing SIMD executor
-would show how much time is left to save. Measuring compilation and repeat
-calls separately would tell us how many executions justify compiling.
+- **Index lookup or column scan.** Javelin exposes
+  [Datalevin's `EAV` and `AVE` orders](https://datalevin.org/docs/15-index-architecture).
+  The [typed columns](src/datajolt/columns.jank) add an `AEV` layout. For
+  the year filter, the planner could choose an `AVE` seek when few films
+  qualify or a sequential scan when most do.
+- **Graph traversal.** For `[101 :knows ?x] [?x :knows 104]`, generated
+  code could intersect packed lists of outgoing and incoming references.
+  Adding a reverse index in [Datomic's `VAE` order](https://docs.datomic.com/indexes/index-model.html)
+  would also allow one scan to find incoming references across attributes.
+- **Multiple values and aggregates.** Packed values and per-entity offsets
+  would let the compiler generate loops over `:db.cardinality/many`.
+  For counts, sums and grouped results, the planner must decide which
+  combinations contribute. The [film title query](#query-planner) only
+  tests whether both credits exist. Counting distinct actor–director pairs
+  must account for all 40 combinations.
+- **Overlays and compaction.** Tracking [changes](src/datajolt/column_overlay.jank)
+  by block would let generated code scan unchanged blocks directly
+  and merge updates only where needed. Compaction would fold changes into
+  a new base while active readers finish on their original snapshot.
 
 ## Run locally
 
