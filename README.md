@@ -1,6 +1,12 @@
-<img align="right" src="logo-javelin.png" width="112" alt="Javelin logo">
-
-# Javelin
+<h1 align="center">
+  <a href="assets/javelin-logo.png">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="assets/javelin-banner-d.jpeg">
+      <source media="(prefers-color-scheme: light)" srcset="assets/javelin-banner-l.jpeg">
+      <img src="assets/javelin-banner-l.jpeg" alt="Javelin" width="100%">
+    </picture>
+  </a>
+</h1>
 
 Javelin is a native [jank](https://jank-lang.org/) port of
 [Datalevin](https://github.com/datalevin/datalevin), an embedded Datalog
