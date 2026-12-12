@@ -26,8 +26,8 @@ def main():
     args = parser.parse_args()
     with TemporaryDirectory(prefix="datajolt-jank-") as scratch:
         tmp = Path(scratch)
-        for name in ["transaction", "query", "semijoin", "minimum", "csv", "wal", "search",
-                     "wire", "remote_client"]:
+        for name in ["transaction", "query", "semijoin", "mask_simd", "minimum", "csv",
+                     "wal", "search", "wire", "remote_client"]:
             jank(f"test/jank/{name}.jank")
         jank("test/jank/kv.jank", tmp / "kv")
         jank("test/jank/core.jank", tmp / "core")

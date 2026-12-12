@@ -1,0 +1,90 @@
+(ns mask-simd-test
+  (:include "cstdlib" "cstring")
+  (:require [datajolt.query.masks :as masks]))
+
+(defn- check-presence! [column-lo occupancy mask-lo candidates missing?]
+  (let [rows (count occupancy)
+        slots (count candidates)
+        size (quot (+ rows 7) 8)
+        packed (cpp/cast (:* char) (cpp/malloc (cpp/size_t size)))
+        buffer (cpp/cast (:* char) (cpp/malloc (cpp/size_t (+ slots 2))))
+        active (cpp/+ buffer 1)
+        column {:lo column-lo :hi (+ column-lo rows -1)
+                :count (count (filter true? occupancy))
+                :bitmap {:size size :ptr (cpp/box packed)}}
+        mask {:lo mask-lo :hi (+ mask-lo slots -1) :ptr (cpp/box active)}]
+    (try
+      (cpp/memset packed 0 (cpp/size_t size))
+      (cpp/memset buffer 121 (cpp/size_t (+ slots 2)))
+      (doseq [[i present?] (map-indexed vector occupancy)]
+        (when present?
+          (let [at (cpp/long (quot i 8))
+                bit (cpp/int (bit-shift-left 1 (rem i 8)))]
+            (cpp/= (cpp/aget packed at) (cpp/| (cpp/aget packed at) bit)))))
+      (doseq [[i value] (map-indexed vector candidates)]
+        (cpp/= (cpp/aget active (cpp/long i)) (cpp/int value)))
+      (masks/presence! mask column missing?)
+      (let [expected (mapv (fn [i candidate]
+                             (let [present? (get occupancy (+ (- mask-lo column-lo) i) false)]
+                               (if (not= missing? present?) candidate 0)))
+                           (range slots) candidates)
+            actual (mapv #(cpp/cast cpp/uint8_t (cpp/aget active (cpp/long %))) (range slots))]
+        (assert (= expected actual))
+        (assert (cpp/== (cpp/aget buffer 0) 121))
+        (assert (cpp/== (cpp/aget buffer (cpp/long (inc slots))) 121)))
+      (finally (cpp/free packed) (cpp/free buffer)))))
+
+(let [occupancy (mapv #(<= (rem (+ (* % 17) (quot % 7)) 11) 5) (range 619))]
+  (doseq [offset [-33 0 1 2 3 4 5 6 7 117 510 601 650]
+          n [1 15 16 127 128 129 160 293 671]
+          stride [1 3 8 33 2000]
+          missing? [true false]]
+    (check-presence! 1000 occupancy (+ 1000 offset)
+                     (mapv #(if (zero? (rem % stride)) 1 0) (range n))
+                     missing?))
+  (doseq [missing? [true false] occupancy [(vec (repeat 190 true)) (vec (repeat 190 false))]]
+    (check-presence! 1000 occupancy 998 (vec (repeat 193 1)) missing?)))
+
+(defn- check-gather! [width base references hits candidates]
+  (let [n (count candidates)
+        allocation (cpp/cast (:* char) (cpp/malloc (cpp/size_t (+ 1 (* width (count references))))))
+        values (cpp/+ allocation 1)
+        from (masks/allocate {:lo 1003 :hi (+ 1002 n)} 0)
+        to (masks/allocate {:lo base :hi (+ base (count hits) -1)} 0)
+        out (cpp/unbox (:* char) (:ptr from))
+        keep (cpp/unbox (:* char) (:ptr to))
+        column {:lo 1000 :width width :values {:ptr (cpp/box values)}}]
+    (try
+      (doseq [[i ref] (map-indexed vector references)]
+        (let [at (cpp/+ values (cpp/long (* i width)))]
+          (if (= width 4)
+            (let [v (cpp/uint32_t ref)] (cpp/memcpy at (cpp/& v) 4) nil)
+            (let [v (cpp/int64_t ref)] (cpp/memcpy at (cpp/& v) 8) nil))))
+      (doseq [[i candidate] (map-indexed vector candidates)]
+        (cpp/= (cpp/aget out (cpp/long i)) (cpp/int candidate)))
+      (doseq [[i hit] (map-indexed vector hits)]
+        (cpp/= (cpp/aget keep (cpp/long i)) (cpp/int hit)))
+      (masks/gather! from column to)
+      (let [expected (mapv (fn [ref candidate] (bit-and candidate (get hits (- ref base) 0)))
+                           (drop 3 references) candidates)
+            actual (mapv #(cpp/cast cpp/uint8_t (cpp/aget out (cpp/long %))) (range n))]
+        (assert (= expected actual)))
+      (finally (masks/release! from) (masks/release! to) (cpp/free allocation)))))
+
+(doseq [n [4 511 512 513 514 515 1027]
+        [width base] [[4 40] [4 0xffffff80] [8 0x100000077]]
+        stride [1 2 8]
+        :let [hits (mapv #(if (zero? (rem % 4)) 0 1) (range 270))
+              references (mapv (fn [i]
+                                 ;; A small key can wrap into the target range
+                                 ;; when subtracting the high base in 32 bits.
+                                 (if (zero? (rem i 17))
+                                   1
+                                   (min (if (= width 4) 0xffffffff 0x1ffffffff)
+                                        (+ base (- (rem (* i 19) 370) 30)))))
+                               (range (+ n 3)))
+              candidates (mapv #(if (and (not (<= 100 % 180)) (zero? (rem % stride))) 1 0)
+                               (range n))]]
+  (check-gather! width base references hits candidates))
+
+(println :jank-mask-simd-passed)
