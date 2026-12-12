@@ -1,0 +1,204 @@
+(ns javelin.query.count-kernel
+  "Width-specialized native kernels for counting filtered reference leaves."
+  (:include "bit" "cstdint" "cstring" "jank/util/environment.hpp")
+  (:require [javelin.int64 :as int64]))
+
+(def ^:private max-domain 16777216)
+(def ^:private max-long 9223372036854775807)
+
+(defn dynamic-runtime?
+  "Whether this runtime has the compiler needed to evaluate new forms."
+  []
+  (cpp/jank.util.is_dynamic_runtime))
+
+(defn- shape-width [shape]
+  (when (and (= :count-tree-leaf (:op shape))
+             (contains? #{"l" "r" "s" "t" "d"} (:presence-type shape))
+             (= "r" (:ref-type shape)) (= "l" (:filter-type shape))
+             (= '<= (:filter-op shape))
+             (contains? #{4 8} (:ref-width shape)))
+    (:ref-width shape)))
+
+(defn- domain-size [{:keys [lo hi] :as domain}]
+  (when-not (and (integer? lo) (integer? hi) (<= 1 lo max-long) (<= 0 hi max-long))
+    (throw (ex-info "Invalid count kernel domain" {:domain domain})))
+  (let [size (if (<= lo hi) (inc (- hi lo)) 0)]
+    (when (> size max-domain)
+      (throw (ex-info "Count kernel domain exceeds its row limit" {:rows size})))
+    size))
+
+(defn- bitmap-input [{:keys [lo bitmap]} first last]
+  (let [at (- first lo)
+        stop (quot (- last lo) 8)]
+    (when-not (and (:ptr bitmap) (integer? (:size bitmap)) (< stop (:size bitmap)))
+      (throw (ex-info "Truncated count kernel bitmap" {})))
+    [(:ptr bitmap) at]))
+
+(defn- value-input [{:keys [lo width values]} first last]
+  (let [at (*' width (- first lo))
+        end (*' width (inc (- last lo)))]
+    (when-not (and (:ptr values) (integer? (:size values)) (<= end (:size values) max-long))
+      (throw (ex-info "Truncated count kernel value column" {})))
+    [(:ptr values) at]))
+
+(defn- prepare [leaf [existence reference filter :as cols] parent cutoff width]
+  (let [leaf-size (domain-size leaf)
+        parent-size (domain-size parent)]
+    (when-not (and (vector? cols) (= 3 (count cols))
+                   (contains? #{"l" "r" "s" "t" "d"} (:type existence))
+                   (= "r" (:type reference)) (= "l" (:type filter))
+                   (contains? #{4 8} width)
+                   (= width (:width reference)) (= 8 (:width filter))
+                   (int64/fits? cutoff)
+                   (every? (fn [{:keys [lo hi count]}]
+                             (and (integer? lo) (integer? hi) (integer? count)
+                                  (<= 0 lo hi max-long) (<= 0 count max-long)))
+                           cols))
+      (throw (ex-info "Invalid count kernel input" {})))
+    (when (and (pos? leaf-size) (pos? parent-size) (every? (comp pos? :count) cols))
+      (let [first (reduce max (:lo leaf) (map :lo cols))
+            last (reduce min (:hi leaf) (map :hi cols))]
+        (when (<= first last)
+          {:rows (inc (- last first))
+           :parent-size parent-size :parent-lo (:lo parent)
+           :existence (bitmap-input existence first last)
+           :reference (bitmap-input reference first last)
+           :filter (bitmap-input filter first last)
+           :ref-values (value-input reference first last)
+           :filter-values (value-input filter first last)})))))
+
+(defn- overflow! []
+  (throw (ex-info "Promote column count to arbitrary precision"
+                  {:javelin.query.count-tree/overflow true})))
+
+(defmacro ^:private live-bit [bits start row]
+  `(let [at# (cpp/+ ~start ~row)]
+     (cpp/& 1 (cpp/>> (cpp/aget ~bits (cpp/>> at# 3)) (cpp/& at# 7)))))
+
+(defmacro ^:private add-reference! [ref base parent-size totals]
+  `(let [i# (cpp/- (cpp/uint64_t ~ref) ~base)]
+     (when (cpp/< i# ~parent-size)
+       (let [old# (cpp/aget ~totals i#)]
+         (when (cpp/== old# (cpp/int64_t 9223372036854775807)) (overflow!))
+         (cpp/= (cpp/aget ~totals i#) (cpp/+ old# 1)))
+       nil)))
+
+(defmacro ^:private with-native-input [[rows base size sums less
+                                       exists e-start ref-bits r-start filter-bits f-start
+                                       refs filters] input output cutoff & body]
+  `(let [~rows (cpp/int64_t (:rows ~input))
+         ~base (cpp/uint64_t (:parent-lo ~input))
+         ~size (cpp/uint64_t (:parent-size ~input))
+         ~sums (cpp/unbox (:* int64_t) ~output)
+         ~less (cpp/int64_t ~cutoff)
+         ~exists (cpp/unbox (:* char) (first (:existence ~input)))
+         ~e-start (cpp/int64_t (second (:existence ~input)))
+         ~ref-bits (cpp/unbox (:* char) (first (:reference ~input)))
+         ~r-start (cpp/int64_t (second (:reference ~input)))
+         ~filter-bits (cpp/unbox (:* char) (first (:filter ~input)))
+         ~f-start (cpp/int64_t (second (:filter ~input)))
+         ~refs (cpp/+ (cpp/unbox (:* char) (first (:ref-values ~input)))
+                      (cpp/int64_t (second (:ref-values ~input))))
+         ~filters (cpp/+ (cpp/unbox (:* char) (first (:filter-values ~input)))
+                         (cpp/int64_t (second (:filter-values ~input))))]
+     (when (cpp/== ~sums cpp/nullptr)
+       (throw (ex-info "A count kernel requires an allocated sum buffer" {})))
+     ~@body
+     nil))
+
+(defmacro ^:private bitmap-word [bits start row]
+  `(let [word# (cpp/uint64_t 0)]
+     (cpp/memcpy (cpp/& word#) (cpp/+ ~bits (cpp/>> (cpp/+ ~start ~row) 3)) 8)
+     word#))
+
+(defmacro ^:private present-rows [[row n] [es ei rs ri fs fi] & body]
+  ;; Only read complete words from byte-aligned slices. This also skips
+  ;; whole gaps in sparse ID domains without visiting their values.
+  `(let [base# (cpp/int64_t 0)]
+     (when (and (cpp/== cpp/std.endian.native cpp/std.endian.little)
+                (cpp/== 0 (cpp/& 7 (cpp/| ~ei (cpp/| ~ri ~fi)))))
+       (loop []
+         (when (cpp/<= (cpp/+ base# 64) ~n)
+           (let [live# (cpp/& (bitmap-word ~es ~ei base#)
+                              (cpp/& (bitmap-word ~rs ~ri base#)
+                                     (bitmap-word ~fs ~fi base#)))]
+             (loop []
+               (when (cpp/!= live# 0)
+                 (let [~row (cpp/+ base# (cpp/std.countr_zero live#))]
+                   ~@body)
+                 (cpp/= live# (cpp/& live# (cpp/- live# 1)))
+                 (recur))))
+           (cpp/= base# (cpp/+ base# 64))
+           (recur))))
+     ;; Different bitmap offsets, big-endian hosts, and the tail.
+     (loop []
+       (when (cpp/< base# ~n)
+         (when (cpp/!= 0 (cpp/& (live-bit ~es ~ei base#)
+                                 (cpp/& (live-bit ~rs ~ri base#) (live-bit ~fs ~fi base#))))
+           (let [~row base#] ~@body))
+         (cpp/= base# (cpp/+ base# 1))
+         (recur)))))
+
+(defmacro ^:private handwritten-loop
+  [width native-type [n base size out limit existence ei ref-bits ri filter-bits fi refs filters]]
+  `(present-rows [i# ~n] [~existence ~ei ~ref-bits ~ri ~filter-bits ~fi]
+     (let [value# (cpp/int64_t 0)]
+       (cpp/memcpy (cpp/& value#) (cpp/+ ~filters (cpp/* i# 8)) 8)
+       (when (cpp/<= value# ~limit)
+         (let [raw# (~native-type 0)]
+           (cpp/memcpy (cpp/& raw#) (cpp/+ ~refs (cpp/* i# ~width)) ~width)
+           (add-reference! raw# ~base ~size ~out))))
+     nil))
+
+(defn handwritten
+  "Fused reference loop with static width dispatch at entry."
+  [leaf cols parent sums cutoff]
+  (let [width (:width (second cols))]
+    (when-let [input (prepare leaf cols parent cutoff width)]
+      (with-native-input [n base size out limit existence ei ref-bits ri filter-bits fi refs filters]
+        input sums cutoff
+        (if (= width 4)
+          (handwritten-loop 4 cpp/uint32_t [n base size out limit existence ei ref-bits ri filter-bits fi refs filters])
+          (handwritten-loop 8 cpp/uint64_t [n base size out limit existence ei ref-bits ri filter-bits fi refs filters]))))))
+
+(defn- emit-leaf [width]
+  ;; Only a checked width reaches here. Attribute names, cutoffs and memory
+  ;; addresses are arguments, never input to the code generator.
+  (let [ref-type (case width 4 'cpp/uint32_t 8 'cpp/uint64_t)]
+    `(fn [leaf# cols# parent# sums# cutoff#]
+       (when-let [input# (prepare leaf# cols# parent# cutoff# ~width)]
+         (with-native-input [n# base# size# out# limit# existence# ei# ref-bits# ri# filter-bits# fi# refs# filters#]
+           input# sums# cutoff#
+           (present-rows [row# n#] [existence# ei# ref-bits# ri# filter-bits# fi#]
+             (let [value# (cpp/int64_t 0)]
+               (cpp/memcpy (cpp/& value#) (cpp/+ filters# (cpp/* row# 8)) 8)
+               (when (cpp/<= value# limit#)
+                 (let [key# (~ref-type 0)]
+                   (cpp/memcpy (cpp/& key#) (cpp/+ refs# (cpp/* row# ~width)) ~width)
+                   (add-reference! key# base# size# out#))))
+             nil))))))
+
+(defn generated-form
+  "Return a printable jank form for a whitelisted kernel shape, or nil."
+  [shape]
+  (when-let [width (shape-width shape)]
+    (emit-leaf width)))
+
+(defmacro ^:private static-leaf [width]
+  (emit-leaf width))
+
+(def ^:private ref4 (static-leaf 4))
+(def ^:private ref8 (static-leaf 8))
+
+(defn aot-kernel
+  "Select a width-specialized, ahead-of-time-emittable native function."
+  [shape]
+  (case (shape-width shape) 4 ref4 8 ref8 nil))
+
+(defn compile-kernel
+  "Compile the audited form on a dynamic runtime, or use its AOT equivalent."
+  [shape]
+  (if (dynamic-runtime?)
+    (when-let [form (generated-form shape)]
+      (eval form))
+    (aot-kernel shape)))

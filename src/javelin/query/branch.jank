@@ -1,0 +1,175 @@
+(ns javelin.query.branch
+  "Shape normalization, prepared scalar binding, and compiled branch caching."
+  (:include "mutex")
+  (:require [javelin.int64 :as int64]
+            [javelin.query.expression :as expr]
+            [javelin.query.semijoin :as plan]))
+
+(def ^:private shape-keys
+  [:op :presence-type :ref-type :filter-type :filter-op :ref-width])
+(def ^:private presence-types #{"s" "l" "r" "t" "d"})
+(def ^:private compare-ops '#{= not= < <= > >=})
+(def ^:private max-cache-size 256)
+
+(defn- normalized-shape [shape]
+  (when (and (map? shape)
+             (= :count-tree-leaf (:op shape))
+             (contains? presence-types (:presence-type shape))
+             (= "r" (:ref-type shape))
+             (= "l" (:filter-type shape))
+             (= '<= (:filter-op shape))
+             (contains? #{4 8} (:ref-width shape)))
+    (select-keys shape shape-keys)))
+
+(defn describe
+  "Recognize the bounded count-tree leaf optimized by a compiled branch.
+
+   `leaf` is a node descriptor from the count plan, `ref-attr` is its sole
+   edge to the parent, and `columns` is the already bounded typed-column map.
+   Attribute names and the cutoff are returned for each invocation and are
+   never included in the normalized code shape."
+  [leaf ref-attr columns]
+  (when (and (map? leaf) (not (:synthetic? leaf))
+             (keyword? ref-attr) (= 1 (count (:filters leaf)))
+             (contains? (:attrs leaf) ref-attr))
+    (let [filter-form (first (:filters leaf))
+          [operator filter-attr cutoff] filter-form
+          reference (get columns ref-attr)
+          filtered (get columns filter-attr)
+          presence-attrs (disj (:attrs leaf) ref-attr filter-attr)]
+      (when (and (sequential? filter-form) (= 3 (count filter-form))
+                 (= '<= operator) (keyword? filter-attr)
+                 (not= ref-attr filter-attr)
+                 (contains? (:attrs leaf) filter-attr)
+                 (= 1 (count presence-attrs))
+                 (int64/fits? cutoff)
+                 (= "r" (:type reference)) (contains? #{4 8} (:width reference))
+                 (= "l" (:type filtered))
+                 (contains? presence-types (:type (get columns (first presence-attrs)))))
+        (let [shape {:op :count-tree-leaf
+                     :presence-type (:type (get columns (first presence-attrs)))
+                     :ref-type (:type reference)
+                     :filter-type (:type filtered)
+                     :filter-op operator
+                     :ref-width (:width reference)}]
+          {:shape (normalized-shape shape)
+           :columns [(first presence-attrs) ref-attr filter-attr]
+           :cutoff cutoff})))))
+
+(defn new-cache
+  "Create a bounded compiled-function cache. Compiled functions must capture
+   only code-shape constants; per-view columns and pointers belong in call args."
+  ([] (new-cache max-cache-size))
+  ([capacity]
+   (when-not (and (integer? capacity) (<= 1 capacity max-cache-size))
+     (throw (ex-info "Branch cache capacity must be between 1 and 256"
+                     {:capacity capacity})))
+   {:capacity capacity
+    :state (atom {:entries {} :order []})
+    :metrics (atom {:hits 0 :misses 0 :compiles 0 :evictions 0})}))
+
+;; A single lock serializes calls into the runtime compiler. No native
+;; allocation is tied to a query, a connection, or the lifetime of a cache.
+(defonce ^:private compile-lock (cpp/box (cpp/new std.mutex)))
+
+(defn- with-cache-lock [f]
+  (let [mutex (cpp/unbox (:* std.mutex) compile-lock)]
+    (.lock mutex)
+    (try (f) (finally (.unlock mutex)))))
+
+(defn clear!
+  "Drop every compiled branch and reset cache instrumentation."
+  [cache]
+  (with-cache-lock
+    (fn []
+      (reset! (:state cache) {:entries {} :order []})
+      (reset! (:metrics cache) {:hits 0 :misses 0 :compiles 0 :evictions 0})
+      nil)))
+
+(defn cache-stats [cache]
+  (assoc @(:metrics cache) :size (count (:entries @(:state cache)))
+         :capacity (:capacity cache)))
+
+(defn cached?
+  "Whether a normalized, attr-free code shape is in the compiled cache."
+  [cache shape]
+  (when-let [shape (normalized-shape shape)]
+    (contains? (:entries @(:state cache)) shape)))
+
+(defn- remember! [cache shape compiled]
+  ;; Called only under compile-lock. Keep insertion order bounded even when
+  ;; a small cache evicts its oldest key on every miss.
+  (let [{:keys [order entries]} @(:state cache)
+        full? (= (count order) (:capacity cache))
+        entries (if full? (dissoc entries (first order)) entries)
+        order (if full? (vec (rest order)) order)]
+    (reset! (:state cache) {:entries (assoc entries shape compiled)
+                            :order (conj order shape)})
+    (swap! (:metrics cache)
+           (fn [m] (cond-> (update m :compiles inc)
+                     full? (update :evictions inc))))
+    compiled))
+
+(defn resolve!
+  "Return a cached callable for a normalized shape, compiling on a miss.
+
+   Invalid shapes return nil. Hits are atom reads with no cache mutex; misses
+   compile once per shape under concurrent calls. A failed compile leaves the
+   cache empty so the next call can retry."
+  [cache shape compile-fn]
+  (when-let [shape (normalized-shape shape)]
+    (let [cached (get-in @(:state cache) [:entries shape])]
+      (if cached
+        (do (swap! (:metrics cache) update :hits inc) cached)
+        (with-cache-lock
+          (fn []
+            (if-let [cached (get-in @(:state cache) [:entries shape])]
+              (do (swap! (:metrics cache) update :hits inc) cached)
+              (do
+                (swap! (:metrics cache) update :misses inc)
+                (let [compiled (compile-fn shape)]
+                  (when-not (fn? compiled)
+                    (throw (ex-info "Branch compiler must return a callable" {:shape shape})))
+                  (remember! cache shape compiled))))))))))
+
+(defn- mentions? [vars form]
+  (if (coll? form) (some #(mentions? vars %) form) (contains? vars form)))
+
+(defn- parameter-slot [vars clause]
+  (when (and (vector? clause) (= 1 (count clause)) (seq? (first clause)))
+    (let [[op left right :as expr] (first clause)]
+      (when (and (= 3 (count expr)) (contains? compare-ops op)
+                 (expr/variable? left) (not (contains? vars left))
+                 (contains? vars right))
+        [op left right]))))
+
+(defn prepare-inputs
+  "Precompute scalar comparison slots. Return nil for any parameter used
+   outside the right-hand side of a supported comparison. The general engine
+   handles all such queries, including parameters projected by :find."
+  [form]
+  (when-let [{:keys [find in where] :as query} (plan/sections form)]
+    (when (and (sequential? in) (= '$ (first in)) (next in)
+               (every? expr/variable? (rest in)) (sequential? where))
+      (let [params (vec (rest in))
+            vars (set params)
+            where (vec where)
+            slots (keep-indexed
+                    (fn [i clause]
+                      (when-let [[op left right] (parameter-slot vars clause)]
+                        [i op left right]))
+                    where)]
+        (when (and (= (count params) (count vars))
+                   (not (mentions? vars find))
+                   (= vars (set (map last slots)))
+                   (every? #(or (parameter-slot vars %) (not (mentions? vars %))) where))
+          (let [template (assoc query :in '[$])
+                slots (vec slots)]
+            (fn [args]
+              (when (and (vector? args) (= (count args) (count params))
+                         (every? int64/fits? args))
+                (let [values (zipmap params args)]
+                  (assoc template :where
+                         (reduce (fn [out [i op left right]]
+                                   (assoc out i [(list op left (get values right))]))
+                                 where slots)))))))))))

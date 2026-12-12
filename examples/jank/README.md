@@ -176,6 +176,40 @@ disjoint attributes and no intervening regular writes. Alternatively, bind
 admit a temporary snapshot from datoms. Journaled writes reject binary
 column admission.
 
+## Prepared counts
+
+Use the [comment and badge query](../../README.md#compiling-more-datalog-directly-to-jank)
+as `pairs` with a typed STATS-CEB snapshot `db`. The two-argument
+`d/prepare-q` returns rows as before. Pass `{:result :count}` for the
+same result as `d/count-query`.
+
+```clojure
+(def opts {:result :count})
+(def prepared (d/prepare-q db pairs opts))
+(d/execute-prepared prepared [1410445986])    ;; 10220614
+
+(def report (d/explain opts pairs db 1410445986))
+(def leaf (first (get-in report [:preferred-access-plan :branches])))
+(select-keys leaf [:columns :cutoff :shape :implementation :cached?])
+(:jank leaf)  ;; inspect the generated function form
+```
+
+Preparation records the argument positions for scalar integer comparisons.
+Execution binds the values and checks the plan against the current column
+layout. Pass a different open local view with
+`(d/execute-prepared prepared view [cutoff])`. Use a borrowed view inside
+its read callback. A closed view cannot supply data to a cached function.
+
+The default `:generated` implementation selects a native loop emitted when
+jank compiled the namespace. On the dynamic runtime, pass
+`{:result :count :compile :jit}` to both calls to compile the same form
+on the first cache miss. Standalone executables reject this option.
+`d/explain` shows the selected branches without populating the cache.
+Only the checked operation and reference width determine emitted code.
+Query symbols, values and column addresses never enter the generated form.
+Other branches retain the weighted executor and unsupported queries use
+the general evaluator.
+
 ## Implementation and limits
 
 | Area | Code and behavior |

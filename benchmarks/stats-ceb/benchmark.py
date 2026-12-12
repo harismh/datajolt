@@ -12,10 +12,31 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
 BUILD = ROOT / "target/jank/stats-ceb"
+DATALEVIN = Path(__file__).with_name("results") / "2026-12-12/datalevin/observations.csv"
 
 
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def datalevin_baseline(expected):
+    """Sum exactly the requested query IDs within each archived warm JVM pass."""
+    passes = {i: {} for i in range(1, 9)}
+    with DATALEVIN.open(newline="") as stream:
+        for row in csv.DictReader(stream):
+            run, q = int(row["run"]), int(row["id"])
+            if row["series"] != "retained_plans" or not run or q not in expected:
+                continue
+            ns = int(row["elapsed_ns"])
+            if (q in passes[run] or row["status"] != "ok" or ns <= 0
+                    or int(row["expected_count"]) != expected[q] or int(row["actual_count"]) != expected[q]):
+                raise ValueError(f"Invalid Datalevin reference for query {q}, pass {run}")
+            passes[run][q] = ns
+    if not expected or any(sample.keys() != expected.keys() for sample in passes.values()):
+        raise ValueError("Incomplete Datalevin reference")
+    return {"source": str(DATALEVIN.resolve().relative_to(ROOT)), "sha256": digest(DATALEVIN),
+            "series": "retained_plans", "passes": len(passes), "queries": len(expected),
+            "median_s": median(sum(sample.values()) for sample in passes.values()) / 1e9}
 
 
 def expect(stream, *prefix):
@@ -88,6 +109,7 @@ def main():
         "queries": len(meta["queries"]), "templates": meta["template_count"],
         "forms_sha256": digest(args.data / "queries.edn"),
         "binary_sha256": digest(args.binary),
+        "datalevin": datalevin_baseline({q["id"]: q["expected_count"] for q in meta["queries"]}),
         "timeout_s": args.timeout, "prime_passes": int(args.prime), "runs": [],
     }
     with (args.output / "per-query.csv").open("x", newline="") as stream:
@@ -115,6 +137,9 @@ def main():
     (args.output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     if not args.allow_timeouts and any(r["timeouts"] for r in summary["runs"]):
         raise SystemExit("Incomplete run. See per-query.csv for timed out queries.")
+    if not any(r["timeouts"] for r in summary["runs"]):
+        print(f"Median of {args.runs} passes: {summary['median_capped_s']:.6f} s, "
+              f"archived Datalevin (warm JVM, reusable plans): {summary['datalevin']['median_s']:.6f} s")
 
 
 if __name__ == "__main__":

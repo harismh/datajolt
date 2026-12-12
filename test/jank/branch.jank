@@ -1,0 +1,94 @@
+(ns javelin-branch-test
+  (:require [javelin.query.branch :as branch]))
+
+(defn- node [presence ref filter cutoff]
+  {:lo 1 :hi 50 :attrs #{presence ref filter}
+   :filters [(list '<= filter cutoff)]})
+
+(defn- columns [presence ref filter width]
+  {presence {:type "l" :lo 1 :hi 50 :width 8}
+   ref {:type "r" :lo 1 :hi 50 :width width}
+   filter {:type "l" :lo 1 :hi 50 :width 8}})
+
+(let [a (branch/describe (node :badge/id :badge/user :badge/date 123)
+                         :badge/user
+                         (columns :badge/id :badge/user :badge/date 4))
+      b (branch/describe (node :award/key :award/owner :award/day 999)
+                         :award/owner
+                         (columns :award/key :award/owner :award/day 4))]
+  (assert (= [:badge/id :badge/user :badge/date] (:columns a)))
+  (assert (= 123 (:cutoff a)))
+  (assert (= (:shape a) (:shape b)))
+  (assert (= 4 (get-in a [:shape :ref-width])))
+  (assert (nil? (branch/describe (assoc (node :b/id :b/user :b/date 1)
+                                       :filters [(list '<= :b/date 1)
+                                                 (list '>= :b/date 0)])
+                                 :b/user (columns :b/id :b/user :b/date 4))))
+  (assert (some? (branch/describe (node :b/id :b/user :b/date 1)
+                                  :b/user (columns :b/id :b/user :b/date 8))))
+  (let [cache (branch/new-cache 2)
+        shape (:shape a)
+        calls (atom 0)
+        compile (fn [code-shape]
+                  (swap! calls inc)
+                  (fn [input] [code-shape input]))
+        first-fn (branch/resolve! cache shape compile)
+        second-fn (branch/resolve! cache (:shape b) compile)]
+    (assert (= [shape :value] (first-fn :value)))
+    (assert (identical? first-fn second-fn))
+    (assert (= 1 @calls))
+    (assert (branch/cached? cache shape))
+    (assert (= {:hits 1 :misses 1 :compiles 1 :evictions 0 :size 1 :capacity 2}
+               (branch/cache-stats cache)))
+    (branch/resolve! cache (assoc shape :presence-type "s") compile)
+    (branch/resolve! cache (assoc shape :presence-type "r") compile)
+    (assert (= 2 (:size (branch/cache-stats cache))))
+    (assert (= 1 (:evictions (branch/cache-stats cache))))
+    (assert (not (branch/cached? cache shape)))
+    (branch/clear! cache)
+    (assert (= 0 (:size (branch/cache-stats cache))))
+    (assert (= 0 (:hits (branch/cache-stats cache)))))
+  (let [cache (branch/new-cache)
+        entered (promise) release (promise) calls (atom 0)
+        compile (fn [_]
+                  (swap! calls inc)
+                  (deliver entered true)
+                  @release
+                  (fn [x] x))
+        tasks (doall (repeatedly 8 #(future (branch/resolve! cache (:shape a) compile))))]
+    @entered
+    (deliver release true)
+    (doseq [task tasks] (assert (= :ok (@task :ok))))
+    (assert (= 1 @calls) {:calls @calls :stats (branch/cache-stats cache)}))
+  (assert (nil? (branch/resolve! (branch/new-cache) {:op 'unsafe} identity))))
+
+(let [form '[:find ?badge
+             :in $ ?cutoff
+             :where [?badge :badge/id ?id]
+                    [?badge :badge/date ?date]
+                    [(<= ?date ?cutoff)]]
+      bind (branch/prepare-inputs form)]
+  (assert (= '{:find [?badge] :in [$] :where [[?badge :badge/id ?id]
+              [?badge :badge/date ?date] [(<= ?date 77)]]} (bind [77])))
+  (assert (nil? (bind [])))
+  (assert (nil? (bind ["77"])))
+  (assert (nil? (bind [77 88])))
+  (assert (nil? (branch/prepare-inputs
+                  '[:find ?badge :in $ ?cutoff :where
+                    [?badge :badge/date ?cutoff] [(<= ?date ?cutoff)]])))
+  (assert (nil? (branch/prepare-inputs
+                  '[:find ?cutoff :in $ ?cutoff :where
+                    [?badge :badge/date ?date] [(<= ?date ?cutoff)]])))
+  (assert (nil? (branch/prepare-inputs
+                  '[:find ?badge :in $ ?cutoff :order-by [?badge]
+                    :where [?badge :badge/date ?date] [(<= ?date ?cutoff)]]))))
+
+(let [shape (:shape (branch/describe (node :b/id :b/user :b/date 1)
+                                      :b/user (columns :b/id :b/user :b/date 4)))
+      cache (branch/new-cache)]
+  (assert (try (branch/resolve! cache shape (fn [_] (throw (ex-info "failed" {}))))
+               false (catch cpp/jank.runtime.object_ref _ true)))
+  (assert (not (branch/cached? cache shape)))
+  (assert (fn? (branch/resolve! cache shape (constantly (fn [x] x))))))
+
+(println :jank-branch-checks-passed)

@@ -2,6 +2,8 @@
   "Cardinality-one join counts using sum/product messages on an alias tree."
   (:include "cstdint" "cstdlib" "cstring")
   (:require [javelin.columns :as columns]
+            [javelin.query.branch :as branch]
+            [javelin.query.count-kernel :as kernel]
             [javelin.query.masks :as masks]
             [javelin.query.reduce-tree :as tree]
             [javelin.query.semijoin :as plan]))
@@ -18,6 +20,16 @@ inline bool multiply(int64_t a, int64_t b, int64_t *out) {
 }")
 
 (def ^:private max-domain-rows 16777216)
+
+(defn compiler
+  "Each implementation owns a cache of functions, never query or snapshot data."
+  [kind compile-fn]
+  {:kind kind :compile compile-fn :cache (branch/new-cache)})
+
+;; Both modes use the same form generator. Standalone binaries can only
+;; select a function that was emitted when the namespace was compiled.
+(def ^:dynamic *compiler* (compiler :generated kernel/aot-kernel))
+(def jit-compiler (when (kernel/dynamic-runtime?) (compiler :jit kernel/compile-kernel)))
 
 (defn- overflow! []
   (throw (ex-info "Promote column count to arbitrary precision" {::overflow true})))
@@ -99,14 +111,37 @@ inline bool multiply(int64_t a, int64_t b, int64_t *out) {
       (multiply-cell! p i (cpp/aget factor i))
       (cpp/= (cpp/aget active i) (cpp/!= 0 (cpp/aget p i))))))
 
+(defn- with-sums! [parent weights fill!]
+  (let [sums (allocate-weights (masks/size parent))]
+    (try
+      (fill! sums)
+      (multiply-sums! parent weights sums)
+      (finally (release-weights! sums)))))
+
 (defn- absorb! [parent weights child child-weights col out?]
   (if out?
     (gather-weights! parent weights col child child-weights)
-    (let [sums (allocate-weights (masks/size parent))]
-      (try
-        (scatter-sums! child child-weights col parent sums)
-        (multiply-sums! parent weights sums)
-        (finally (release-weights! sums))))))
+    (with-sums! parent weights #(scatter-sums! child child-weights col parent %))))
+
+(defn- leaf-branches [{:keys [graph nodes columns root]}]
+  ;; A leaf contributes one per qualifying row. Only an incoming reference
+  ;; can go straight to parent sums without a child weight array.
+  (when *compiler*
+    (reduce-kv
+      (fn [out alias edges]
+        (let [{:keys [attr out? other]} (first edges)]
+          (if (and out? (not= root alias) (= 1 (count edges)))
+            (if-let [leaf (branch/describe (get nodes alias) attr columns)]
+              (assoc out alias (assoc leaf :parent other))
+              out)
+            out)))
+      {} graph)))
+
+(defn- absorb-leaf! [mask weights node cols {:keys [shape columns cutoff]}]
+  (let [{:keys [cache compile]} *compiler*
+        f (branch/resolve! cache shape compile)
+        inputs (mapv cols columns)]
+    (with-sums! mask weights #(f node inputs mask % cutoff))))
 
 (defn- initialize-weights! [mask weights]
   (let [p (cpp/unbox (:* int64_t) weights)
@@ -123,7 +158,7 @@ inline bool multiply(int64_t a, int64_t b, int64_t *out) {
         (overflow!)))
     total))
 
-(defn- with-weights [{:keys [nodes graph columns] :as context} alias parent consume]
+(defn- with-weights [{:keys [nodes graph columns leaves] :as context} alias parent consume]
   (let [mask (node-mask (get nodes alias) columns)]
     (try
       (let [weights (allocate-weights (masks/size mask))]
@@ -131,9 +166,11 @@ inline bool multiply(int64_t a, int64_t b, int64_t *out) {
           (initialize-weights! mask weights)
           (doseq [{:keys [other attr out?]} (children graph nodes alias parent)]
             (when (masks/nonempty? mask)
-              (with-weights context other alias
-                (fn [child child-weights]
-                  (absorb! mask weights child child-weights (get columns attr) out?)))))
+              (if-let [leaf (get leaves other)]
+                (absorb-leaf! mask weights (get nodes other) columns leaf)
+                (with-weights context other alias
+                  (fn [child child-weights]
+                    (absorb! mask weights child child-weights (get columns attr) out?))))))
           (consume mask weights)
           (finally (release-weights! weights))))
       (finally (masks/release! mask)))))
@@ -166,35 +203,55 @@ inline bool multiply(int64_t a, int64_t b, int64_t *out) {
           (one-per-candidate (get nodes alias) columns)
           (children graph nodes alias parent)))
 
-(defn run
-  "Count a supported typed-column tree, or return nil for general execution."
-  [form db]
+(defn- with-plan [form db f]
+  ;; The context holds borrowed column pointers. Only descriptors and
+  ;; generated forms may leave the read scope.
   (when-let [shape (plan/count-plan form db)]
     (columns/with-read db
       (fn []
         (let [real (remove :synthetic? (vals (:nodes shape)))]
           (cond
-            (some empty-node? real) 0
-
-            ;; ref-bounds scans a full reference column. Check those source
-            ;; spans before resolving synthetic domains, then cap the total.
+            (some empty-node? real) (f {:empty? true})
+            ;; ref-bounds scans a full reference column. Check source spans
+            ;; before resolving shared key domains, then cap the total.
             (and (<= (reduce +' 0 (map masks/size real)) max-domain-rows)
                  (every? #(<= (masks/size (get-in db [:columns (second %)])) max-domain-rows)
                          (:edges shape)))
             (let [{:keys [nodes graph] :as context} (tree/bounded-tree db shape)]
               (cond
-                (some empty-node? (vals nodes)) 0
+                (some empty-node? (vals nodes)) (f {:empty? true})
                 (and (every? #(pos? (:lo %)) (vals nodes))
                      (<= (reduce +' 0 (map masks/size (vals nodes))) max-domain-rows))
                 (let [root (first (sort-by (fn [node] [(- (count (get graph node)))
-                                                     (masks/size (get nodes node)) (str node)])
-                                           (keys nodes)))]
-                  (try
-                    (with-weights context root nil weights-total)
-                    (catch cpp/jank.runtime.object_ref e
-                      (if (::overflow (ex-data e))
-                        (reduce +' 0 (vals (big-weights db context root nil)))
-                        (throw e)))))
-                :else nil))
+                                                       (masks/size (get nodes node)) (str node)])
+                                           (keys nodes)))
+                      rooted (assoc context :root root)]
+                  (f (assoc rooted :leaves (leaf-branches rooted))))))))))))
 
-            :else nil))))))
+(defn run
+  "Count a supported typed-column tree, or return nil for general execution."
+  [form db]
+  (with-plan form db
+    (fn [{:keys [root empty?] :as context}]
+      (if empty? 0
+        (try
+          (with-weights context root nil weights-total)
+          (catch cpp/jank.runtime.object_ref e
+            (if (::overflow (ex-data e))
+              (reduce +' 0 (vals (big-weights db context root nil)))
+              (throw e))))))))
+
+(defn explain
+  "Inspect the selected count plan without compiling a function or executing the join."
+  [form db]
+  (with-plan form db
+    (fn [{:keys [root empty? leaves graph]}]
+      (let [describe (fn [[alias {:keys [shape] :as leaf}]]
+                       (assoc leaf :leaf alias :implementation (:kind *compiler*)
+                              :cached? (boolean (branch/cached? (:cache *compiler*) shape))
+                              :jank (kernel/generated-form shape)))
+            report {:method :weighted-tree :root root :empty? (boolean empty?)
+                    :joins graph :branches (mapv describe (sort-by first leaves))}]
+        {:access-path-selected? true
+         :preferred-access-plan report
+         :selected-plan-alternative report}))))

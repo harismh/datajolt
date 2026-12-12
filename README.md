@@ -78,7 +78,7 @@ build took **19.6% less time** than the baseline in the same experiment.
 
 ## Performance on STATS-CEB
 
-Javelin completed all **146** [STATS-CEB queries](benchmarks/stats-ceb/README.md)
+On December 12, Javelin completed all **146** [STATS-CEB queries](benchmarks/stats-ceb/README.md)
 in a median of **0.565 seconds**. Datalevin 1.2.11 took
 **10.76× as long** in its fastest measured configuration, with a warm JVM
 and plan reuse enabled. Javelin had a lower median on every query in all
@@ -105,6 +105,25 @@ The dataset has 1,029,842 rows across eight tables. Query 58 joins six
 of them and counts **17,849,233,970 combinations**. By counting matches
 on each branch of the join tree, Javelin computed that total in a median
 of **5.65 ms**.
+
+### Compiled join counts
+
+On December 13, we reran both suites with the first
+[Datalog-to-jank compiler](#compiling-more-datalog-directly-to-jank).
+All 2,072 timed answers matched across eight passes. The table compares
+the new suite medians with the archived Datalevin JVM runs. This check
+measured elapsed time only.
+
+| Workload | Javelin | Datalevin |
+| --- | ---: | ---: |
+| [STATS-CEB counts](benchmarks/stats-ceb/README.md#compiled-count-branches) | **0.544 s** | 6.081 s |
+| [JOB minima](benchmarks/JOB-bench/results/2026-12-13-branches/README.md) | **4.087 s** | 49.081 s |
+
+The compiler specializes one branch of a count query. In a
+[paired test of 17 prepared queries](benchmarks/stats-ceb/README.md#seventeen-prepared-queries),
+the generated loop took **7.5% less time** than the existing SIMD path
+and finished within 1% of a hand-written loop. JOB exercises the
+separate minimum executor.
 
 ## How Javelin works
 
@@ -272,42 +291,51 @@ local clients only.
 
 ## What's next
 
-### A Datalog-to-jank compiler
+### Compiling more Datalog directly to jank
 
-The goal is to **compile repeated Datalog queries directly into jank**.
-The [semijoin planner](src/javelin/query/semijoin.jank) already represents
-joins, filters and projections as data. A compiler could use the schema and
-column layout to turn that plan into ordinary jank forms. Those forms
-would serve as the intermediate representation. `d/explain` could show
-the plan and the generated jank code side by side.
-
-```text
-Datalog query → optimized plan → jank forms → native function
-                                                    ↑
-                                  parameters + DLMDB snapshot at revision N
-                                                  ╱     ╲
-                                  immutable columns     committed changes
-```
-
-A first experiment would find the earliest release year after a cutoff.
+The first [compiler](src/javelin/query/count_kernel.jank) handles one
+branch of a join count. Consider a question from STATS-CEB. How many
+pairs of a zero-score comment and a badge belong to the same user,
+counting only badges awarded by a given date?
 
 ```clojure
-[:find (min ?year)
- :in $ ?cutoff
- :where [?film :movie/year ?year]
-        [(> ?year ?cutoff)]]
+(def pairs
+  '[:find ?comment ?badge
+    :in $ ?cutoff
+    :where [?comment :comments/Id _] [?comment :comments/UserId ?user]
+           [?comment :comments/Score 0]
+           [?badge :badges/Id _] [?badge :badges/UserId ?user]
+           [?badge :badges/Date ?date] [(<= ?date ?cutoff)]])
+
+(def prepared (d/prepare-q db pairs {:result :count}))
+(d/execute-prepared prepared [1410445986])  ;; 10220614
 ```
 
-One generated loop could skip missing years, apply the cutoff and track
-the minimum. [`d/prepare-q`](src/javelin/core.jank) could cache that
-function by plan shape, column types and widths. Each call would supply
-the cutoff and a snapshot, so the same code could run across revisions
-without retaining pointers to old data.
+The [planner](src/javelin/query/branch.jank) recognizes a leaf with three
+required columns, one reference to its parent and one signed integer
+upper bound. The generated loop intersects the three presence bitmaps,
+checks the cutoff and adds one to the matching user's count. It avoids
+allocating a mask and a weight array for every badge. The rest of the
+tree still combines counts in the usual way.
+
+```text
+Datalog query → weighted join tree → jank form → native function
+                                                       ↑
+                                      cutoff + columns at revision N
+```
+
+The cache key describes the operation, column types and reference width.
+The function receives fresh column pointers and the cutoff on each call.
+One shape covers 48 branches in 45 STATS-CEB queries across six tables.
+[Prepared counts and explain plans](examples/jank/README.md#prepared-counts)
+show how to inspect the emitted form and reuse it across snapshots.
 
 Following [Gravity's approach](https://pgrust.com/blog/programming-at-light-speed/),
-we'd benchmark the generated loop against a hand-written loop and the
-existing SIMD executor with the same cutoff. Timing compilation separately
-would tell us how many calls it takes to recover that cost.
+the [branch experiment](benchmarks/stats-ceb/README.md#compiled-count-branches)
+measures compilation separately from execution. The next step is to use
+selectivity and expected reuse to decide which additional loops to generate.
+A minimum year after a cutoff would exercise a different operation while
+keeping the same separation between code, parameters and data.
 
 ### Choosing what to compile
 

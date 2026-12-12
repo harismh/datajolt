@@ -10,7 +10,9 @@
 
 (def ^:private query-sections #{:find :where :in})
 
-(defn- query-sections-of [form operation]
+(defn sections
+  "Parse only the sections supported by the typed planner, before binding inputs."
+  [form]
   (let [query (cond
                 (map? form) form
                 (sequential? form)
@@ -20,12 +22,16 @@
                              (keyword? item)
                              (if (and (contains? query-sections item) (not (contains? query item)))
                                [(assoc query item []) item]
-                               (decline))
+                               (reduced [nil nil]))
                              (some? section) [(update query section conj item) section]
-                             :else (decline)))
+                             :else (reduced [nil nil])))
                          [{} nil] form))
-                :else (decline))]
-    (when-not (and (every? query-sections (keys query))
+                :else nil)]
+    (when (and query (every? query-sections (keys query))) query)))
+
+(defn- query-sections-of [form operation]
+  (let [query (sections form)]
+    (when-not (and query
                    (or (and (= operation :count) (not (contains? query :find)))
                        (and (sequential? (:find query)) (seq (:find query))))
                    (sequential? (:where query)) (seq (:where query))

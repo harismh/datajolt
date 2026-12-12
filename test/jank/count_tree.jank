@@ -3,6 +3,8 @@
   (:require [javelin.columns :as columns]
             [javelin.columns.io :as io]
             [javelin.core :as d]
+            [javelin.query.branch :as branch]
+            [javelin.query.count-kernel :as kernel]
             [javelin.query.count-tree :as count-tree]))
 
 (defn- be [width value]
@@ -18,6 +20,43 @@
 (defn- fast! [db expected form]
   (assert (= expected (count-tree/run form db)))
   (equivalent! db expected form))
+
+(def filtered-posts
+  '[:find ?p ?u :in $ ?cutoff
+    :where [?u :user/id _] [?p :post/bucket _]
+           [?p :post/user ?u] [?p :post/score ?score] [(<= ?score ?cutoff)]])
+
+(defn- compiled! [db]
+  (let [compiler (count-tree/compiler :generated kernel/aot-kernel)
+        options {:result :count}
+        describe #(first (get-in (d/explain options filtered-posts db %)
+                                 [:preferred-access-plan :branches]))]
+    (binding [count-tree/*compiler* compiler]
+      (let [prepared (d/prepare-q db filtered-posts options)
+            leaf (describe 0)]
+        (assert (= [:post/bucket :post/user :post/score] (:columns leaf)))
+        (assert (= 8 (get-in leaf [:shape :ref-width])))
+        (assert (= :generated (:implementation leaf)))
+        (assert (seq? (:jank leaf)))
+        (assert (false? (:cached? leaf)))
+        (assert (= 0 (:compiles (branch/cache-stats (:cache compiler)))))
+        ;; The post at -3 references a user outside the parent domain.
+        (doseq [[cutoff expected] [[-3 0] [0 1] [9 3]]]
+          (assert (= expected (count (d/q filtered-posts db cutoff))
+                     (d/count-query filtered-posts db cutoff)
+                     (d/execute-prepared prepared [cutoff]))))
+        (assert (:cached? (describe 9)))
+        (assert (= {:compiles 1 :hits 5}
+                   (select-keys (branch/cache-stats (:cache compiler)) [:compiles :hits])))
+        (when (kernel/dynamic-runtime?)
+          (let [jit (assoc options :compile :jit)]
+            (assert (= 3 (d/execute-prepared (d/prepare-q db filtered-posts jit) [9])))
+            (assert (= :jit (get-in (d/explain jit filtered-posts db 9)
+                                   [:preferred-access-plan :branches 0 :implementation])))))
+        ;; Projecting only the parent requires general Datalog distinctness.
+        (let [partial (into [:find '?u] (drop 3 filtered-posts))]
+          (assert (= 2 (d/execute-prepared (d/prepare-q db partial options) [9]))))
+        prepared))))
 
 (let [path (io/create-staging!
               (str (.string (cpp/std.filesystem.temp_directory_path)) "/javelin-count"))
@@ -83,13 +122,23 @@
           (assert (= 18446744073709551616N (d/count-query product db)))
           (assert (= 9223372036854775808N (d/count-query sum db))))
         (let [directory (str path "/transactional")
+              prepared (compiled! db)
               form '[:find ?p ?c ?u
                      :where [?p :post/user ?u] [?c :comment/user ?u] [?u :user/id _]]]
           (d/with-conn [conn (d/create-conn directory (:schema db))]
             (d/fill-transactional-columns! conn snapshot (count rows))
             (d/with-transactional-columns directory #(fast! % 8 form))
+            (let [expired (d/with-transactional-columns directory
+                            (fn [view]
+                              (assert (= 3 (d/execute-prepared prepared view [9])))
+                              (d/prepare-q view filtered-posts {:result :count})))]
+              (assert (try (d/execute-prepared expired [9]) false
+                           (catch cpp/jank.runtime.object_ref _ true))))
             (d/transact! conn [[:db/retract p2 :post/user u1]])
             (d/with-transactional-columns directory #(fast! % 5 form))
+            (d/with-transactional-columns directory
+              #(assert (= 2 (d/execute-prepared prepared % [9]))))
+            (assert (= 3 (d/execute-prepared prepared [9])))
             (d/transact! conn [[:db/add 20000000001 :post/user u1]])
             (d/with-transactional-columns directory
               (fn [view]

@@ -5,6 +5,8 @@ on a read-only IMDb snapshot. The [original SQL queries](https://github.com/hari
 come from the workload described by Viktor Leis et al. in
 [How Good Are Query Optimizers, Really?](https://www.vldb.org/pvldb/vol9/p204-leis.pdf).
 
+- [The compiled-count build](results/2026-12-13-branches/README.md) reran
+  all 113 JOB queries and compares them with the archived Datalevin JVM.
 - [Javelin and PostgreSQL 18.6](results/2026-12-12-paired/README.md) compares
   eight measured passes per engine under two run orders. The
   [family](results/2026-12-12-paired/job-family-latency.svg) and
@@ -62,10 +64,13 @@ python3 benchmarks/JOB-bench/jank/benchmark.py "$out" \
   --store "$JOB_STORE" --binary target/jank/job/job-bench --runs 8 --prime
 ```
 
-The runner times each query through collection of
-its rows. The collector checks the priming pass and every timed answer,
-then checks that the archived results cover the same queries. The charts
-compare Javelin with Datalevin, SQLite and the single archived
-PostgreSQL pass.
+The runner times each query through collection of its rows. The collector
+checks the priming pass and every timed answer against the archive. The
+`fc56446e_ms` column is the per-query median for the original Datalevin JVM
+build. If the output directory contains a `baseline/` set of earlier
+Javelin passes, `--summarize` also writes `tuning.csv`. It ranks queries
+by the time Javelin took over Datalevin, with the largest gaps first.
+
+The charts include Datalevin, SQLite and the single archived PostgreSQL pass.
 To draw the charts with Matplotlib, run
 `python3 benchmarks/JOB-bench/jank/render.py "$out"`.

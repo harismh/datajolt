@@ -1,0 +1,70 @@
+{
+  "revision": "670cb8d4bf4cbfa32f94fdf17f33973d3fd67d1b",
+  "facts": 4945922,
+  "rows": 1029842,
+  "queries": 146,
+  "templates": 58,
+  "forms_sha256": "3c3be87ef722d1a9c376427ad444c30a122677b8c94dab51200a079094338694",
+  "binary_sha256": "d51a140356faec4ef29e361c6a7f9b3b53a28872dbe979d70d16982801d93e19",
+  "datalevin": {
+    "source": "benchmarks/stats-ceb/results/2026-12-12/datalevin/observations.csv",
+    "sha256": "078c56cda091edb08d4860ea60c6ae25c680795094a5d873af4959d90f3002fc",
+    "series": "retained_plans",
+    "passes": 8,
+    "queries": 146,
+    "median_s": 6.0806082215
+  },
+  "timeout_s": 8,
+  "prime_passes": 1,
+  "runs": [
+    {
+      "run": 1,
+      "verified": 146,
+      "timeouts": 0,
+      "capped_s": 0.552241
+    },
+    {
+      "run": 2,
+      "verified": 146,
+      "timeouts": 0,
+      "capped_s": 0.542874
+    },
+    {
+      "run": 3,
+      "verified": 146,
+      "timeouts": 0,
+      "capped_s": 0.543139
+    },
+    {
+      "run": 4,
+      "verified": 146,
+      "timeouts": 0,
+      "capped_s": 0.538764
+    },
+    {
+      "run": 5,
+      "verified": 146,
+      "timeouts": 0,
+      "capped_s": 0.540619
+    },
+    {
+      "run": 6,
+      "verified": 146,
+      "timeouts": 0,
+      "capped_s": 0.546776
+    },
+    {
+      "run": 7,
+      "verified": 146,
+      "timeouts": 0,
+      "capped_s": 0.544396
+    },
+    {
+      "run": 8,
+      "verified": 146,
+      "timeouts": 0,
+      "capped_s": 0.558649
+    }
+  ],
+  "median_capped_s": 0.5437675
+}

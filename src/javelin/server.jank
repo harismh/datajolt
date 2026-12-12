@@ -308,7 +308,8 @@
     (do (authorized! session :write) (d/analyze (db-view session view) (first args)))
 
     (and (= :datalog kind) (= op :prepare-q) (not scoped?))
-    (let [[form] args] (remember! session :queries (d/prepare-q (db-view session view) form)))
+    (let [[form options] args]
+      (remember! session :queries (d/prepare-q (db-view session view) form (or options {}))))
 
     (and (= :datalog kind) (= op :execute-q))
     (let [[id inputs] args] (d/execute-prepared (known session :queries id) inputs))

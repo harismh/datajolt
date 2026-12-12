@@ -1,0 +1,84 @@
+(ns branch-bench
+  "Rotate count implementations on the same parameterized STATS-CEB queries."
+  (:include "time.h" "cstdio")
+  (:require [javelin.core :as d]
+            [javelin.edn :as edn]
+            [javelin.query.branch :as branch]
+            [javelin.query.count-kernel :as kernel]
+            [javelin.query.count-tree :as tree]))
+
+(defn- nanos []
+  (let [ts (cpp/timespec)]
+    (when-not (cpp/== 0 (cpp/clock_gettime cpp/CLOCK_MONOTONIC (cpp/& ts)))
+      (throw (ex-info "Cannot read monotonic clock" {})))
+    (long (cpp/+ (cpp/* (cpp/int64_t (.-tv_sec ts)) 1000000000) (.-tv_nsec ts)))))
+
+(defn- emit! [line]
+  (println line)
+  (cpp/fflush cpp/nullptr))
+
+(defn- describe [db form & args]
+  (get-in (apply d/explain {:result :count} form db args) [:preferred-access-plan :branches]))
+
+(defn- parameterize [db {:keys [query] :as record}]
+  ;; Identify the target by column names in the workload, never in the engine.
+  (let [[find tail] (split-with #(not= :where %) query)
+        clauses (vec (rest tail))
+        date (some #(when (= :badges/Date (second %)) (nth % 2)) clauses)
+        tests (when date (filterv #(and (seq? (first %)) (= date (second (first %)))) clauses))
+        [op _ cutoff] (ffirst tests)]
+    (when (and (= 1 (count tests)) (= '<= op))
+      (let [param (into (into (vec find) '[:in $ ?cutoff :where])
+                        (map #(if (= (first tests) %) [(list '<= date '?cutoff)] %) clauses))
+            leaves (describe db param cutoff)]
+        (when-not (some #(and (= :badges/Date (last (:columns %))) (= cutoff (:cutoff %))) leaves)
+          (throw (ex-info "Badges leaf was not specialized" (select-keys record [:id]))))
+        (assoc record :form param :args [cutoff])))))
+
+(defn- prepare! [db cases mode lookup]
+  (let [compiler (when lookup (tree/compiler mode lookup))
+        plans (binding [tree/*compiler* compiler]
+                (mapv (fn [{:keys [form] :as q}]
+                        (assoc q :prepared (d/prepare-q db form {:result :count})))
+                      cases))]
+    {:mode mode :compiler compiler :plans plans}))
+
+(defn- measure! [round {:keys [mode plans]}]
+  (doseq [{:keys [id args expected-count prepared]} plans]
+    (let [start (nanos)
+          actual (d/execute-prepared prepared args)
+          elapsed (- (nanos) start)]
+      (when-not (= actual expected-count)
+        (throw (ex-info "Prepared count differs" {:id id :actual actual :expected expected-count})))
+      (emit! (str "row," round "," (name mode) "," id "," actual "," elapsed)))))
+
+(defn -main [dir iterations]
+  (let [forms (edn/read-string (slurp (str dir "/queries.edn")))
+        db (d/open-column-db (str dir "/columns"))
+        rounds (edn/read-string iterations)]
+    (try
+      (let [cases (vec (keep #(parameterize db %) forms))
+            leaves (mapv #(describe db (:query %)) forms)
+            shapes (set (map :shape (mapcat identity leaves)))
+            modes (cond-> [[:simd nil] [:handwritten (constantly kernel/handwritten)]
+                           [:generated kernel/aot-kernel]]
+                    (kernel/dynamic-runtime?) (conj [:jit kernel/compile-kernel]))
+            variants (mapv (fn [[mode lookup]] (prepare! db cases mode lookup)) modes)]
+        (when-not (and (= 146 (count forms)) (= 17 (count cases)) (= 1 (count shapes))
+                       (= 17 (count (set (map :args cases)))))
+          (throw (ex-info "Unexpected benchmark shapes" {:cases (count cases) :shapes shapes})))
+        (emit! (str "coverage," (count (filter seq leaves)) "," (count (mapcat identity leaves))
+                    "," (count shapes) "," (count cases)))
+        ;; Populate the cache outside all query timers. The dynamic driver
+        ;; uses --eager so compile time includes compilation of the loop.
+        (doseq [{:keys [mode compiler]} variants :when compiler]
+          (let [start (nanos)]
+            (branch/resolve! (:cache compiler) (first shapes) (:compile compiler))
+            (emit! (str "setup," (name mode) "," (- (nanos) start)))))
+        (doseq [round (range (inc rounds))]
+          (dotimes [i (count variants)]
+            (measure! round (nth variants (mod (+ i round) (count variants))))))
+        (doseq [{:keys [mode compiler]} variants :when compiler]
+          (let [{:keys [hits misses compiles size]} (branch/cache-stats (:cache compiler))]
+            (emit! (str "cache," (name mode) "," hits "," misses "," compiles "," size)))))
+      (finally (d/close-db db)))))

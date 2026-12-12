@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure only jank on the archived transactional JOB snapshot."""
+"""Time Javelin on the transactional JOB snapshot and compare with archived Datalevin."""
 
 import argparse
 import csv
@@ -19,6 +19,8 @@ CONTROL = HERE.parent / "results" / "2026-12-07-job-range-scans"
 ARCHIVE = CONTROL / "captures.tar.gz"
 SNAPSHOT = "c94f406b3eba212ad1da900b839ccb7f8ad980f336034dd7e13a9364716645b4"
 QUERIES = "replay/replayed-queries.edn"
+# Canonical EDNL answer encoding used by the replay archives. Discard its
+# elapsed times. The Datalevin timings come from fc56446e_ms in the control.
 REFERENCE = "replay/heldout/orders/reverse-b4480dfc-1/rows.ednl"
 ROW = re.compile(r'^\{:query "(\d+[a-z])", :elapsed-ns (\d+), :rows (\[.*\])\}$')
 
@@ -51,14 +53,18 @@ def inputs():
         return [archive.extractfile(entry).read() for entry in (QUERIES, REFERENCE)]
 
 
+def verify_rows(measured, reference, order, label):
+    if list(measured) != order:
+        raise ValueError(f"{label} does not follow the captured query order")
+    if {q: v[1] for q, v in measured.items()} != {q: v[1] for q, v in reference.items()}:
+        raise ValueError(f"{label} contains an answer mismatch")
+
+
 def verified_clocks(output, reference, order):
     clocks = []
     for path in sorted(output.glob("round-*.ednl")):
         measured = observations(path.read_text().splitlines())
-        if list(measured) != order:
-            raise ValueError(f"{path} does not follow the captured query order")
-        if {q: v[1] for q, v in measured.items()} != {q: v[1] for q, v in reference.items()}:
-            raise ValueError(f"{path} contains an answer mismatch")
+        verify_rows(measured, reference, order, path)
         clocks.append({q: v[0] for q, v in measured.items()})
     if not clocks:
         raise ValueError("No measurements found")
@@ -75,11 +81,11 @@ def write_comparison(output, saved, before, after):
     rows = []
     for row in saved:
         q = row["query"]
-        jolt = float(row["b4480dfc_ms"])
-        rows.append((q, baseline[q], after[q], baseline[q] - after[q], jolt, after[q] - jolt))
+        datalevin = float(row["fc56446e_ms"])
+        rows.append((q, baseline[q], after[q], baseline[q] - after[q], datalevin, after[q] - datalevin))
     with (output / "tuning.csv").open("w", newline="") as stream:
         writer = csv.writer(stream, lineterminator="\n")
-        writer.writerow(["query", "initial_ms", "optimized_ms", "saved_ms", "jolt_ms", "gap_to_jolt_ms"])
+        writer.writerow(["query", "initial_ms", "optimized_ms", "saved_ms", "datalevin_ms", "gap_to_datalevin_ms"])
         for q, *times in sorted(rows, key=lambda r: -r[-1]):
             writer.writerow([q, *(f"{t:.6f}" for t in times)])
 
@@ -94,7 +100,7 @@ def summarize(output, metadata):
         saved = list(csv.DictReader(stream))
     if len(saved) != 113 or set(row["query"] for row in saved) != set(reference):
         raise ValueError("The archive and four-engine control cover different queries")
-    fields = ["query", "family", "jank_ms", "b4480dfc_ms", "fc56446e_ms",
+    fields = ["query", "family", "jank_ms", "fc56446e_ms",
               "postgres_ms", "sqlite_lower_bound_ms", "sqlite_status"]
     with (output / "per-query.csv").open("w", newline="") as stream:
         writer = csv.DictWriter(stream, fields, extrasaction="ignore", lineterminator="\n")
@@ -108,7 +114,6 @@ def summarize(output, metadata):
         "queries": 113, "answers_verified": len(clocks) * 113,
         "jank_suite_seconds": seconds, "jank_median_seconds": median(seconds),
         "controls": CONTROL.name, "controls_sha256": digest(CONTROL / "per-query.csv"),
-        "jolt_median_seconds": saved_summary["series"]["combined"]["median_s"],
         "jvm_median_seconds": saved_summary["series"]["jvm"]["median_s"],
         "postgres_seconds": saved_summary["sql"]["postgres"]["retained"]["seconds"],
         "sqlite_lower_bound_seconds": saved_summary["sql"]["sqlite"]["retained"]["lower_bound_s"],
@@ -159,11 +164,16 @@ def main():
         env = dict(os.environ, JANK_MODULE_PATH=str(HERE))
         snapshot = Path(work) / "snapshot"
         snapshot.mkdir()
-        subprocess.run([*command, "--prepare", store, snapshot], check=True, cwd=ROOT, env=env)
+        prepared = subprocess.check_output([*command, "--prepare", store, snapshot],
+                                           text=True, cwd=ROOT, env=env)
+        if prepared.strip():
+            raise RuntimeError(f"Unexpected output preparing the JOB snapshot: {prepared[:500]}")
         metadata["prepared_sha256"] = digest(snapshot / "data.mdb")
         process = [*command, snapshot, forms, expected]
         if args.prime:
-            subprocess.run(process, check=True, stdout=subprocess.DEVNULL, cwd=ROOT, env=env)
+            primed = observations(subprocess.check_output(process, text=True, cwd=ROOT, env=env).splitlines())
+            verify_rows(primed, observations(answers.decode().splitlines()),
+                        re.findall(r"\[q-(\d+[a-z])\s+", queries.decode()), "Priming pass")
             print("Priming pass verified", flush=True)
         for i in range(1, args.runs + 1):
             path = output / f"round-{i:02d}.ednl"

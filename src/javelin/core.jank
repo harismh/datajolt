@@ -8,6 +8,7 @@
             [javelin.index :as index]
             [javelin.kv :as kv]
             [javelin.query :as query]
+            [javelin.query.branch :as branch]
             [javelin.query.count-tree :as count-tree]
             [javelin.query.reduce-tree :as tree]
             [javelin.remote-client :as remote]
@@ -329,31 +330,67 @@
     (or (column-minima form inputs)
         (apply query/q form (query/map-sources form source inputs)))))
 
+(defn- column-count [operation form database args binder]
+  (when (and (:columns database) (:state database))
+    (when-let [bound (if (seq args) (when binder (binder args)) form)]
+      (operation bound (checked database)))))
+
+(defn- local-count [form database args binder]
+  (or (column-count count-tree/run form database args binder)
+      (let [inputs (cons database args)]
+        (or (when-let [result (column-minima form inputs)] (count result))
+            (apply query/count-query form (query/map-sources form source inputs))))))
+
 (defn count-query [form & inputs]
   (if (remote/view? (first inputs))
     (remote/call! (first inputs) :count-query form (vec (rest inputs)))
-    (or (when (and (= 1 (count inputs)) (:columns (first inputs)) (:state (first inputs)))
-          (count-tree/run form (checked (first inputs))))
-        (when-let [result (column-minima form inputs)] (count result))
-        (apply query/count-query form (query/map-sources form source inputs)))))
+    (local-count form (first inputs) (vec (rest inputs))
+                 (when (and (next inputs) (:columns (first inputs))) (branch/prepare-inputs form)))))
+
+(defn- count-compiler [options]
+  (cond
+    (= {:result :count} options) count-tree/*compiler*
+    (= {:result :count :compile :jit} options)
+    (or count-tree/jit-compiler
+        (throw (ex-info "Runtime compilation requires a dynamic jank runtime" {})))
+    :else (throw (ex-info "Unsupported prepared query options" {:options options}))))
 
 (defn explain [options form & inputs]
   (if (remote/view? (first inputs))
     (remote/call! (first inputs) :explain options form (vec (rest inputs)))
-    (apply query/explain options form (query/map-sources form source inputs))))
+    (if (= :count (:result options))
+      (binding [count-tree/*compiler* (count-compiler options)]
+        (or (column-count count-tree/explain form (first inputs) (vec (rest inputs))
+                          (when (next inputs) (branch/prepare-inputs form)))
+            (apply query/explain {} form (query/map-sources form source inputs))))
+      (apply query/explain options form (query/map-sources form source inputs)))))
 
-(defn- local-prepare-q [database form]
+(defn- local-prepare-q [database form options]
   (checked database)
-  (let [conn (store/connection database)]
-    (fn [inputs]
-      (store/check-view database)
-      (when-not (vector? inputs) (throw (ex-info "Expected a vector of query inputs" {})))
-      (apply q form (if (and conn (not (neg? (:revision database)))) (db conn) database) inputs))))
+  (let [conn (store/connection database)
+        compiler (when (seq options) (count-compiler options))
+        binder (when (seq options) (branch/prepare-inputs form))
+        execute (fn [view inputs]
+                  (checked view)
+                  (when-not (vector? inputs) (throw (ex-info "Expected a vector of query inputs" {})))
+                  (if (seq options)
+                    (binding [count-tree/*compiler* compiler]
+                      (local-count form view inputs binder))
+                    (apply q form view inputs)))]
+    (fn
+      ([inputs]
+       (store/check-view database)
+       (execute (if (and conn (not (neg? (:revision database)))) (db conn) database) inputs))
+      ([view inputs] (execute view inputs)))))
 
-(defn prepare-q [database form]
-  (if (remote/view? database)
-    (remote/prepare-q database form)
-    (local-prepare-q database form)))
+(defn prepare-q
+  "Prepare a row query, or use {:result :count} for count-query semantics.
+   A prepared count can use :compile :jit on a dynamic jank runtime."
+  ([database form] (prepare-q database form {}))
+  ([database form options]
+   (if (remote/view? database)
+     (remote/prepare-q database form options)
+     (local-prepare-q database form options))))
 
 (defn execute-prepared
   ([operation input] (operation input))

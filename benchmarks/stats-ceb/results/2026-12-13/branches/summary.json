@@ -1,0 +1,91 @@
+{
+  "queries": [
+    2,
+    6,
+    38,
+    41,
+    49,
+    55,
+    57,
+    58,
+    72,
+    79,
+    102,
+    107,
+    114,
+    125,
+    138,
+    143,
+    144
+  ],
+  "timed_passes": 24,
+  "warmups": 1,
+  "datalevin": {
+    "source": "benchmarks/stats-ceb/results/2026-12-12/datalevin/observations.csv",
+    "sha256": "078c56cda091edb08d4860ea60c6ae25c680795094a5d873af4959d90f3002fc",
+    "series": "retained_plans",
+    "passes": 8,
+    "queries": 17,
+    "median_s": 1.308214749
+  },
+  "aot": {
+    "setup_ns": {
+      "handwritten": 22000,
+      "generated": 3000
+    },
+    "modes": {
+      "simd": {
+        "median_batch_ns": 61367500.0,
+        "median_single_leaf_subset_ns": 51913500.0,
+        "median_paired_saving_ns": 0.0,
+        "faster_passes_vs_simd": 0
+      },
+      "handwritten": {
+        "median_batch_ns": 57178000.0,
+        "median_single_leaf_subset_ns": 49735500.0,
+        "median_paired_saving_ns": 4887000.0,
+        "faster_passes_vs_simd": 24
+      },
+      "generated": {
+        "median_batch_ns": 56792000.0,
+        "median_single_leaf_subset_ns": 49324500.0,
+        "median_paired_saving_ns": 4027500.0,
+        "faster_passes_vs_simd": 24
+      }
+    }
+  },
+  "dynamic": {
+    "setup_ns": {
+      "handwritten": 23000,
+      "generated": 9000,
+      "jit": 223706000
+    },
+    "modes": {
+      "simd": {
+        "median_batch_ns": 70684500.0,
+        "median_single_leaf_subset_ns": 60208500.0,
+        "median_paired_saving_ns": 0.0,
+        "faster_passes_vs_simd": 0
+      },
+      "handwritten": {
+        "median_batch_ns": 65148500.0,
+        "median_single_leaf_subset_ns": 55191000.0,
+        "median_paired_saving_ns": 5406500.0,
+        "faster_passes_vs_simd": 22
+      },
+      "generated": {
+        "median_batch_ns": 65812000.0,
+        "median_single_leaf_subset_ns": 55266000.0,
+        "median_paired_saving_ns": 4809000.0,
+        "faster_passes_vs_simd": 24
+      },
+      "jit": {
+        "median_batch_ns": 65560000.0,
+        "median_single_leaf_subset_ns": 56022000.0,
+        "median_paired_saving_ns": 5003500.0,
+        "faster_passes_vs_simd": 21,
+        "estimated_break_even_batches_vs_simd": 45
+      }
+    }
+  }
+}

@@ -1,0 +1,100 @@
+(ns count-kernel-test
+  (:include "cstdint" "cstdlib" "cstring")
+  (:require [clojure.string :as str]
+            [javelin.int64 :as int64]
+            [javelin.query.count-kernel :as kernel]))
+
+(defn- allocate! [allocations n]
+  (let [p (cpp/malloc (cpp/size_t (inc n)))]
+    (when (cpp/== p cpp/nullptr) (throw (ex-info "Test allocation failed" {:bytes n})))
+    (let [raw (cpp/cast (:* char) p)]
+      (vswap! allocations conj (cpp/box raw))
+      (cpp/memset raw 0 (cpp/size_t (inc n)))
+      ;; Borrowed disk column values need not be aligned.
+      {:ptr (cpp/box (cpp/+ raw 1)) :size n})))
+
+(defn- release! [allocations]
+  (doseq [p @allocations] (cpp/free (cpp/unbox (:* char) p))))
+
+(defn- write-column-value! [column width i value]
+  (let [p (cpp/unbox (:* char) (:ptr column))
+        at (cpp/+ p (cpp/int64_t (* width i)))]
+    (if (= width 4)
+      (let [raw (cpp/uint32_t value)] (cpp/memcpy at (cpp/& raw) 4) nil)
+      (let [raw (cpp/int64_t value)] (cpp/memcpy at (cpp/& raw) 8) nil))))
+
+(defn- make-column! [allocations lo hi type width values]
+  (let [rows (inc (- hi lo))
+        bitmap (allocate! allocations (quot (+ rows 7) 8))
+        cells (allocate! allocations (* width rows))
+        bits (cpp/unbox (:* char) (:ptr bitmap))]
+    (doseq [[e v] values]
+      (let [i (- e lo)
+            byte (cpp/int64_t (quot i 8))
+            bit (cpp/int (bit-shift-left 1 (rem i 8)))]
+        (cpp/= (cpp/aget bits byte) (cpp/| (cpp/aget bits byte) bit))
+        (write-column-value! cells width i v)))
+    {:type type :lo lo :hi hi :width width :count (count values)
+     :bitmap bitmap :values cells}))
+
+(defn- shape [width]
+  {:op :count-tree-leaf :presence-type "l" :ref-type "r" :filter-type "l"
+   :filter-op '<= :ref-width width})
+
+(defn- check-kernel! [compiled width aligned?]
+  (let [allocations (volatile! [])
+        start 30000000101
+        leaf {:lo (- start 8) :hi (+ start 179)}
+        base (if (= width 4) 4294967280 60000000001)
+        slots 13
+        parent {:lo base :hi (+ base (dec slots))}
+        es (into {} (map (fn [i] [(+ start i) 1])) (remove #(zero? (mod % 7)) (range 153)))
+        rs (into {} (map (fn [i] [(+ start i) (+ base (- (mod (* i 5) 19) 3))]))
+                 (remove #(zero? (mod % 5)) (range 1 155)))
+        fs (into {} (map (fn [i] [(+ start i) (- (mod (* i 3) 17) 8)]))
+                 (remove #(zero? (mod % 9)) (range 150)))
+        sum-ptr (cpp/cast (:* int64_t) (cpp/calloc (cpp/size_t (+ slots 2)) 8))
+        sums (cpp/box (cpp/+ sum-ptr 1))]
+    (try
+      (let [cols [(make-column! allocations (- start (if aligned? 8 2)) (+ start 155) "l" 8 es)
+                  (make-column! allocations (if aligned? start (inc start)) (+ start 158) "r" width rs)
+                  (make-column! allocations (- start (if aligned? 0 5)) (+ start 150) "l" 8 fs)]]
+        (loop [cutoffs [int64/minimum -3 0 5 int64/maximum]
+               expected (vec (repeat slots 0))]
+          (when (seq cutoffs)
+            (let [cutoff (first cutoffs)
+                  updated (reduce (fn [result [entity ref]]
+                                    (if (and (contains? es entity) (contains? fs entity)
+                                             (<= (get fs entity) cutoff)
+                                             (<= base ref (:hi parent)))
+                                      (update result (- ref base) inc)
+                                      result))
+                                  expected rs)]
+              (compiled leaf cols parent sums cutoff)
+              (let [actual (mapv (fn [i] (cpp/aget sum-ptr (cpp/int64_t (inc i)))) (range slots))]
+                (assert (= updated actual))
+                (assert (cpp/== (cpp/aget sum-ptr 0) 0))
+                (assert (cpp/== (cpp/aget sum-ptr (cpp/int64_t (inc slots))) 0)))
+              (recur (next cutoffs) updated))))
+        (compiled {:lo (+ start 200) :hi (+ start 205)} cols parent sums 9)
+        (compiled leaf [(assoc (first cols) :count 0 :bitmap nil) (second cols) (nth cols 2)] parent sums 9)
+        (let [bad-cols (assoc-in cols [1 :values :size] 1)]
+          (assert (try (compiled leaf bad-cols parent sums 9) false
+                       (catch cpp/jank.runtime.object_ref _ true)))))
+      (finally (cpp/free sum-ptr) (release! allocations)))))
+
+(defn verify! []
+  (doseq [width [4 8]]
+    (let [desc (shape width)
+          generated (kernel/generated-form (assoc desc :untrusted '(throw "never evaluate this")))]
+      (assert (seq? generated))
+      (assert (not (str/includes? (pr-str generated) "never evaluate")))
+      (assert (nil? (kernel/generated-form (assoc desc :ref-width '(+ 2 2)))))
+      (assert (nil? (kernel/aot-kernel (assoc desc :filter-op 'eval))))
+      (doseq [f [kernel/handwritten (kernel/aot-kernel desc) (kernel/compile-kernel desc)]]
+        (assert (fn? f))
+        (check-kernel! f width true)
+        (check-kernel! f width false))))
+  (prn {:jank-count-kernel-checks-passed true :dynamic-runtime (kernel/dynamic-runtime?)}))
+
+(verify!)

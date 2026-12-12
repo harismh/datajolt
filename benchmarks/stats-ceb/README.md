@@ -55,7 +55,96 @@ join pattern and reference count.
 
 The [runner](benchmark.py) writes `per-query.csv` and `summary.json` to a
 new output directory. It fails on an incorrect count or an incomplete
-pass. Omit `--prime --runs 8` for a single pass.
+pass. The summary also checks the answers in Datalevin's eight archived
+warm JVM passes with plan reuse enabled and reports their median.
+Omit `--prime --runs 8` for a single pass.
+
+## Compiled count branches
+
+On December 13, 2026, the native build finished the
+[full 146-query workload](results/2026-12-13/compiled/summary.json) in
+**0.544 s**. Datalevin's archived warm JVM with reusable plans took
+**6.081 s**. One warm-up and eight timed passes on the same M4 Pro
+verified [all 1,168 timed counts](results/2026-12-13/compiled/per-query.csv)
+without timeouts. The December 12 results above use the earlier weighted
+executor.
+
+### Seventeen prepared queries
+
+Seventeen queries have an upper bound on `:badges/Date`. The
+[driver](branch_bench.jank) replaces the literal with `?cutoff` and runs
+each prepared query with its original value. All 17 dates differ. Queries
+41, 49 and 125 each have a second eligible branch on post links or votes,
+giving 20 calls to one cached function per pass. The other 14 queries
+isolate the effect of changing just the badges branch.
+
+The SIMD path builds a candidate mask and weights before scattering counts.
+The hand-written and generated loops both intersect up to 64 presence bits
+at a time, visit the set bits, check the signed cutoff and increment the
+parent's counter directly. Both use individual tests for the tail or
+incompatible offsets. The hand-written function dispatches on reference
+width at entry. The generator specializes the function for that width.
+
+| Implementation | Standalone binary | Dynamic jank |
+| --- | ---: | ---: |
+| SIMD masks and weights | 61.37 ms | 70.68 ms |
+| Hand-written fused loop | 57.18 ms | 65.15 ms |
+| Generated at namespace compilation | **56.79 ms** | 65.81 ms |
+| Generated on first use | Unavailable | 65.56 ms |
+
+The standalone generated loop took **7.5% less time** than SIMD across
+the 17 queries and won all 24 paired passes. For the 14 queries with
+only the badges branch eligible, the median fell from 51.91 to 49.32 ms.
+The two fused loops finished within 1% of each other in the standalone
+binary. The gain comes from avoiding intermediate arrays and skipping
+absent rows. These timings give little reason to prefer runtime compilation
+when the same loop is already available.
+
+The first runtime compilation and cache insertion took **223.71 ms**.
+The median paired saving against SIMD in that process was **5.00 ms**
+per batch. At that rate it would take about **45 batches** to recover
+the cost. This estimate extrapolates from 24 measured passes. Each
+implementation with a cache recorded one miss and 500 hits, including
+the warm-up.
+
+Datalevin took **1,308.21 ms** for the same 17 IDs in its archived
+warm JVM passes. Those queries used literal cutoffs within the full
+workload. The paired comparisons above use prepared Javelin queries
+in a separate experiment.
+
+[Standalone timings](results/2026-12-13/branches/aot.csv) ·
+[Dynamic timings](results/2026-12-13/branches/dynamic.csv) ·
+[Verified medians and setup times](results/2026-12-13/branches/summary.json)
+
+### Reproducing the experiment
+
+Each measurement times `d/execute-prepared` through the final count,
+including parameter binding, planning and every other branch of the join.
+Preparing the query and resolving one cold cache entry happen outside the
+timer. The standalone build selects a function compiled into the binary.
+The dynamic driver also measures generating and compiling that function
+at runtime with eager compilation enabled. Each driver rotates the order
+of its implementations after every pass, including the warm-up.
+
+After preparing the data as above, run the two drivers separately.
+
+```sh
+script/build-jank-benchmark branches
+data="$PWD/target/jank/stats-ceb"
+out=$(mktemp -d)
+"$data/branch-bench" "$data" 24 > "$out/aot.csv"
+JANK_MODULE_PATH="$PWD/benchmarks/stats-ceb" script/jank -O 3 --eager \
+  run-main branch-bench -- "$data" 24 > "$out/dynamic.csv"
+python3 -B benchmarks/stats-ceb/branches.py "$out"
+```
+
+The [verifier](branches.py) checks the order, all answers and every cache
+counter. It sums the 17 query times within each pass and takes the median
+of 24 sums after one warm-up. It also reports the median of the paired
+differences from SIMD. For Datalevin it sums those same 17 IDs within
+each of the eight saved passes of the complete workload.
+To check the saved measurements offline, run
+`python3 -B benchmarks/stats-ceb/branches.py benchmarks/stats-ceb/results/2026-12-13/branches`.
 
 ## What the count means
 

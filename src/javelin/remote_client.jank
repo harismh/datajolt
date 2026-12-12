@@ -289,8 +289,8 @@
             (reset! target (:db-after report)))
           report)))))
 
-(defn prepare-q [snapshot query]
-  (let [id (call! snapshot :prepare-q query)
+(defn prepare-q [snapshot query & [options]]
+  (let [id (call! snapshot :prepare-q query (or options {}))
         session (session-of snapshot)
         execute (fn [target inputs]
                   (when-not (identical? session (session-of target))
