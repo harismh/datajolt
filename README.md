@@ -14,42 +14,55 @@ database. The [`javelin.core` API](src/javelin/core.jank) exposes
 transactions, queries, search and named key-value stores. The importer and
 query engine run in jank and access storage through the DLMDB C API.
 
-## Performance on IMDb
+## Performance on Join Order Benchmark (JOB)
 
-Javelin ran all **113 queries in 4.090 seconds** on the IMDb Join Order
-Benchmark (JOB) over **277,878,454 facts**. The jank build took **35.5% less
-time** and used **27.4% less peak physical memory** than the archived Jolt
-build. All 904 timed answers across eight jank runs matched the reference.
+Javelin ran all **113 queries** from the
+[Join Order Benchmark](https://github.com/harismh/javelin/tree/master/benchmarks/JOB-bench)
+over **277,878,454 IMDb facts** in **3.977 seconds**. Across eight
+consecutive runs after warm-up, Javelin took **96.4% less time** than
+PostgreSQL 18.6 and had an **80.3% smaller peak physical footprint**.
 
-| Engine | Suite time | Peak physical footprint | Peak RSS |
-| --- | ---: | ---: | ---: |
-| **Javelin on jank 0.1-alpha** | **4.090 s** | **201.9 MiB** | **2.481 GiB** |
-| Jolt `b4480dfc` | 6.346 s | 278.0 MiB | 2.768 GiB |
-| JVM Datalevin `fc56446e` | 49.081 s | 2,446.0 MiB | 7.347 GiB |
-| PostgreSQL 18.6 | 172.430 s | 999.8 MiB | 0.978 GiB |
-| SQLite 3.51.1 | ≥ 846.094 s | 115.7 MiB | 1.006 GiB |
+| Engine | Suite time | Peak physical footprint |
+| --- | ---: | ---: |
+| **Javelin** | **3.977 s** | **201.0 MiB** |
+| Jolt rewrite | 6.346 s | 278.0 MiB |
+| Original Datalevin | 49.081 s | 2,446.0 MiB |
+| PostgreSQL 18.6 | 109.386 s | 1,019.0 MiB |
+| SQLite 3.51.1 | ≥ 846.094 s | 115.7 MiB |
 
-![Query time by IMDb query family for jank, Jolt, JVM Datalevin, PostgreSQL and SQLite](benchmarks/JOB-bench/results/2026-12-12-jank-simd/job-family-latency.svg)
+![JOB query times by family for Javelin, the Jolt rewrite, original Datalevin, PostgreSQL and SQLite](benchmarks/JOB-bench/results/2026-12-12-paired/job-family-latency.svg)
 
-[All 113 queries](benchmarks/JOB-bench/results/2026-12-12-jank-simd/job-query-latency.svg) ·
-[Per-query timings](benchmarks/JOB-bench/results/2026-12-12-jank-simd/per-query.csv) ·
-[Memory samples](benchmarks/JOB-bench/results/2026-12-12-jank-simd/memory-samples.csv) ·
-[Method and reproduction](benchmarks/JOB-bench/results/2026-12-12-jank-simd/README.md)
+[All 113 queries](benchmarks/JOB-bench/results/2026-12-12-paired/job-query-latency.svg) ·
+[Per-query timings](benchmarks/JOB-bench/results/2026-12-12-paired/per-query.csv) ·
+[Time and footprint by run](benchmarks/JOB-bench/results/2026-12-12-paired/runs.csv) ·
+[Method and reproduction](benchmarks/JOB-bench/results/2026-12-12-paired/README.md)
 
-All five engines ran on the same 14-core Apple M4 Pro with 24 GiB of RAM.
-The December 12, 2026 run measured jank and reused the other four results
-from December 6–7. SQLite's total is a lower bound because nine queries hit
-the 60-second limit. Nine completed SQLite queries returned different
-answers under its default `LIKE` semantics.
+Javelin had the lower median on **106 of 113 queries**. Its largest
+gain came on query 16b, which took 81.4 ms in Javelin and 9.44 s in
+PostgreSQL. PostgreSQL had its biggest lead on query 6c, finishing in
+3.8 ms to Javelin's 28.1 ms.
 
-The jank time is the median of eight fresh processes with a warm file cache.
-Each timer covered the `d/q` call and collection of its result rows. Startup,
-opening the database and verifying answers fell outside the timer.
+### How we measured
 
-Memory was sampled separately. The table shows the median peak for repeated
-runs. Physical footprint measures memory charged by macOS. Resident set size
-(RSS) also includes resident file mappings. PostgreSQL includes the client,
-server and workers. SQLite includes its JDBC host.
+On December 12, 2026, Javelin and PostgreSQL each ran one warm-up and eight
+consecutive passes on a 14-core Apple M4 Pro with 24 GiB of RAM. We timed queries
+through result collection and sampled physical footprint every 100 ms
+during those same passes. The table reports the median suite time and
+median peak footprint for Javelin and PostgreSQL.
+
+[Run order mattered](benchmarks/JOB-bench/results/2026-12-12-paired/README.md#run-order).
+When we alternated which engine ran first, the median was **6.830 s** for
+Javelin and **103.040 s** for PostgreSQL. All 3,616 timed answers across
+both experiments matched their references.
+
+Physical footprint measures memory charged by macOS. It generally excludes
+clean file-backed pages, including much of Javelin's mapped data.
+PostgreSQL includes the client, server and workers.
+
+The [Jolt, Datalevin and SQLite results](benchmarks/JOB-bench/results/2026-12-07-job-range-scans/README.md)
+come from December 6–7 on the same machine. SQLite includes its JDBC host.
+Its time is a lower bound because nine queries hit the 60-second limit.
+Nine other answers differed under SQLite's default `LIKE` semantics.
 
 ### Where the time went
 
@@ -58,14 +71,11 @@ Pruning candidates before reading strings, skipping empty ranges and checking
 UTF-8 byte lengths before comparing strings cut the suite median from
 [13.150 s to 5.035 s](benchmarks/JOB-bench/results/2026-12-12-jank/README.md).
 
-The [SIMD experiment](benchmarks/JOB-bench/results/2026-12-12-jank-simd/README.md)
-reran that build alongside two new versions. Checking 16 presence bits at
+A separate [SIMD experiment](benchmarks/JOB-bench/results/2026-12-12-jank-simd/README.md)
+compared that build with two new versions. Checking 16 presence bits at
 once reduced the median from 5.087 s to 4.657 s. Checking four reference
 IDs at a time on dense columns brought it to **4.090 s**. The combined
 build took **19.6% less time** than the baseline in the same experiment.
-
-Javelin beat the archived Jolt build on 85 of 113 queries. The largest
-remaining gap was query 10b at 51.3 ms on jank and 6.6 ms on Jolt.
 
 ## How Javelin works
 
@@ -177,30 +187,6 @@ The [wire protocol](src/javelin/remote_wire.jank) carries EDN in frames of
 up to 16 MiB. Credentials travel in clear text, so use the service only on
 a trusted local machine.
 
-## Major commits
-
-The first native implementation paired Jolt with a C++ column engine.
-The [earlier implementations](https://github.com/harismh/javelin/tree/d522c76d2cec89e24234f416a3f610a5a3343642)
-and historical experiments are preserved in Git. The `archive/legacy-ports`
-tag marks the last tree with the JVM, Jolt and C++ runtimes together.
-
-| December 2026 (JST) | Commit | Change |
-| --- | --- | --- |
-| Dec 6, 08:02 | [`50e4b87f`](https://github.com/harismh/javelin/commit/50e4b87ff25880a019d7a4bc15a00a3643e1cf99) | Ran embedded transactions and indexed Datalog joins on Jolt. |
-| Dec 6, 09:43 | [`b6404cad`](https://github.com/harismh/javelin/commit/b6404cada77af3ce913d86b36d3b7f080d6f37c2) | Added the C++ importer and aggregate queries over immutable columns. |
-| Dec 6, 09:51 | [`9bef30a2`](https://github.com/harismh/javelin/commit/9bef30a2c76d5c90b5a730b90993c496cd57512d) | Replayed all 113 original JOB queries on the full IMDb data. |
-| Dec 6, 12:36 | [`84982b35`](https://github.com/harismh/javelin/commit/84982b359b87cbd33a207aefaef5425b47e1875a) | Bounded intermediate results and added mixed-width column reads. |
-| Dec 6, 15:26 | [`0d752431`](https://github.com/harismh/javelin/commit/0d752431caac84d89f4a83c793b9224771b84b83) | Added journal recovery for atomic key-value transactions. |
-| Dec 6, 15:33 | [`3a41f0d1`](https://github.com/harismh/javelin/commit/3a41f0d1c863957f0c24bbf00204d6913cc13822) | Extended recovery to ordinary, explicit and bulk Datalog transactions. |
-| Dec 6, 15:42 | [`4539b8fd`](https://github.com/harismh/javelin/commit/4539b8fddb0928c65381081c0e2f6975a29b7a2b) | Persisted lexical postings and ranked results from snapshots. |
-| Dec 6, 15:55 | [`48ce514f`](https://github.com/harismh/javelin/commit/48ce514f72c629b4985e033f0a047ac09bd1e532) | Loaded typed IMDb columns into transactional DLMDB. |
-| Dec 6, 17:44 | [`336d40d1`](https://github.com/harismh/javelin/commit/336d40d18ac4eee09e81651c29fad28fb0bfd2c2) | Added the authenticated loopback service. |
-| Dec 7, 14:40 | [`b4480dfc`](https://github.com/harismh/javelin/commit/b4480dfcdab43a7018a2003b0de02c887519c3bd) | Added reference summaries and bounded scans in the Jolt build measured above. |
-| Dec 7, 22:26 | [`8bac6fcc`](https://github.com/harismh/javelin/commit/8bac6fccb78af3571c8685e0bae024d5a45fdcf9) | Merged the Jolt port into `master`. |
-| Dec 12, 13:51 | [`acafa626`](https://github.com/harismh/javelin/commit/acafa6266b382eb0411b96e8023451a205d6f93f) | Ported the runtime, importer and column query engine to jank and published the five-engine comparison. |
-| Dec 12, 18:52 | [`d6e10405`](https://github.com/harismh/javelin/commit/d6e10405134f96fff78c4fb518bfa4cce8007aac) | Applied SIMD to presence filters and dense reference checks, cutting [median JOB time](benchmarks/JOB-bench/results/2026-12-12-jank-simd/README.md) from 5.087 s to 4.090 s. |
-| Dec 12, 19:15 | [`720d33cc`](https://github.com/harismh/javelin/commit/720d33cce97a9572416028f286c4fd674f6cdc5b) | Kept typed columns available after transactions and reduced copying on DLMDB reads. |
-
 ## What's next
 
 ### A Datalog-to-jank compiler
@@ -277,4 +263,16 @@ The [jank guide](examples/jank/README.md) covers the first transaction,
 column imports, server configuration and current limits. Run
 [`script/test-jank`](script/test-jank) for the regression suite.
 
-[License](LICENSE)
+## Credits
+
+- Huahai Yang and the [Datalevin](https://github.com/datalevin/datalevin)
+  contributors built the original database and translated JOB to Datalog.
+  Javelin uses their [DLMDB](https://github.com/datalevin/dlmdb) storage engine.
+- The [jank](https://jank-lang.org/) team provides Javelin's native compiler
+  and runtime. The [earlier rewrite](https://github.com/harismh/javelin/tree/b4480dfcdab43a7018a2003b0de02c887519c3bd)
+  paired [Jolt](https://github.com/jolt-lang/jolt) with a C++ column engine.
+- Viktor Leis and coauthors introduced the
+  [Join Order Benchmark](https://github.com/gregrahn/join-order-benchmark)
+  in [How Good Are Query Optimizers, Really?](https://www.vldb.org/pvldb/vol9/p204-leis.pdf).
+
+[Eclipse Public License 2.0](LICENSE)

@@ -73,24 +73,58 @@ def panel(ax, items, lo, hi, variants=False):
 
 def header(fig, summary, title, subtitle):
     height = fig.get_figheight()
+    paired = "postgres_suite_seconds" in summary
+    labels = {"jank": "Javelin", "Jolt": "Jolt rewrite", "JVM": "Original Datalevin"} if paired else {}
     fig.text(.027, 1 - .39 / height, title, color=INK, fontsize=19, weight="bold")
     fig.text(.027, 1 - .68 / height, subtitle, color=MUTED, fontsize=10.5)
     for i, (_, label, color, key) in enumerate(ENGINES):
         x = .028 + i * .19
         y = 1 - 1.16 / height
         fig.add_artist(Rectangle((x, y), .008, .18 / height, transform=fig.transFigure, color=color))
-        fig.text(x + .014, y, label, va="baseline", color=INK, weight="bold", fontsize=11.5)
+        fig.text(x + .014, y, labels.get(label, label), va="baseline", color=INK, weight="bold", fontsize=11.5)
         lower = "≥ " if label == "SQLite" else ""
         fig.text(x + .014, y - .25 / height, f"{lower}{summary[key]:.3f} s",
                  color=MUTED, fontsize=10.5)
-    fig.text(.027, .33 / height,
-             f"Only jank was timed again ({len(summary['jank_suite_seconds'])} fresh processes). "
-             "The other four series reuse the December 6–7, 2026 results on the same M4 Pro. "
-             "Legend times cover all 113 queries.", fontsize=9, color=MUTED)
+    if paired:
+        order = summary["measurement"]["schedule"]
+        note = (f"Javelin and PostgreSQL show medians from {summary['timed_passes_per_engine']} {order} runs each. "
+                "The other three engines use the December 6–7, 2026 results on the same M4 Pro. ")
+    else:
+        note = (f"Only jank was timed again ({len(summary['jank_suite_seconds'])} fresh processes). "
+                "The other four series reuse the December 6–7, 2026 results on the same M4 Pro. ")
+    fig.text(.027, .33 / height, note + "Legend times cover all 113 queries.", fontsize=9, color=MUTED)
     fig.text(.027, .12 / height,
              f"Hatching marks {len(summary['sqlite_timeouts'])} SQLite timeouts counted at 60 s each. "
              f"Open circles mark results affected by {len(summary['sqlite_differences'])} differing SQLite answers "
              "with default LIKE behavior.", fontsize=9, color=MUTED)
+
+
+def order_chart(out, consecutive, alternating):
+    fig, axes = plt.subplots(1, 2, figsize=(12, 4.35))
+    fig.subplots_adjust(left=.07, right=.976, top=.71, bottom=.22, wspace=.23)
+    fig.text(.026, .907, "JOB suite time by run order", fontsize=17, color=INK, weight="bold")
+    fig.text(.026, .831, "Each point covers 113 queries after warm-up. Lower is faster. "
+             "Each panel has its own time scale.", fontsize=10, color=MUTED)
+    for ax, title, key in zip(axes, ("Javelin", "PostgreSQL 18.6"), ("jank", "postgres")):
+        ax.set_title(title, loc="left", fontsize=12, color=INK, weight="bold", pad=7)
+        for series, label, color, marker in [(consecutive, "Consecutive", "#23668d", "o"),
+                                              (alternating, "Alternating", "#bd3a4e", "D")]:
+            values = series[f"{key}_suite_seconds"]
+            ax.plot(range(1, len(values)+1), values, color=color, label=label,
+                    linewidth=1.8, marker=marker, markersize=5, markeredgecolor="white", markeredgewidth=.6)
+        ax.set_ylim(bottom=0, top=ax.get_ylim()[1]*1.07)
+        ax.set_xticks(range(1, consecutive["timed_passes_per_engine"] + 1))
+        ax.set_xlabel("Measured pass", fontsize=9, color=INK)
+        ax.yaxis.set_major_formatter(FuncFormatter(lambda s, _: f"{s:g} s"))
+        ax.tick_params(length=0, pad=5, colors=MUTED, labelsize=9)
+        ax.set_axisbelow(True)
+        ax.grid(axis="y", color=GRID, linewidth=.7)
+        for edge in ("left", "top", "right"):
+            ax.spines[edge].set_visible(False)
+        ax.spines["bottom"].set_color(GRID)
+    fig.legend(*axes[0].get_legend_handles_labels(), ncol=2, loc="lower center",
+               frameon=False, fontsize=10, labelcolor=INK)
+    save(fig, out, "job-run-order")
 
 
 def render(out):
@@ -102,6 +136,9 @@ def render(out):
         raise ValueError("Incomplete comparison")
     plt.rcParams.update({"font.family": "DejaVu Sans", "svg.fonttype": "none",
                          "svg.hashsalt": "datajolt-five-engines", "hatch.linewidth": .65})
+    alternating = out / "alternating/summary.json"
+    if alternating.is_file():
+        order_chart(out, summary, json.loads(alternating.read_text()))
     fig, ax = plt.subplots(figsize=(16.4, 6.3))
     fig.subplots_adjust(left=.056, right=.986, top=.73, bottom=.19)
     header(fig, summary, "IMDb JOB latency by query family",
