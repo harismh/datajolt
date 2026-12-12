@@ -1,11 +1,8 @@
-(ns javelin.ingest
+(ns javelin.columns.ingest
   "Encode an ordinary datom stream once, then build an immutable column directory."
   (:include "filesystem" "cstring")
   (:require [javelin.columns :as columns]
             [javelin.columns.io :as io]))
-
-(def ^:private codes {:db.type/string "s" :db.type/long "l" :db.type/ref "r"
-                      :db.type/tuple "t" :db.type/double "d"})
 
 (defn- write-int! [out n width]
   (let [file (cpp/unbox (:* FILE) out)]
@@ -45,7 +42,7 @@
 (defn write-facts! [file manifest schema datoms]
   (let [attrs (vec (sort-by str (keys schema)))
         index (zipmap attrs (range))
-        types (into {} (map (fn [[a spec]] [a (codes (:db/valueType spec))])) schema)]
+        types (into {} (map (fn [[a spec]] [a (get columns/type-codes (:db/valueType spec))])) schema)]
     (io/check (and (<= 1 (count attrs) 256) (every? some? (vals types))
                    (every? #(not= :db.cardinality/many (:db/cardinality %)) (vals schema)))
               "Expected a typed cardinality-one schema" {})

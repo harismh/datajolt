@@ -1,4 +1,4 @@
-(ns javelin.column-source
+(ns javelin.columns.source
   "Datalog access and exact postings for immutable bulk columns."
   (:require [javelin.columns :as columns]
             [javelin.columns.io :as io]))

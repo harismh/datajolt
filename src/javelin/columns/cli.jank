@@ -1,8 +1,8 @@
-(ns javelin.commands.columns
-  (:require [javelin.column-source :as source]
-            [javelin.columns :as columns]))
+(ns javelin.columns.cli
+  (:require [javelin.columns :as columns]
+            [javelin.columns.source :as source]))
 
-(let [[command & args] *command-line-args*]
+(defn -main [command & args]
   (case command
     "import"
     (let [[facts schema target option & extra] args]

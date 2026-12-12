@@ -1,10 +1,10 @@
 (ns columns-test
   (:include "cstdlib" "cstring")
   (:require [javelin.columns :as columns]
-            [javelin.column-source :as source]
+            [javelin.columns.source :as source]
+            [javelin.columns.transactional :as transactional]
             [javelin.lmdb :as lmdb]
-            [javelin.query.text-scan :as text]
-            [javelin.transactional-columns :as transactional]))
+            [javelin.query.text-scan :as text]))
 
 (defn check [expected actual]
   (when-not (= expected actual)

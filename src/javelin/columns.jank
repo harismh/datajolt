@@ -11,6 +11,9 @@
   {"s" :db.type/string "l" :db.type/long "r" :db.type/ref
    "d" :db.type/double "t" :db.type/tuple})
 
+(def type-codes
+  (into {} (map (fn [[code type]] [type code])) value-types))
+
 (defn- path [directory filename]
   (str directory "/" filename))
 

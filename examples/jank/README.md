@@ -121,8 +121,9 @@ are unsupported.
 Use typed cardinality-one attributes for the bulk path. Strings, longs,
 positive references, doubles and pairs of longs have canonical encodings.
 The importer chooses a 32-bit or 64-bit width for each eligible column.
-These commands convert an existing big-endian
-fact stream and tab-delimited schema, then prepare optional reference indexes.
+The [column commands](../../src/javelin/columns/cli.jank) build a snapshot
+from a big-endian fact stream and tab-delimited schema, then prepare
+optional reference indexes.
 
 ```sh
 script/jank-import facts.bin schema.tsv ./columns
@@ -179,8 +180,8 @@ column admission.
 
 | Area | Code and behavior |
 | --- | --- |
-| Import | [Canonical producer](../../src/javelin/ingest.jank) and [two-pass importer](../../src/javelin/columns.jank) write checked files in a staging directory, then publish without overwriting an existing snapshot. |
-| Column access | [Mapped columns](../../src/javelin/column_source.jank) and [transactional groups](../../src/javelin/transactional_columns.jank) expose probes, scans, postings and cardinality estimates. |
+| Import | [Ingestion](../../src/javelin/columns/ingest.jank) encodes datoms as a fact stream. [`javelin.columns`](../../src/javelin/columns.jank) defines the layout, imports the stream in two passes and opens immutable snapshots. |
+| Column access | The [query source](../../src/javelin/columns/source.jank) provides scans, postings and cardinality estimates. [Transactional reads](../../src/javelin/columns/transactional.jank) borrow column groups from DLMDB and apply [overlays](../../src/javelin/columns/overlay.jank) for later writes. |
 | Datalog | The [general evaluator](../../src/javelin/query.jank) handles input bindings, rules, expressions, joins, aggregates, ordering, windows, pull and projected counts. The [tree planner](../../src/javelin/query/semijoin.jank) recognizes eligible minimum queries by structure. [Semijoin reduction](../../src/javelin/query/reduce_tree.jank) prunes candidates in both directions and computes minima without producing the full join. |
 | Search | [Datalog search](../../src/javelin/search.jank) evaluates documents and text against the snapshot and uses exact float32 squared L2 for vectors. The [standalone lexical engine](../../src/javelin/search/lexical.jank) persists term postings in named KV databases. |
 | Data operations | [Transactions](../../src/javelin/transaction.jank), [pull](../../src/javelin/pull.jank), [document operations](../../src/javelin/idoc.jank) and [text ranking](../../src/javelin/search/ranked_text.jank) run directly in jank. |

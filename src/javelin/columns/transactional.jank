@@ -1,9 +1,9 @@
-(ns javelin.transactional-columns
+(ns javelin.columns.transactional
   "Publish and borrow column groups within the caller's DLMDB transaction."
   (:include "dlmdb.h")
-  (:require [javelin.column-overlay :as overlay]
-            [javelin.columns :as columns]
+  (:require [javelin.columns :as columns]
             [javelin.columns.io :as io]
+            [javelin.columns.overlay :as overlay]
             [javelin.edn :as edn]
             [javelin.lmdb :as lmdb]))
 

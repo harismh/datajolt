@@ -1,11 +1,11 @@
 (ns javelin.core
   "Javelin on jank. Embedded databases, read-only column snapshots and loopback clients."
   (:refer-clojure :exclude [sync])
-  (:require [javelin.csv :as csv]
-            [javelin.column-source :as column-source]
-            [javelin.columns :as columns]
+  (:require [javelin.columns :as columns]
+            [javelin.columns.ingest :as ingest]
+            [javelin.columns.source :as column-source]
+            [javelin.csv :as csv]
             [javelin.index :as index]
-            [javelin.ingest :as ingest]
             [javelin.kv :as kv]
             [javelin.query :as query]
             [javelin.query.reduce-tree :as tree]

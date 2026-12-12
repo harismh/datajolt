@@ -2,14 +2,14 @@
   "One native environment per directory. Each handle dereferences to its last
    published immutable snapshot. A fresh db call also observes external writers."
   (:include "pthread.h" "filesystem" "dlmdb.h")
-  (:require [javelin.edn :as edn]
+  (:require [javelin.columns.transactional :as transactional]
+            [javelin.edn :as edn]
             [javelin.index :as index]
             [javelin.lmdb :as lmdb]
             [javelin.sparse :as sparse]
             [javelin.wal :as wal]
             [javelin.writer :as async-writer]
-            [javelin.transaction :as tx]
-            [javelin.transactional-columns :as columns]))
+            [javelin.transaction :as tx]))
 
 (def header-key "javelin/header")
 (def format-version 1)
@@ -75,7 +75,7 @@
           (let [h (header txn)]
             (when (wal/journaled? txn)
               (throw (ex-info "Borrowed columns require a non-journaled store" {})))
-            (columns/with-snapshot txn h
+            (transactional/with-snapshot txn h
               (fn [raw]
                 (f (with-meta (merge h raw) {::scope active ::column-owner? owner?})))))))
       (finally
@@ -84,7 +84,7 @@
 
 (defn- read-entities [txn h]
   (let [base (:transactional-base h)
-        initial (if base (columns/entities txn (:groups base)) {})]
+        initial (if base (transactional/entities txn (:groups base)) {})]
     (lmdb/reduce-entries txn "e/" "e/~"
       (fn [entities key value]
         (let [id (parse-long (subs key 2))
@@ -418,7 +418,7 @@
                        (or (zero? (:revision before)) (= (:revision before) (:revision prior)))
                        (every? #(not= :db.cardinality/many (:db/cardinality %)) (vals schema)))
           (throw (ex-info "Column admission requires an unmodified cardinality-one store" {})))
-        (let [{:keys [attributes facts high-id] types :schema :as receipt} (columns/stage! txn dir revision)]
+        (let [{:keys [attributes facts high-id] types :schema :as receipt} (transactional/stage! txn dir revision)]
           (when-not (and (= expected facts)
                          (every? (fn [[a t]] (= t (get-in schema [a :db/valueType]))) types)
                          (not-any? #(contains? (:attributes prior) %) (keys attributes)))

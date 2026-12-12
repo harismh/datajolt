@@ -1,4 +1,4 @@
-(ns javelin.column-overlay
+(ns javelin.columns.overlay
   "Present current entity replacements over borrowed cardinality-one columns."
   (:include "cstdint" "cstdlib" "cstring" "string")
   (:require [javelin.columns :as columns]
@@ -7,7 +7,6 @@
 (def ^:private copy-budget (* 64 1024 1024))
 (def ^:private i64-max 9223372036854775807)
 (def ^:private u32-max 4294967295)
-(def ^:private type-code (into {} (map (fn [[code type]] [type code])) columns/value-types))
 
 (defn- attribute-patches [base replacements]
   (let [base-attrs (set (:attribute-order base))]
@@ -127,7 +126,7 @@
   (reduce-kv
    (fn [{:keys [used entries]} attr changes]
      (let [prior (get-in base [:columns attr])
-           type (get type-code (get-in header [:schema attr :db/valueType]))
+           type (get columns/type-codes (get-in header [:schema attr :db/valueType]))
            n (get counts attr 0)
            values (into {} (keep (fn [[eid {:keys [values]}]]
                                    (when (seq values) [eid (first values)]))) changes)

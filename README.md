@@ -89,7 +89,7 @@ one value per entity.
 
 After validating the counts, the importer publishes the directory with an
 atomic rename. Applications can memory-map the files or load disjoint groups
-of attributes into [DLMDB](src/javelin/transactional_columns.jank).
+of attributes into [DLMDB](src/javelin/columns/transactional.jank).
 
 ### Reading columns after a transaction
 
@@ -99,7 +99,7 @@ stores the current attributes for each changed entity. An empty record
 marks a deletion. A reader sees the same revision throughout its callback,
 even if another transaction commits. Collect results inside the callback.
 
-The [overlay](src/javelin/column_overlay.jank) compares those records with
+The [overlay](src/javelin/columns/overlay.jank) compares those records with
 the base and borrows unchanged columns directly. When the changed columns
 and any required string or tuple pools fit a 64 MiB copy budget, the reader
 patches private copies and can still run SIMD queries. If a change exceeds
@@ -257,7 +257,7 @@ would tell us how many calls it takes to recover that cost.
   combinations contribute. The [film title query](#query-planner) only
   tests whether both credits exist. Counting distinct actor–director pairs
   must account for all 40 combinations.
-- **Overlays and compaction.** Tracking [changes](src/javelin/column_overlay.jank)
+- **Overlays and compaction.** Tracking [changes](src/javelin/columns/overlay.jank)
   by block would let generated code scan unchanged blocks directly
   and merge updates only where needed. Compaction would fold changes into
   a new base while active readers finish on their original snapshot.
