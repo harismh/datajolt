@@ -1,0 +1,97 @@
+(ns wire-test
+  (:include "sys/socket.h" "string")
+  (:require [datajolt.remote-wire :as wire]))
+
+(defn check [expected actual]
+  (when-not (= expected actual)
+    (throw (ex-info "Jank wire check failed" {:expected expected :actual actual}))))
+
+(defn error-of [f]
+  (try (f) nil (catch cpp/jank.runtime.object_ref e (:error (ex-data e)))))
+
+(defn- be32 [n]
+  (let [s (cpp/std.string)]
+    (doseq [shift [24 16 8 0]]
+      (.push_back s (cpp/cast cpp/char (cpp/int (bit-and 255 (bit-shift-right n shift))))))
+    s))
+
+(defn- send-raw! [socket text]
+  (let [s (cpp/cast cpp/std.string text)
+        p (.data s)
+        n (count text)]
+    (loop [i 0]
+      (when (< i n)
+        (let [sent (cpp/send (:fd socket) (cpp/+ p (cpp/size_t i)) (cpp/size_t (- n i)) 0)]
+          (when-not (pos? sent) (throw (ex-info "Test socket write failed" {})))
+          (recur (+ i sent)))))))
+
+(defn- raw-frame [text] (str "JLT1" (be32 (count text)) text))
+
+(defn- with-pair [listener f]
+  (let [client (wire/connect! (:port listener) 1000)]
+    (try
+      (let [peer (wire/accept! listener)]
+        (try (f client peer) (finally (wire/close! peer))))
+      (finally (wire/close! client)))))
+
+(check 1 wire/version)
+(check :remote/protocol (error-of #(wire/listen! -1)))
+(check :remote/protocol (error-of #(wire/connect! 0 10)))
+(let [listener (wire/listen! 0)]
+  (try
+    (check true (pos? (:port listener)))
+    (with-pair listener
+      (fn [client peer]
+        (let [data {:list '(one two) :set #{1 2} :s (str "bytes" (char 0) "æ😀")
+                    :char \] :nil nil :mixed [true false :db/name 9.5]
+                    :uuid #uuid "529c6941-0908-4c4d-ada5-37445e7e8ea6"}]
+          (wire/write! client data)
+          (check data (wire/read! peer))
+          (wire/write! peer {:value data})
+          (check data (wire/result (wire/read! client 4096 true))))
+        (check :remote/value (error-of #(wire/write! client (byte-array [1 2]))))
+        (wire/write! peer (wire/failure (ex-info "failure" {:error :example :key :bad})))
+        (check :example (error-of #(wire/result (wire/read! client))))
+        (wire/timeout! peer 25)
+        (check :remote/timeout (error-of #(wire/read! peer)))
+        (wire/close! client)
+        (wire/close! client)
+        (check :remote/eof (error-of #(wire/read! peer)))))
+
+    (with-pair listener
+      (fn [client peer]
+        (send-raw! client (raw-frame "#:db{:id 7}"))
+        (check {:db/id 7} (wire/read! peer))))
+
+    (doseq [input ["#=(println \"forbidden\")"
+                   "#_0 1" "#jolt/bytes [1]" "#custom [1]" "#object [1]" "#(1)"
+                   "'literal" "`literal" "~literal" "@atom" "^:meta []" "::auto"
+                   "1 2" "[1}]" "{:x}" "1 ;comment" ";" "\"\"\"\"" "\"unterminated"
+                   (str "\"" (char 0) "\"")
+                   (str (apply str (repeat 129 "[")) (apply str (repeat 129 "]")))]]
+      (with-pair listener
+        (fn [client peer]
+          (send-raw! client (raw-frame input))
+          (check :remote/frame (error-of #(wire/read! peer))))))
+
+    (with-pair listener
+      (fn [client peer]
+        (let [bad (let [s (cpp/std.string)]
+                    (.push_back s (cpp/char 255))
+                    s)]
+          (send-raw! client (raw-frame (str "\"" bad "\"")))
+          (check :remote/frame (error-of #(wire/read! peer))))))
+
+    (doseq [[payload maximum error] [[(str "JLP2" (be32 1)) 32 :remote/protocol]
+                                     [(str "JLT1" (be32 0)) 32 :remote/frame]
+                                     [(str "JLT1" (be32 33)) 32 :remote/frame]
+                                     [(str "JLT1" (be32 0xffffffff)) 32 :remote/frame]
+                                     [(str "JLT1" (be32 5) "x") 32 :remote/eof]
+                                     ["JL" 32 :remote/eof]]]
+      (with-pair listener
+        (fn [client peer]
+          (send-raw! client payload)
+          (wire/close! client)
+          (check error (error-of #(wire/read! peer maximum true))))))
+    (finally (wire/close! listener))))
+(println :jank-wire-checks-passed)

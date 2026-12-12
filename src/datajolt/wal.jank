@@ -1,0 +1,190 @@
+(ns datajolt.wal
+  "Strict physical redo for local DLMDB stores."
+  (:require [datajolt.columns.io :as io]
+            [datajolt.edn :as edn]
+            [datajolt.lmdb :as lmdb]
+            [datajolt.wal-file :as file]
+            [datajolt.wal-frame :as frame]))
+
+(def ^:private applied-key "datalevin/jolt/wal-applied-v1")
+(def ^:private options-key "datalevin/jolt/wal-options-v1")
+(def ^:private filename "datalevin.jolt.wal")
+(def ^:private defaults {:wal? false :wal-durability-profile :strict
+                         :wal-group-commit 128 :wal-group-commit-ms 10})
+
+(defn- options [stored requested]
+  (let [{:keys [wal? wal-durability-profile wal-group-commit wal-group-commit-ms] :as opts}
+        (merge defaults stored (select-keys requested (keys defaults)))]
+    (when-not (and (or (nil? stored) (= :strict (:wal-durability-profile stored)))
+                   (boolean? wal?) (= :strict wal-durability-profile)
+                   (pos-int? wal-group-commit) (pos-int? wal-group-commit-ms))
+      (throw (ex-info "Jank requires strict journal durability" {:stored stored :options opts})))
+    opts))
+
+(defn- replay! [txn mutations]
+  (let [dbis (volatile! {})]
+    (doseq [[op db-name k v] mutations]
+      (if (= :create op)
+        (vswap! dbis assoc db-name (lmdb/named-dbi txn db-name k))
+        (let [subtxn (if (nil? db-name)
+                       txn
+                       (let [dbi (or (get @dbis db-name)
+                                     (let [id (lmdb/named-dbi txn db-name 0)]
+                                       (vswap! dbis assoc db-name id)
+                                       id))]
+                         (assoc txn 1 dbi 3 db-name)))]
+          (case op
+            :put (lmdb/store! subtxn k v)
+            :del (lmdb/store! subtxn k nil)
+            :clear (lmdb/clear-dbi! subtxn false)
+            :drop (do (lmdb/clear-dbi! subtxn true) (vswap! dbis dissoc db-name))))))))
+
+(defn- applied [handle]
+  (let [encoded (lmdb/transact handle false #(lmdb/lookup % applied-key))
+        id (parse-long (or encoded "0"))]
+    (io/check (and id (not (neg? id))) "Invalid journal application marker" {:value encoded})
+    id))
+
+(defn- journal-prefix [handle mapping applied]
+  (let [{:keys [ptr]} mapping]
+    (loop [position 0 previous 0]
+      (let [entry (frame/read-frame mapping position)]
+        (if (keyword? entry)
+          (do
+            (io/check (<= applied previous) "Journal is missing committed records"
+                      {:applied applied :journal previous})
+            [previous (when (= :torn entry) position)])
+          (let [{:keys [lsn start end checkpoint?]} entry]
+            (io/check (if checkpoint?
+                        (and (< previous lsn) (<= lsn applied))
+                        (and (pos? lsn) (= lsn (inc previous))))
+                      "Journal sequence gap or invalid checkpoint"
+                      {:offset position :previous previous :found lsn :applied applied})
+            (when (> lsn applied)
+              (let [mutations (volatile! [])]
+                (frame/visit! ptr start end #(vswap! mutations conj [%1 %2 %3 %4]))
+                (lmdb/transact-growing handle
+                  (fn [txn]
+                    (replay! txn @mutations)
+                    (lmdb/store! txn applied-key (str lsn))))))
+            (recur end lsn)))))))
+
+(defn- recover! [handle path fd]
+  (let [mapping (io/read-map-fd fd path)
+        [latest torn] (try
+                        (journal-prefix handle mapping (applied handle))
+                        (finally (io/unmap! mapping)))]
+    (when (some? torn) (file/truncate! fd torn))
+    latest))
+
+(defn attach
+  "Replay durable entries, run initialize! on the handle, and retain the local journal lock."
+  [handle directory requested initialize!]
+  (lmdb/locked
+    (fn []
+      (let [stored (lmdb/transact handle false #(some-> (lmdb/lookup % options-key) edn/read-string))
+            opts (options stored requested)
+            path (when directory (str directory "/" filename))
+            present? (and path (io/exists? path))]
+        (io/check (or directory (not (:wal? opts))) "Journaling requires an on-disk database" {})
+        (io/check (or (nil? stored) present?) "Missing journal for this database" {:path path})
+        (if (or present? (:wal? opts))
+          (let [fd (file/acquire! directory path)
+                ready? (volatile! false)]
+            (try
+              (file/flush! fd)
+              (let [lsn (recover! handle path fd)]
+                (initialize! handle)
+                (when (not= stored opts)
+                  (lmdb/transact-growing handle #(lmdb/store! % options-key (edn/encode opts))))
+                (lmdb/sync-env! handle 1)
+                (vreset! ready? true)
+                (assoc handle :journal {:fd fd :path path :opts opts
+                                        :state (atom {:committed lsn :appended lsn :durable lsn})}))
+              (finally
+                (when-not @ready? (file/close! fd)))))
+          (do (initialize! handle) handle))))))
+
+(defn- check-open! [state]
+  (let [{:keys [closed? failure]} @state]
+    (when closed? (throw (ex-info "Journal is closed" {})))
+    (when failure (throw (ex-info "Journal requires recovery" {} failure)))))
+
+(defn- transact* [handle write f]
+  (if-let [{:keys [state opts fd]} (:journal handle)]
+    (lmdb/locked
+      (fn []
+        (check-open! state)
+        (if-not (:wal? opts)
+          (write handle f)
+          (let [id (:committed @state)
+                _ (io/check (< id 9223372036854775807) "Journal sequence is exhausted" {:committed id})
+                lsn (inc id)
+                ready (volatile! nil)
+                publishing? (volatile! false)]
+            (try
+              (let [result (write handle
+                             (fn [txn]
+                               (if-let [[mutations result] @ready]
+                                 (do (replay! txn mutations)
+                                     (lmdb/store! txn applied-key (str lsn))
+                                     result)
+                                 (let [mutations (volatile! [])
+                                       result (binding [lmdb/*record-mutation*
+                                                        (fn [op name k v] (vswap! mutations conj [op name k v]))]
+                                                (f txn))]
+                                   (when (seq @mutations)
+                                     (let [record (frame/encode lsn @mutations)]
+                                       (lmdb/store! txn applied-key (str lsn))
+                                       (vreset! publishing? true)
+                                       (file/append! fd record)
+                                       (swap! state assoc :appended lsn)
+                                       (file/flush! fd)
+                                       (swap! state assoc :durable lsn)
+                                       (vreset! ready [@mutations result])))
+                                   result))))]
+                (when @ready (swap! state assoc :committed lsn))
+                result)
+              (catch cpp/jank.runtime.object_ref failure
+                (when @publishing? (swap! state assoc :failure failure))
+                (throw failure))
+              (catch :default _
+                (let [failure (ex-info "Native journal transaction failed" {})]
+                  (when @publishing? (swap! state assoc :failure failure))
+                  (throw failure))))))))
+    (write handle f)))
+
+(defn transact-growing [handle f]
+  (transact* handle lmdb/transact-growing f))
+
+(defn transact [handle f]
+  (transact* handle #(lmdb/transact %1 true %2) f))
+
+(defn sync! [handle force]
+  (if-let [{:keys [state fd]} (:journal handle)]
+    (lmdb/locked
+      (fn []
+        (check-open! state)
+        (file/flush! fd)
+        (lmdb/sync-env! handle force)))
+    (lmdb/sync-env! handle force)))
+
+(defn close! [handle]
+  (when-let [{:keys [state fd]} (:journal handle)]
+    (lmdb/locked
+      (fn []
+        (when-not (:closed? @state)
+          (swap! state assoc :closed? true)
+          (try (lmdb/sync-env! handle 1)
+               (finally (file/close! fd))))))))
+
+(defn watermarks [handle]
+  (let [{:keys [state opts]} (:journal handle)]
+    (if (:wal? opts)
+      (let [{:keys [committed appended durable]} @state]
+        {:wal? true :rollout-mode :active :write-path-enabled? true :rollback? false
+         :durability-profile :strict :next-lsn (inc committed)
+         :last-committed-lsn committed :last-applied-lsn committed
+         :last-appended-lsn appended :last-durable-lsn durable
+         :pending-count (- appended durable)})
+      {:wal? false})))

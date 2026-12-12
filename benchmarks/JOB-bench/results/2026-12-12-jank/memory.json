@@ -1,0 +1,120 @@
+{
+  "snapshot_sha256": "c94f406b3eba212ad1da900b839ccb7f8ad980f336034dd7e13a9364716645b4",
+  "benchmark_sha256": "31c35b8cda237621690c47aaad30cfdcd3539290b05d96e47fec27fc05e7532a",
+  "query_count": 113,
+  "verified_jank_answers": 904,
+  "sample_interval_seconds": 0.1,
+  "priming_passes": 1,
+  "controls": "benchmarks/JOB-bench/results/2026-12-07-job-range-scans/summary.json",
+  "fresh_processes": {
+    "jank": 8,
+    "Jolt": 8,
+    "JVM": 4,
+    "PostgreSQL": 1,
+    "SQLite": 1
+  },
+  "sampled_peaks_bytes": {
+    "jank": {
+      "physical_footprint_bytes": 210881380.0,
+      "resident_bytes": 2663079936.0
+    },
+    "Jolt": {
+      "physical_footprint_bytes": 291458192.0,
+      "resident_bytes": 2971648000.0
+    },
+    "JVM": {
+      "resident_bytes": 7888510976.0,
+      "physical_footprint_bytes": 2564831392.0
+    },
+    "PostgreSQL": {
+      "resident_bytes": 1050083328,
+      "physical_footprint_bytes": 1048418040
+    },
+    "SQLite": {
+      "resident_bytes": 1080049664,
+      "physical_footprint_bytes": 121292504
+    }
+  },
+  "jank_observations": [
+    {
+      "round": 1,
+      "samples": 49,
+      "resident_bytes": 2664005632,
+      "physical_footprint_bytes": 211766128,
+      "kernel": {
+        "maximum resident set size": 2664022016,
+        "peak memory footprint": 211766128
+      }
+    },
+    {
+      "round": 2,
+      "samples": 48,
+      "resident_bytes": 2663055360,
+      "physical_footprint_bytes": 210815856,
+      "kernel": {
+        "maximum resident set size": 2663071744,
+        "peak memory footprint": 210815856
+      }
+    },
+    {
+      "round": 3,
+      "samples": 48,
+      "resident_bytes": 2662875136,
+      "physical_footprint_bytes": 210750296,
+      "kernel": {
+        "maximum resident set size": 2662891520,
+        "peak memory footprint": 210766704
+      }
+    },
+    {
+      "round": 4,
+      "samples": 50,
+      "resident_bytes": 2663104512,
+      "physical_footprint_bytes": 210946904,
+      "kernel": {
+        "maximum resident set size": 2663120896,
+        "peak memory footprint": 210963312
+      }
+    },
+    {
+      "round": 5,
+      "samples": 48,
+      "resident_bytes": 2663825408,
+      "physical_footprint_bytes": 211602312,
+      "kernel": {
+        "maximum resident set size": 2663841792,
+        "peak memory footprint": 211602312
+      }
+    },
+    {
+      "round": 6,
+      "samples": 48,
+      "resident_bytes": 2664464384,
+      "physical_footprint_bytes": 212274032,
+      "kernel": {
+        "maximum resident set size": 2664480768,
+        "peak memory footprint": 212274032
+      }
+    },
+    {
+      "round": 7,
+      "samples": 50,
+      "resident_bytes": 2662662144,
+      "physical_footprint_bytes": 210487960,
+      "kernel": {
+        "maximum resident set size": 2662678528,
+        "peak memory footprint": 210635632
+      }
+    },
+    {
+      "round": 8,
+      "samples": 48,
+      "resident_bytes": 2662957056,
+      "physical_footprint_bytes": 210766464,
+      "kernel": {
+        "maximum resident set size": 2662973440,
+        "peak memory footprint": 210766464
+      }
+    }
+  ]
+}

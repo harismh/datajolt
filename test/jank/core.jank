@@ -1,0 +1,140 @@
+(ns core-checks (:require [datalevin.core :as d]))
+
+(defn fails? [f] (try (f) false (catch :default _ true)))
+(def root (first *command-line-args*))
+(defn path [dir] (str root "/" dir))
+(def schema {:person/name {:db/valueType :db.type/string :db/unique :db.unique/identity}
+             :person/ticket {:db/valueType :db.type/long :db/unique :db.unique/value}
+             :person/team {:db/valueType :db.type/ref}
+             :person/tags {:db/valueType :db.type/keyword :db/cardinality :db.cardinality/many}
+             :person/active {:db/valueType :db.type/boolean}
+             :person/hidden {:db/valueType :db.type/string :db/noindex true}
+             :team/score {:db/valueType :db.type/long}})
+(def label (str "東京" (char 0) "🍣"))
+(defn score [db] (d/q '[:find ?n . :where [11 :team/score ?n]] db))
+
+(let [dir (path "records")
+      conn (d/create-conn dir schema)
+      old (atom nil)
+      id (atom nil)]
+  (try
+    (assert (identical? conn (d/get-conn dir schema)))
+    (d/with-conn [second (d/create-conn dir schema)]
+      (assert (not (identical? conn second)))
+      (let [report (d/transact! conn [{:db/id 11 :team/score 0}
+                                      {:db/id -1 :person/name label :person/ticket 7
+                                       :person/tags [:red :blue] :person/active false
+                                       :person/team 11 :person/hidden "a"}] {:by :test})
+            e (get (:tempids report) -1)
+            before (:db-before report)
+            snapshot (:db-after report)
+            p (d/prepare-q snapshot '[:find ?n . :in $ ?id :where [?id :team/score ?n]])]
+        (reset! id e)
+        (reset! old snapshot)
+        (assert (= {:by :test} (:tx-meta report)))
+        (assert (= 0 (d/count-datoms before nil nil nil)))
+        (assert (= e (d/entid @second [:person/name label])))
+        (assert (= #{[e]} (d/q '[:find ?e :where [?e :person/active false]] snapshot)))
+        (assert (= 2 (d/count-datoms snapshot e :person/tags nil)))
+        (assert (= {:person/team {:team/score 0}}
+                   (d/pull snapshot [{:person/team [:team/score]}] e)))
+        (assert (fails? #(d/datoms snapshot :ave :person/hidden)))
+        (assert (fails? #(d/transact! second [[:db/add 11 :team/score 5]
+                                              [:db/add 55 :person/ticket 7]])))
+        (assert (= 0 (score @conn)))
+        (d/transact! second [[:db/add 11 :team/score 1]])
+        (assert (= 1 (d/execute-prepared p [11])))
+        (assert (= 0 (score snapshot)))
+        (assert (= [0] (mapv :v (d/index-range snapshot :team/score 0 0))))
+        (assert (= [1] (mapv :v (d/index-range @conn :team/score 0 1))))
+        (assert (= -8 (score (d/db-with @conn [[:db/add 11 :team/score -8]]))))
+        (assert (= 1 (score @conn)))
+        (assert (fails? #(d/with-db conn (fn [_] (d/close second)))))
+        (let [escaped (d/with-db conn identity)]
+          (assert (fails? #(score escaped))))
+        (assert (= :cancelled
+                   (d/with-transaction [w conn]
+                     (d/transact! w [[:db/add 11 :team/score 101]])
+                     (assert (= 101 (score @w)))
+                     (assert (= 1 (score @second)))
+                     (d/abort-transact w)
+                     :cancelled)))
+        (assert (fails? #(d/with-transaction [w conn]
+                           (d/transact! w [[:db/add 11 :team/score 102]])
+                           (throw (ex-info "rollback" {})))))
+        (assert (= 1 (score @second)))
+        (let [workers (mapv (fn [_]
+                              (future
+                                (dotimes [_ 3]
+                                  (d/with-transaction [w conn]
+                                    (d/transact! w [[:db/add 11 :team/score (inc (score @w))]])))))
+                            (range 3))]
+          (doseq [worker workers] @worker))
+        (assert (= 10 (score @second)))))
+    (let [done (promise)
+          submissions (mapv (fn [n] (d/transact-async conn [[:db/add 11 :team/score n]])) (range 11 19))
+          last-write (d/transact-async conn [[:db/add 11 :team/score 19]] {:id 19}
+                                      #(deliver done (:tx-meta %)))]
+      (d/close conn)
+      (doseq [op submissions] (assert (:db-after @op)))
+      (assert (= {:id 19} @done (:tx-meta @last-write))))
+    (finally (d/close conn)))
+  (assert (d/closed? conn))
+  (assert (= 0 (score @old)))
+  (d/with-conn [reopened (d/get-conn dir)]
+    (assert (= 19 (score @reopened)))
+    (assert (= label (:person/name (d/entity @reopened @id))))
+    (assert (= @id (d/entid @reopened [:person/name label])))))
+
+(let [dir (path "journal")]
+  (d/with-conn [conn (d/create-conn dir schema {:wal? true})]
+    (let [kv (d/datalog-kv conn)]
+      (assert (fails? #(d/close-kv kv)))
+      (assert (fails? #(d/open-dbi kv "bad")))
+      (d/transact! conn [[:db/add 11 :team/score 17]])
+      (d/with-transaction [w conn]
+        (d/transact! w [[:db/add 11 :team/score 30]])
+        (d/abort-transact w))
+      (assert (= 1 (:last-durable-lsn (d/txlog-watermarks kv))))
+      (d/sync kv)))
+  (d/with-conn [conn (d/get-conn dir)]
+    (assert (= 17 (score @conn)))
+    (assert (= 1 (:last-applied-lsn (d/txlog-watermarks (d/datalog-kv conn)))))))
+
+(let [s {:film/name {:db/valueType :db.type/string}
+         :film/year {:db/valueType :db.type/long}
+         :review/film {:db/valueType :db.type/ref}
+         :review/text {:db/valueType :db.type/string}}
+      facts [(d/datom 2 :film/name "Noir") (d/datom 2 :film/year 1980)
+             (d/datom 4 :film/name "Lake") (d/datom 4 :film/year 1998)
+             (d/datom 5 :review/film 2) (d/datom 6 :review/film 4)
+             (d/datom 5 :review/text "Très bien") (d/datom 6 :review/text "fine")]
+      q '[:find (min ?name) (min ?yr)
+          :where [?r :review/film ?f] [?f :film/name ?name] [?f :film/year ?yr]
+                 [(<= 1900 ?yr 1999)] [?r :review/text ?t] [(like ?t "%bien")]]
+      dir (path "staged")
+      bulk (path "columns")]
+  (d/with-conn [conn (d/conn-from-datoms facts nil s)]
+    (assert (= 8 (d/export-columns! @conn bulk))))
+  (let [db (d/open-column-db bulk)]
+    (try
+      (assert (= [["Noir" 1980]] (d/q q db)))
+      (assert (= 1 (:indexed (d/prepare-ref-index! db))))
+      (finally (d/close-db db)))
+    (assert (fails? #(d/q q db))))
+  (d/with-conn [conn (d/create-conn dir s)]
+    (assert (fails? #(d/fill-transactional-columns! conn bulk 7)))
+    (assert (= 0 (d/count-datoms @conn nil nil nil)))
+    (assert (= 8 (:facts (d/fill-transactional-columns! conn bulk 8))))
+    (assert (fails? #(d/fill-transactional-columns! conn bulk 8))))
+  (d/with-transactional-columns dir
+    (fn [db] (assert (= [["Noir" 1980]] (d/q q db)))))
+  (d/with-conn [conn (d/get-conn dir)]
+    (d/transact! conn [[:db/retract 5 :review/text "Très bien"]])
+    (assert (empty? (d/q q @conn))))
+  (assert (fails? #(d/with-transactional-columns dir identity)))
+  (d/with-conn [conn (d/get-conn dir)] (assert (= 7 (d/count-datoms @conn nil nil nil))))
+  (binding [d/*transactional-column-fill* true]
+    (d/with-conn [conn (d/conn-from-datoms facts nil s)]
+      (assert (= 8 (get-in @conn [:transactional-base :facts]))))))
+(println "JANK-CORE-PASSED")

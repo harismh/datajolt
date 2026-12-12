@@ -1,0 +1,84 @@
+(ns datajolt.transactional-columns
+  "Publish and borrow column groups within the caller's DLMDB transaction."
+  (:include "dlmdb.h")
+  (:require [datajolt.columns :as columns]
+            [datajolt.columns.io :as io]
+            [datajolt.lmdb :as lmdb]))
+
+(defn- prefix [group]
+  (if (nil? group)
+    "column/"
+    (let [token (str group)]
+      (io/check (re-matches #"[0-9]+" token) "Invalid column group" {:group group})
+      (str "column/" token "/"))))
+
+(defn- with-group [txn group f]
+  (let [key-prefix (prefix group)]
+    (columns/with-blobs #(lmdb/borrowed txn (str key-prefix %)) f)))
+
+(defn- merge-attributes [known descriptors]
+  (reduce-kv (fn [known attr {:keys [type count] :as col}]
+               (if-let [old (get known attr)]
+                 (do
+                   (io/check (and (= type (:type old)) (or (zero? count) (zero? (:count old))))
+                             "Overlapping or incompatible attribute groups" {:attribute attr})
+                   (if (pos? count) (assoc known attr col) known))
+                 (assoc known attr col)))
+             known descriptors))
+
+(defn- with-groups [txn groups f]
+  (letfn [(walk [remaining views]
+            (if (seq remaining)
+              (with-group txn (first remaining)
+                (fn [view] (walk (next remaining) (conj views view))))
+              (f views)))]
+    (walk (or (seq groups) [nil]) [])))
+
+(defn- combined-view [views]
+  (let [cols (reduce (fn [known view]
+                       (merge-attributes known
+                         (into {} (map (fn [[attr col]] [attr (assoc col :pool (:pool view))])
+                                       (:columns view)))))
+                     {} views)]
+    (assoc (first views)
+      :columns cols
+      :attribute-order (vec (sort (keys cols)))
+      :count (reduce + 0 (map :count (vals cols))))))
+
+(defn with-snapshot
+  "Call f with a borrowed column snapshot while txn is live.
+  The callback must realize its results before returning."
+  [txn {:keys [revision transactional-base]} f]
+  (io/check (and transactional-base (= revision (:revision transactional-base)))
+            "Borrowed columns require a clean transactional snapshot" {:revision revision})
+  (with-groups txn (:groups transactional-base)
+    (fn [views]
+      (let [db (combined-view views)]
+        (io/check (= (:count db) (:facts transactional-base)) "Unexpected column snapshot fact count"
+                  {:actual (:count db) :expected (:facts transactional-base)})
+        (f db)))))
+
+(defn entities
+  "Return {entity {attribute #{value}}} for the specified groups.
+  An empty group list addresses legacy ungrouped blobs under column/."
+  [txn groups]
+  (with-groups txn groups
+    (fn [views]
+      (reduce (fn [out [e a v]] (assoc-in out [e a] #{v}))
+              {} (columns/datoms (combined-view views))))))
+
+(defn stage!
+  "Publish a validated snapshot's files into the transaction under group."
+  [txn directory group]
+  (let [key-prefix (prefix group)
+        db (columns/open-db directory)]
+    (try
+      (let [receipt (columns/summary db)
+            files (sort-by (comp - :size second) (columns/blob-mappings db))]
+        (doseq [[name _] files]
+          (io/check (nil? (lmdb/borrowed txn (str key-prefix name)))
+                    "Transactional column blob already exists" {:group group :file name}))
+        (doseq [[name mapping] files]
+          (lmdb/store-mapping! txn (str key-prefix name) mapping cpp/MDB_NOOVERWRITE))
+        receipt)
+      (finally (columns/close-db db)))))

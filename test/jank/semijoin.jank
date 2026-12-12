@@ -1,0 +1,54 @@
+(require '[datajolt.query.semijoin :as semijoin])
+
+(def db
+  {:columns {:title/title {:type "s" :lo 1 :hi 50 :count 50}
+             :title/year {:type "l" :lo 8 :hi 45 :count 38}
+             :company/movie {:type "r" :lo 51 :hi 75 :count 25}
+             :company/note {:type "s" :lo 61 :hi 85 :count 25}
+             :company/other {:type "s" :lo 0 :hi 0 :count 0}
+             :credit/movie {:type "r" :lo 86 :hi 105 :count 20}}})
+
+(let [form '[:find (min ?title) (datalevin-bench.core/sql-min ?year)
+             :where [?title-id :title/title ?title]
+                    [?company :company/movie ?title-id]
+                    [?company :company/note ?note]
+                    [(or (like ?note "producer%") (missing? $ ?company :company/other))]
+                    [(get-else $ ?title-id :title/year :datalevin-bench.core/sql-null) ?year]]
+      plan (semijoin/plan form db)]
+  (assert (= '{?title-id {:lo 1 :hi 50 :attrs #{:title/title} :filters []}
+               ?company {:lo 61 :hi 75 :attrs #{:company/movie :company/note}
+                         :filters [(or (like :company/note "producer%")
+                                       (missing? :company/other))]}}
+             (:nodes plan)))
+  (assert (= '[[?company :company/movie ?title-id]] (:edges plan)))
+  (assert (= '[[?title-id :title/title] [?title-id :title/year :sql-min]] (:minima plan))))
+
+(let [plan (semijoin/plan '[:find (min ?note)
+                            :where [?company :company/movie ?shared]
+                                   [?company :company/note ?note]
+                                   [?credit :credit/movie ?shared]]
+                           db)]
+  (assert (= {:lo 1 :hi nil :attrs #{} :filters [] :synthetic? true}
+             (get-in plan [:nodes '?shared])))
+  (assert (= '#{[?company :company/movie ?shared] [?credit :credit/movie ?shared]}
+             (set (:edges plan)))))
+
+(let [base '{:find [(min ?title)]
+             :where [[?title-id :title/title ?title]
+                     [?title-id :title/year ?year]]}]
+  (doseq [unsupported '[[(= ?title ?year)]
+                        [(like ?year "%2")]
+                        [(in ?year ["2000"])]
+                        [(<= ?year 2000 2020)]
+                        [(like ?title "#_" {:escape \#})]
+                        [(ground 10) ?period]]]
+    (assert (nil? (semijoin/plan (update base :where conj unsupported) db))))
+  (assert (nil? (semijoin/plan (assoc base :limit 1) db)))
+  (assert (nil? (semijoin/plan (update base :where conj '[?company :company/note ?note]) db)))
+  (assert (= {:lo 8 :hi 45 :attrs #{:title/title :title/year}
+              :filters '[(<= 2000 :title/year 2020) (= :title/title "Title")]}
+             (let [plan (semijoin/plan (update base :where into
+                                               '[[(<= 2000 ?year 2020)] [?title-id :title/title "Title"]])
+                                        db)]
+               (update (get-in plan [:nodes '?title-id]) :filters reverse)))))
+(println "JANK-SEMIJOIN-PLAN-PASSED")

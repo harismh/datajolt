@@ -1,0 +1,50 @@
+{
+  "jank_binary_version": "arm64-apple-darwin27.0.0-ba90f0d948e99d529ff873616cc30d94aa72177795586dd52ad375ef9aee9236",
+  "compiler": "AOT -O 3",
+  "forms_sha256": "4ea20542c371b529017b865dcc6603829cae259c51e074d3a810b3a30b3f24b1",
+  "reference_sha256": "52234ef3fcfc2d2429cef89fe1b06ba8a2264adc6dfc5ee7ae22c534b73cf2cb",
+  "snapshot_sha256": "c94f406b3eba212ad1da900b839ccb7f8ad980f336034dd7e13a9364716645b4",
+  "revision": 21,
+  "facts": 277878454,
+  "queries": 113,
+  "answers_verified": 904,
+  "jank_suite_seconds": [
+    13.141319,
+    13.160917,
+    13.190486,
+    13.110493,
+    13.197243,
+    13.159164,
+    13.122157,
+    13.120518
+  ],
+  "jank_median_seconds": 13.1502415,
+  "controls": "2026-12-07-job-range-scans",
+  "controls_sha256": "98885c14901ff1d6098dd9bcf96bedf196c6c492d7e52f32bd2641eef72b0c7f",
+  "jolt_median_seconds": 6.3459,
+  "jvm_median_seconds": 49.081488558000004,
+  "postgres_seconds": 172.430359,
+  "sqlite_lower_bound_seconds": 846.09386,
+  "sqlite_timeouts": [
+    "10c",
+    "15c",
+    "15d",
+    "23a",
+    "23b",
+    "23c",
+    "28c",
+    "8c",
+    "8d"
+  ],
+  "sqlite_differences": [
+    "13b",
+    "17d",
+    "19a",
+    "19c",
+    "24a",
+    "24b",
+    "29c",
+    "9a",
+    "9c"
+  ]
+}

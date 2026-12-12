@@ -1,0 +1,32 @@
+(ns history-checks
+  (:require [datajolt.store :as store]
+            [datajolt.lmdb :as lmdb]
+            [datajolt.edn :as edn]
+            [datajolt.index :as index]))
+
+(def path (first *command-line-args*))
+(def schema {:name {:db/valueType :db.type/string}})
+(def before
+  (let [conn (store/connect path schema {} false)]
+    (try
+      (store/transact! conn [{:db/id 21 :name "old"} {:db/id 22 :name "untouched"}])
+      (store/enable-bounded-remote-writes! conn)
+      (let [report (store/transact! conn [{:db/id 21 :name "new"}])]
+        (assert (= 1 (get-in report [:db-after :remote-history :started])))
+        (:db-before report))
+      (finally (store/close conn)))))
+(let [conn (store/connect path schema {} false)]
+  (try
+    (assert (= #{"old"} (get-in before [:entities 21 :name])))
+    (assert (= #{"new"} (get-in @conn [:entities 21 :name])))
+    (assert (= #{"untouched"} (get-in @conn [:entities 22 :name])))
+    (assert (= {:from 1 :through 2 :overflow #{}} (:remote-ave-history @conn)))
+    (finally (store/close conn))))
+(lmdb/with-read-only path
+  (fn [txn]
+    (let [id (index/value-key :db.type/ref 21)
+          key (str "remote-history/" id "/" (index/value-key :db.type/long 1))
+          retired (str "r/" (subs (index/attr-key :name) 2) (index/value-key :db.type/string "old") id)]
+      (assert (= {:name #{"old"}} (edn/read-string (lmdb/lookup txn key))))
+      (assert (= [21 :name "old"] (edn/read-string (lmdb/lookup txn retired)))))))
+(println "JANK-HISTORY-PASSED")

@@ -1,0 +1,20 @@
+#!/bin/sh
+# Compile the JOB entry point and its dependencies ahead of time.
+set -eu
+root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+build="$root/target/jank"
+include=${DLMDB_INCLUDE_DIR:-"$build/dlmdb/libraries/liblmdb"}
+libdir="$build"
+if [ -n "${DATALEVIN_DLMDB_LIBRARY:-}" ]; then
+  libdir=$(dirname -- "$DATALEVIN_DLMDB_LIBRARY")
+fi
+export XDG_CACHE_HOME=${JANK_CACHE_HOME:-"$build/cache"}
+# Changing a macro does not invalidate its already compiled callers in 0.1-alpha.
+# Give each source revision a separate object directory.
+sources=$(cd "$root" && cat src/datajolt/*.jank src/datajolt/*/*.jank \
+  src/datalevin/*.jank src/datalevin/jolt/*.cljc benchmarks/JOB-bench/jank/*.jank \
+  | cksum | awk '{print $1 "-" $2}')
+exec "${JANK:-jank}" -O 3 --module-path "$root/src:$root/benchmarks/JOB-bench/jank" \
+  --target-dir "$build/job" --build-dir "$build/job/_cache/$sources" \
+  -I "$include" -L "$libdir" -l dlmdb -l z \
+  --name job-bench compile job-bench

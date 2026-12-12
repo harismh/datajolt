@@ -1,0 +1,765 @@
+(ns datajolt.query
+  "Execute Datalog against immutable EAV snapshots or indexed scan callbacks."
+  (:require [clojure.set :as set]
+            [datajolt.query.expression :as expr]))
+
+(def register-function! expr/register-function!)
+
+(defn facts [{:keys [entities ave]} e a v]
+  (cond
+    (some? e)
+    (for [[attr values] (if (some? a) [[a (get-in entities [e a])]] (get entities e))
+          value (if (some? v) (when (contains? values v) [v]) values)]
+      [e attr value])
+
+    (some? ave)
+    (for [[attr values] (if (some? a) [[a (get ave a)]] ave)
+          [value ids] (if (some? v) [[v (get values v)]] values)
+          eid ids]
+      [eid attr value])
+
+    :else
+    (mapcat (fn [[eid _]] (facts {:entities entities} eid a v)) entities)))
+
+(defn- database-source [database]
+  (if (map? database)
+    {:scan (or (:scan database) (partial facts database))
+     :schema (:schema database)
+     :pull (:pull database)
+     :relation (:relation database)
+     :indexed? (boolean (or (:scan database) (:ave database)))
+     :cardinality-one? (:cardinality-one? database)
+     :estimate (or (:estimate database)
+                   (fn [e a v]
+                     (cond
+                       (some? e) (if (some? a) 1 8)
+                       (and (some? a) (some? v) (:ave database)) (count (get-in database [:ave a v]))
+                       (some? a) (+ 10 (count (get-in database [:ave a])))
+                       :else (+ 100 (count (:entities database))))))}
+    (if (sequential? database)
+      {:scan (fn [e a v]
+               (filter (fn [[id attr value]]
+                         (and (or (nil? e) (= id e))
+                              (or (nil? a) (= attr a))
+                              (or (nil? v) (= value v))))
+                       database))
+       :estimate (fn [_ _ _] (count database))}
+      (throw (ex-info "Expected a database or collection of facts" {:source database})))))
+
+(def ^:private query-keys
+  #{:find :where :in :with :having :order-by :limit :offset :keys :strs :syms})
+
+(defn- sections [form]
+  (cond
+    (map? form) form
+    (sequential? form)
+    (first
+     (reduce (fn [[sections section] item]
+               (cond
+                 (contains? query-keys item) [(assoc sections item []) item]
+                 section [(update sections section conj item) section]
+                 :else (throw (ex-info "Expected a query section" {:form form}))))
+             [{} nil] form))
+    :else (throw (ex-info "Expected a query form" {:form form}))))
+
+(defn- input-bindings [query supplied]
+  (vec (if (contains? query :in) (:in query) (when (seq supplied) '[$]))))
+
+(defn map-sources
+  "Apply f to each declared database source while leaving value and rule inputs untouched."
+  [form f supplied]
+  (let [bindings (input-bindings (sections form) supplied)]
+    (map-indexed (fn [i input] (if (expr/source? (get bindings i)) (f input) input))
+                 supplied)))
+
+(defn- bind-value [row term value]
+  (cond
+    (= term '_) row
+    (expr/variable? term)
+    (if (contains? row term)
+      (when (= (get row term) value) row)
+      (assoc row term value))
+    (= term value) row
+    :else nil))
+
+(declare bind)
+
+(defn- bind-tuple [rows bindings values]
+  (reduce (fn [result [binding value]]
+            (mapcat #(bind % binding value) result))
+          rows (map vector bindings values)))
+
+(defn- bind [row binding value]
+  (if (vector? binding)
+    (if (and (= 2 (count binding)) (= '... (second binding)))
+      (if (seqable? value)
+        (mapcat #(bind row (first binding) %) value)
+        (throw (ex-info "Expected a collection for a query binding" {:binding binding :value value})))
+      (if (and (sequential? value) (<= (count binding) (count value)))
+        (bind-tuple [row] binding value)
+        (throw (ex-info "Query tuple binding arity mismatch" {:binding binding :value value}))))
+    (when-let [result (bind-value row binding value)]
+      [result])))
+
+(defn- context [query inputs]
+  (let [bindings (input-bindings query inputs)]
+    (when-not (= (count bindings) (count inputs))
+      (throw (ex-info "Query input arity mismatch" {:expected (count bindings) :actual (count inputs)})))
+    (reduce (fn [ctx [binding value]]
+              (cond
+                (expr/source? binding) (assoc-in ctx [:sources binding] (database-source value))
+                (= '% binding) (assoc ctx :rules value)
+                :else (cond-> (-> ctx
+                                  (update :input-vars set/union (expr/variables binding))
+                                  (update :rows #(vec (mapcat (fn [row] (bind row binding value)) %))))
+                        (expr/variable? binding) (assoc-in [:scalars binding] value))))
+            {:rows [{}] :sources {} :input-vars #{} :scalars {}}
+            (map vector bindings inputs))))
+
+(defn- unify [row bindings values]
+  (reduce (fn [row [binding value]]
+            (if-let [matched (bind-value row binding value)] matched (reduced nil)))
+          row (map vector bindings values)))
+
+(defn- term-value [row term]
+  (cond
+    (= term '_) nil
+    (expr/variable? term) (get row term)
+    :else term))
+
+(declare compile-body)
+
+(defn- compile-branch [[operator & items :as form]]
+  (let [explicit? (contains? '#{or-join not-join} operator)
+        negative? (contains? '#{not not-join} operator)
+        declaration (when explicit? (first items))
+        required (when (vector? (first declaration)) (first declaration))
+        bodies (if explicit? (rest items) items)
+        arms (if negative? [bodies]
+                 (mapv #(if (and (seq? %) (= 'and (first %))) (rest %) [%]) bodies))
+        branches (mapv compile-body arms)
+        exposed (if explicit? (expr/variables declaration) (expr/variables bodies))
+        dependencies (into #{}
+                           (mapcat (fn [branch]
+                                     (let [produced (into #{} (mapcat :binds) branch)
+                                           needed (into #{} (mapcat :requires) branch)]
+                                       (set/difference (if negative? needed (set/union needed exposed))
+                                                       produced))))
+                           branches)
+        requires (cond
+                   (= operator 'not-join) exposed
+                   negative? dependencies
+                   :else (set/union (set required) dependencies))]
+    {:kind (if negative? :negation :disjunction)
+     :branches branches :exposed exposed :operator operator
+     :requires requires
+     :binds (if negative? #{} exposed)
+     :form form}))
+
+(defn- compile-search [[[operator source attr spec options :as call] binding :as form]]
+  (let [tuple (when (vector? binding) (first binding))]
+    (when-not (and (= 2 (count form))
+                   (<= 4 (count call) 5)
+                   (expr/source? source)
+                   (vector? binding) (= 1 (count binding))
+                   (vector? tuple)
+                   (every? #(or (= '_ %) (expr/variable? %)) tuple)
+                   (if (= 'idoc-match operator) (= 3 (count tuple)) (contains? #{3 4} (count tuple))))
+      (throw (ex-info "Expected a search call with a collection of tuples as its binding" {:form form})))
+    {:kind :search :operator operator :source source :terms tuple :arguments [attr spec options]
+     :requires (into #{} (filter expr/variable?) [attr spec options]) :binds (expr/variables tuple) :form form}))
+
+(defn- compile-clause [form]
+  (cond
+    (and (vector? form) (seq? (first form)))
+    (let [[call binding] form]
+      (if (contains? '#{idoc-match fulltext vec-neighbors} (first call))
+        (compile-search form)
+        (do
+          (when-not (<= 1 (count form) 2)
+            (throw (ex-info "Invalid query expression clause" {:form form})))
+          {:kind :expression :invoke (expr/compile-call call)
+           :binding binding :requires (expr/call-variables call) :binds (expr/variables binding)
+           :form form})))
+
+    (vector? form)
+    (let [explicit? (expr/source? (first form))
+          source (if explicit? (first form) '$)
+          terms (if explicit? (subvec form 1) form)]
+      (when-not (<= 1 (count terms) 3)
+        (throw (ex-info "Patterns require one to three terms" {:form form})))
+      {:kind :pattern :source source :terms (into terms (repeat (- 3 (count terms)) '_))
+       :requires #{} :binds (expr/variables terms) :form form})
+
+    (seq? form)
+    (if (contains? '#{or or-join not not-join} (first form))
+      (compile-branch form)
+      {:kind :rule :name (first form) :terms (vec (rest form))
+       :requires #{} :binds (expr/variables (rest form)) :form form})
+
+    :else (throw (ex-info "Invalid query clause" {:form form}))))
+
+(defn- compile-body [forms] (mapv compile-clause (distinct forms)))
+
+(defn- ready? [bound elsewhere clause]
+  (let [{:keys [kind operator exposed requires]} clause]
+    (and (set/subset? requires bound)
+         (if (= kind :negation)
+           (and (seq (set/intersection exposed bound))
+                (or (= operator 'not-join)
+                    (set/subset? (set/intersection exposed elsewhere) bound)))
+           true))))
+
+(declare validate-body)
+
+(defn- validate-branch [clause bound globals]
+  (let [{:keys [kind exposed branches form]} clause
+        inputs (set/intersection bound (set/union exposed globals))
+        outputs (set/difference exposed inputs)]
+    (doseq [branch branches]
+      (let [result (validate-body branch inputs globals)]
+        (when (and (= kind :disjunction) (not (set/subset? outputs result)))
+          (throw (ex-info "Disjunction branches must expose the same free variables" {:form form})))))
+    (set/union bound (:binds clause))))
+
+(defn- validate-body [clauses inputs globals]
+  (loop [pending clauses bound inputs]
+    (if (seq pending)
+      (if-let [clause (some (fn [clause]
+                              (let [elsewhere (into #{} (mapcat :binds) (remove #{clause} pending))]
+                                (when (ready? bound elsewhere clause) clause)))
+                            pending)]
+        (let [after (if (contains? #{:negation :disjunction} (:kind clause))
+                      (validate-branch clause bound globals)
+                      (set/union bound (:binds clause)))]
+          (recur (into [] (remove #{clause}) pending) after))
+        (throw (ex-info "Insufficient query bindings" {:clauses (mapv :form pending) :bound bound})))
+      bound)))
+
+(defn- probe-terms [row terms]
+  (mapv #(term-value row %) terms))
+
+(defn- rule-candidates [ctx row {:keys [name terms]}]
+  (let [tuples (get-in ctx [:relations name])
+        constraints (keep-indexed (fn [i term]
+                                    (when (and (not= term '_)
+                                               (or (not (expr/variable? term)) (contains? row term)))
+                                      [i (term-value row term)]))
+                                  terms)]
+    (if (and (seq tuples) (seq constraints))
+      (let [positions (mapv first constraints)
+            key [name positions]
+            indexes (:rule-indexes ctx)
+            index (or (get @indexes key)
+                      (let [built (group-by (fn [tuple] (mapv #(nth tuple %) positions)) tuples)]
+                        (swap! indexes assoc key built)
+                        built))]
+        (get index (mapv second constraints)))
+      tuples)))
+
+(defn- cost [ctx row clause]
+  (case (:kind clause)
+    :pattern (let [{:keys [terms source]} clause
+                   {:keys [estimate schema]} (get-in ctx [:sources source])
+                   [e a v] (probe-terms row terms)]
+               (when-not estimate
+                 (throw (ex-info "Unknown query database source" {:source source})))
+               (if (and (nil? e) (get-in schema [a :db/noindex]))
+                 9223372036854775807
+                 (estimate e a v)))
+    :rule (count (rule-candidates ctx row clause))
+    :expression 0
+    :search 0
+    :negation 0
+    :disjunction 8))
+
+(defn- choose [ctx row clauses]
+  (let [bound (set (keys row))]
+    (loop [index 0 choice nil best nil]
+      (if-let [clause (get clauses index)]
+        (let [elsewhere (if (and (= :negation (:kind clause)) (= 'not (:operator clause)))
+                          (into #{} (mapcat :binds) (concat (subvec clauses 0 index)
+                                                           (subvec clauses (inc index))))
+                          #{})
+              score (when (ready? bound elsewhere clause) (cost ctx row clause))]
+          (if (and (some? score) (or (nil? best) (< score best)))
+            (recur (inc index) index score)
+            (recur (inc index) choice best)))
+        choice))))
+
+(declare solve)
+
+(defn- expand-rows [f rows]
+  (lazy-seq
+   (when-let [rows (seq rows)]
+     (concat (f (first rows)) (expand-rows f (next rows))))))
+
+(defn- logical-rows [ctx row {:keys [kind exposed branches]}]
+  (let [shared (select-keys row (set/union exposed (:input-vars ctx)))]
+    (if (= kind :negation)
+      (when (empty? (solve ctx shared (first branches))) [row])
+      (distinct
+       (map #(merge row (select-keys % exposed))
+            (expand-rows #(solve ctx shared %) branches))))))
+
+(defn- clause-rows [ctx row {:keys [kind source terms invoke binding] :as clause}]
+  (case kind
+    :pattern (let [[e a v] (probe-terms row terms)
+                   {:keys [scan schema]} (get-in ctx [:sources source])]
+               (when (and (nil? e) (get-in schema [a :db/noindex]))
+                 (throw (ex-info "Bind the entity before reading a :db/noindex attribute" {:attribute a})))
+               (keep #(unify row terms %) (scan e a v)))
+    :rule (keep #(unify row terms %) (rule-candidates ctx row clause))
+    :search (let [relation (get-in ctx [:sources source :relation])
+                  operator (:operator clause)
+                  [attr spec options] (mapv #(term-value row %) (:arguments clause))]
+              (when-not relation
+                (throw (ex-info "Query database source does not provide search" {:operator operator :source source})))
+              (keep (fn [tuple]
+                      (when (< (count tuple) (count terms))
+                        (throw (ex-info "Search result tuple has too few columns"
+                                        {:operator operator :expected (count terms) :actual (count tuple)})))
+                      (unify row terms tuple))
+                    (relation operator attr spec options)))
+    :expression (let [value (invoke row (:scans ctx))]
+                  (if binding
+                    (when (some? value) (bind row binding value))
+                    (when value [row])))
+    (logical-rows ctx row clause)))
+
+(defn- solve [ctx row clauses]
+  (if (empty? clauses)
+    [row]
+    (let [index (choose ctx row clauses)]
+      (when (nil? index)
+        (throw (ex-info "Insufficient runtime query bindings" {:clauses (mapv :form clauses) :row row})))
+      (let [clause (nth clauses index)
+            pending (into (subvec clauses 0 index) (subvec clauses (inc index)))]
+        (expand-rows #(solve ctx % pending) (clause-rows ctx row clause))))))
+
+(defn- rule-calls [clauses negative?]
+  (mapcat (fn [{:keys [kind name terms branches]}]
+            (case kind
+              :rule [[name (count terms) negative?]]
+              :disjunction (mapcat #(rule-calls % negative?) branches)
+              :negation (mapcat #(rule-calls % true) branches)
+              []))
+          clauses))
+
+(defn- rule-program [rules]
+  (mapv (fn [[[name & head] & body]]
+          (let [head (if (vector? (first head)) (concat (first head) (rest head)) head)
+                clauses (compile-body body)
+                available (validate-body clauses #{} #{})]
+            (when-not (set/subset? (expr/variables head) available)
+              (throw (ex-info "Unbound rule head" {:name name :head head})))
+            {:name name :head head :clauses clauses :calls (rule-calls clauses false)}))
+        rules))
+
+(defn- rule-strata [program]
+  (let [arities (reduce (fn [result {:keys [name head]}]
+                          (when (and (contains? result name) (not= (count head) (get result name)))
+                            (throw (ex-info "Inconsistent rule head arity" {:rule name})))
+                          (assoc result name (count head)))
+                        {} program)
+        initial (zipmap (keys arities) (repeat 0))]
+    (doseq [[name arity] (mapcat :calls program)]
+      (when-not (= arity (get arities name))
+        (throw (ex-info "Unknown rule or invalid rule arity" {:rule name :arity arity}))))
+    (loop [levels initial rounds 0]
+      (let [next-levels
+            (reduce (fn [result {:keys [name calls]}]
+                      (let [minimum (reduce (fn [n [called _ negative?]]
+                                              (max n (+ (get levels called) (if negative? 1 0))))
+                                            (get levels name) calls)]
+                        (update result name max minimum)))
+                    levels program)]
+        (cond
+          (= next-levels levels) {:levels levels :arities arities}
+          (= rounds (count levels)) (throw (ex-info "Rule negation cannot be recursive" {}))
+          :else (recur next-levels (inc rounds)))))))
+
+(defn- derive-rules [ctx program levels]
+  (let [strata (group-by #(get levels (:name %)) program)]
+    (reduce
+     (fn [relations level]
+       (loop [known relations rounds 0]
+         (when (> rounds 10000)
+           (throw (ex-info "Rule evaluation exceeded its iteration limit" {:rounds rounds :stratum level})))
+         (let [round-ctx (assoc ctx :relations known :rule-indexes (atom {}))
+               grown (reduce
+                      (fn [next-relations {:keys [name head clauses]}]
+                        (let [rows (solve round-ctx {} clauses)]
+                          (update next-relations name into (map #(mapv (partial term-value %) head) rows))))
+                      known (get strata level))]
+           (if (= grown known) grown (recur grown (inc rounds))))))
+     (zipmap (keys levels) (repeat #{})) (sort (keys strata)))))
+
+(defn- prepare [form inputs]
+  (let [query (sections form)
+        clauses (compile-body (:where query))
+        ctx (context query inputs)
+        ctx (assoc ctx :scans (into {} (map (fn [[source db]] [source (:scan db)])) (:sources ctx)))
+        available (validate-body clauses (:input-vars ctx) (:input-vars ctx))
+        program (rule-program (:rules ctx))
+        {:keys [levels arities]} (rule-strata program)]
+    (doseq [[name arity] (rule-calls clauses false)]
+      (when-not (= arity (get arities name))
+        (throw (ex-info "Unknown rule or invalid rule arity" {:rule name :arity arity}))))
+    {:query query :clauses clauses :context ctx :available available
+     :program program :levels levels}))
+
+(defn- query-rows [{:keys [clauses context program levels]}]
+  (let [ctx (assoc context :relations (derive-rules context program levels) :rule-indexes (atom {}))]
+    (expand-rows #(solve ctx % clauses) (:rows context))))
+
+(defn- find-shape [query]
+  (let [raw (vec (:find query))]
+    (cond
+      (= '. (peek raw))
+      (cond
+        (= 2 (count raw)) [:scalar (pop raw)]
+        (< 2 (count raw)) [:tuple (pop raw)]
+        :else (throw (ex-info "Expected find columns before ." {:find raw})))
+
+      (and (= 1 (count raw)) (vector? (first raw)))
+      (let [nested (first raw)]
+        (if (= '... (peek nested))
+          (if (= 2 (count nested))
+            [:collection (pop nested)]
+            (throw (ex-info "A collection find must have one column" {:find raw})))
+          [:tuple nested]))
+
+      (seq raw) [:relation raw]
+      :else (throw (ex-info "Query requires a :find clause" {})))))
+
+(defn- extremum [prefer? values]
+  (reduce (fn [best value] (if (prefer? (expr/ordered-compare value best)) value best)) values))
+
+(def ^:private aggregates
+  {'count count
+   'count-distinct (comp count set)
+   'sum #(reduce + 0 %)
+   'avg #(/ (double (reduce + 0 %)) (count %))
+   'min #(extremum neg? %)
+   'max #(extremum pos? %)
+   'distinct set
+   'datalevin-bench.core/sql-min
+   (fn [values]
+     (when-let [present (seq (remove #{:datalevin-bench.core/sql-null} values))]
+       (extremum neg? present)))})
+
+(defn- aggregate? [form]
+  (and (seq? form) (contains? aggregates (first form))))
+
+(defn- aggregate-variable [[_ variable :as form]]
+  (when-not (and (= 2 (count form)) (expr/variable? variable))
+    (throw (ex-info "Expected one aggregate variable" {:form form})))
+  variable)
+
+(defn- aggregate-value [[name :as form] rows]
+  (let [variable (aggregate-variable form)]
+    ((get aggregates name) (map #(get % variable) rows))))
+
+(defn- pull-form? [form]
+  (and (seq? form) (= 'pull (first form))))
+
+(defn- pull-arguments [[_ & args :as form]]
+  (let [[source entity pattern] (if (expr/source? (first args)) args (cons '$ args))]
+    (when-not (and (= (count form) (if (expr/source? (first args)) 4 3))
+                   (expr/variable? entity))
+      (throw (ex-info "Invalid pull projection" {:form form})))
+    [source entity pattern]))
+
+(defn- pull-value [form context]
+  (let [[source _ pattern] (pull-arguments form)
+        pull (get-in context [:sources source :pull])
+        spec (term-value (:scalars context) pattern)]
+    (when-not (and pull (sequential? spec))
+      (throw (ex-info "Expected a pull-capable query source and a pull pattern" {:form form})))
+    (partial pull spec)))
+
+(defn- projection-vars [form include-aggregate?]
+  (cond
+    (expr/variable? form) [form]
+    (aggregate? form) (when include-aggregate? [(aggregate-variable form)])
+    (pull-form? form) [(second (pull-arguments form))]
+    (seq? form) (mapcat #(projection-vars % include-aggregate?) (rest form))
+    :else []))
+
+(defn- aggregate-in? [form]
+  (or (aggregate? form) (and (seq? form) (some aggregate-in? (rest form)))))
+
+(defn- projection-reader [form context]
+  (cond
+    (expr/variable? form) (fn [rows] (get (first rows) form))
+    (aggregate? form) (partial aggregate-value form)
+    (pull-form? form)
+    (let [entity (second (pull-arguments form))
+          materialize (pull-value form context)]
+      (fn [rows] (materialize (get (first rows) entity))))
+    (seq? form)
+    (let [[operator & args] form
+          readers (mapv #(projection-reader % context) args)
+          parameters (mapv (fn [i] (symbol (str "?projection" i))) (range (count args)))
+          invoke (expr/compile-call (cons operator parameters))]
+      (fn [rows]
+        (invoke (zipmap parameters (mapv #(% rows) readers)) (:scans context))))
+    :else (constantly form)))
+
+(defn- minimum-only? [columns]
+  (every? #(and (seq? %) (contains? '#{min datalevin-bench.core/sql-min} (first %))) columns))
+
+(defn- stream-minima [columns rows]
+  (let [sql-null :datalevin-bench.core/sql-null
+        result (reduce
+                (fn [minima row]
+                  (mapv (fn [[op variable] before]
+                          (let [value (get row variable)]
+                            (cond
+                              (= 'datalevin-bench.core/sql-min op)
+                              (cond
+                                (= value sql-null) (if minima before sql-null)
+                                (or (nil? minima) (= before sql-null)) value
+                                (neg? (expr/ordered-compare value before)) value
+                                :else before)
+                              (or (nil? minima) (neg? (expr/ordered-compare value before))) value
+                              :else before)))
+                        columns (or minima (repeat nil))))
+                nil rows)]
+    (if result
+      (list (mapv (fn [[op _] minimum]
+                    (if (and (= op 'datalevin-bench.core/sql-min) (= minimum sql-null))
+                      nil minimum))
+                  columns result))
+      ())))
+
+(defn- project [prepared columns]
+  (let [{:keys [query available context]} prepared
+        having-forms (mapv first (:having query))
+        expressions (concat columns having-forms)
+        referenced (into (expr/variables (:with query)) (mapcat #(projection-vars % true)) expressions)
+        _ (when-not (set/subset? referenced available)
+            (throw (ex-info "Unbound query projection" {:variables (set/difference referenced available)})))
+        readers (mapv (fn [form]
+                        (if (pull-form? form)
+                          (projection-reader (second (pull-arguments form)) context)
+                          (projection-reader form context)))
+                      columns)]
+    (if (and (minimum-only? columns) (empty? having-forms))
+      (stream-minima columns (query-rows prepared))
+      (let [grouped? (some aggregate-in? expressions)
+            group-vars (into #{} (mapcat #(projection-vars % false)) columns)
+            having (mapv #(projection-reader % context) having-forms)
+            eligible? (fn [group] (every? #(% group) having))
+            basis (into #{} (map #(select-keys % referenced)) (query-rows prepared))
+            tuple (fn [group] (mapv #(% group) readers))]
+        (if grouped?
+          (let [groups (filter eligible? (vals (group-by #(select-keys % group-vars) basis)))]
+            (mapv tuple groups))
+          (let [groups (filter eligible? (map vector basis))]
+            (if (seq (:with query)) (mapv tuple groups) (into #{} (map tuple) groups))))))))
+
+(defn- column-index [columns key]
+  (if (integer? key)
+    (when (<= 0 key (dec (count columns))) key)
+    (first (keep-indexed (fn [i column]
+                           (when (or (= column key)
+                                     (and (pull-form? column) (= (second (pull-arguments column)) key))
+                                     (and (aggregate? column) (= (aggregate-variable column) key)))
+                             i))
+                         columns))))
+
+(defn- ordering [columns items]
+  (when (seq items)
+    (let [keys (loop [pending (seq items) keys []]
+                 (if (seq pending)
+                   (let [[key direction] pending
+                         explicit? (contains? #{:asc :desc} direction)
+                         index (column-index columns key)]
+                     (when (nil? index)
+                       (throw (ex-info "Unknown :order-by column" {:column key})))
+                     (recur (if explicit? (nnext pending) (next pending))
+                            (conj keys [index (= direction :desc)])))
+                   keys))]
+      (fn [left right]
+        (loop [keys (seq keys)]
+          (if-let [[idx descending?] (first keys)]
+            (let [order (expr/ordered-compare (nth left idx) (nth right idx))]
+              (if (zero? order)
+                (recur (next keys))
+                (if descending? (- order) order)))
+            0))))))
+
+(defn- window-value [key query inputs]
+  (let [raw (get query key)
+        value (if (sequential? raw) (first raw) raw)
+        resolved (term-value inputs value)]
+    (when (some? value)
+      (when-not (and (integer? resolved)
+                     (if (= key :limit)
+                       (or (pos? resolved) (and (integer? value) (neg? value)))
+                       (<= 0 resolved)))
+        (throw (ex-info "Invalid query window" {:key key :value value :resolved resolved})))
+      (if (neg? resolved) -1 resolved))))
+
+(defn- window [query columns inputs]
+  (let [items (:order-by query)
+        order (ordering columns (if (and (= 1 (count items)) (vector? (first items)))
+                                  (first items) items))
+        limit (window-value :limit query inputs)
+        offset (or (window-value :offset query inputs) 0)]
+    (fn [rows]
+      (let [ordered (if (and order (seq rows)) (sort order rows) rows)]
+        (if (or (pos? offset) (and limit (pos? limit)))
+          (let [remaining (drop offset ordered)]
+            (vec (if (and limit (pos? limit)) (take limit remaining) remaining)))
+          ordered)))))
+
+(defn- return-maps [query columns]
+  (when-let [[key names] (first (filter (fn [[key _]] (contains? query key))
+                                      [[:keys (:keys query)] [:strs (:strs query)] [:syms (:syms query)]]))]
+    (when-not (= (count columns) (count names))
+      (throw (ex-info "Query return-map key count must match find columns" {:keys names})))
+    (let [labels (case key :keys (mapv keyword names) :strs (mapv str names) names)]
+      (fn [row] (zipmap labels row)))))
+
+(defn- execute [{:keys [query context] :as prepared}]
+  (let [[shape columns] (find-shape query)
+        select-window (window query columns (:scalars context))
+        as-map (return-maps query columns)
+        pullers (mapv #(when (pull-form? %) (pull-value % context)) columns)
+        rows (select-window (project prepared columns))
+        rows (if (some some? pullers)
+               (mapv (fn [row]
+                       (mapv (fn [pull value] (if pull (pull value) value)) pullers row))
+                     rows)
+               rows)]
+    (case shape
+      :scalar (ffirst rows)
+      :tuple (when-let [row (first rows)] (if as-map (as-map row) row))
+      :collection (mapv first rows)
+      (if as-map (mapv as-map rows) rows))))
+
+(defn q
+  "Run a vector, list, or map query form. A database may provide :scan and
+   :estimate callbacks taking EAV values with nil wildcards. Search clauses
+   use an optional :relation callback taking operator, attribute, spec, and options."
+  [form & inputs]
+  (execute (prepare form inputs)))
+
+(defn- countable-clause? [{:keys [kind binding form]}]
+  (or (= :pattern kind)
+      (and (= :expression kind) (nil? binding)
+           (let [[operator & args] (first form)]
+             (and (contains? '#{= < <= > >= == not= !=} operator)
+                  (not-any? seq? args))))))
+
+(defn- components [clauses bound]
+  (let [free-vars (mapv #(set/difference (set/union (:requires %) (:binds %)) bound) clauses)]
+    (loop [groups [] remaining (vec (range (count clauses)))]
+      (if-let [first-index (first remaining)]
+        (let [[members rest-indexes]
+              (loop [indexes [first-index] live (nth free-vars first-index) pending (subvec remaining 1)]
+                (let [connected? #(seq (set/intersection live (nth free-vars %)))
+                      attached (filterv connected? pending)]
+                  (if (empty? attached)
+                    [indexes pending]
+                    (recur (into indexes attached)
+                           (reduce set/union live (map #(nth free-vars %) attached))
+                           (filterv #(not (connected? %)) pending)))))]
+          (recur (conj groups (mapv #(nth clauses %) members)) rest-indexes))
+        groups))))
+
+(defn- count-joins [ctx initial clauses]
+  (let [partitions (atom {})
+        counts (atom {})]
+    (letfn [(visit [row clauses]
+              (if (empty? clauses)
+                1
+                (let [forms (mapv :form clauses)
+                      live (into #{} (mapcat (fn [clause] (set/union (:binds clause) (:requires clause)))) clauses)
+                      shared (select-keys row live)
+                      cache-key [forms shared]]
+                  (if-let [cached (get @counts cache-key)]
+                    cached
+                    (let [bound (set (keys shared))
+                          partition-key [forms bound]
+                          groups (or (get @partitions partition-key)
+                                     (let [groups (components clauses bound)]
+                                       (swap! partitions assoc partition-key groups)
+                                       groups))
+                          amount
+                          (if (< 1 (count groups))
+                            (reduce (fn [n group]
+                                      (let [matches (visit shared group)]
+                                        (if (zero? matches) (reduced 0) (*' n matches))))
+                                    1 groups)
+                            (let [index (choose ctx shared clauses)
+                                  clause (nth clauses index)
+                                  pending (into (subvec clauses 0 index) (subvec clauses (inc index)))]
+                              (reduce (fn [n match] (+' n (visit match pending)))
+                                      0 (clause-rows ctx shared clause))))]
+                      (when (< (count @counts) 8192)
+                        (swap! counts assoc cache-key amount))
+                      amount)))))]
+      (reduce (fn [total row] (+' total (visit row clauses))) 0 initial))))
+
+(defn- full-subject-projection? [{:keys [context query clauses]}]
+  (let [columns (:find query)
+        patterns (filter #(= :pattern (:kind %)) clauses)
+        subjects (set (map (comp first :terms) patterns))]
+    (and (seq patterns)
+         (every? #{:find :where :in} (keys query))
+         (every? expr/variable? columns)
+         (= (count columns) (count subjects))
+         (= (set columns) subjects)
+         (= 1 (count (:rows context)))
+         (every? (fn [{:keys [source terms]}]
+                   (and (keyword? (second terms))
+                        (get-in context [:sources source :cardinality-one?])))
+                 patterns))))
+
+(defn count-query
+  "Count the query's projected relation, or joined assignments for a :where-only form."
+  [form & inputs]
+  (let [{:keys [query clauses context] :as prepared} (prepare form inputs)
+        find? (contains? query :find)]
+    (cond
+      (and (every? countable-clause? clauses)
+           (or (not find?) (full-subject-projection? prepared)))
+      (count-joins context (:rows context) clauses)
+
+      (not find?)
+      (reduce (fn [total _] (inc' total)) 0 (query-rows prepared))
+
+      :else
+      (let [[shape columns] (find-shape query)
+            rows ((window query columns (:scalars context)) (project prepared columns))]
+        (if (contains? #{:scalar :tuple} shape)
+          (if (seq rows) 1 0)
+          (count rows))))))
+
+(defn explain
+  "Report the initial access estimate for the input row without scanning facts."
+  [options form & inputs]
+  (when-not (= {} options)
+    (throw (ex-info "Unsupported explain options" {:options options})))
+  (let [{:keys [context clauses]} (prepare form inputs)
+        row (first (:rows context))
+        accesses (filterv #(contains? #{:pattern :search} (:kind %)) clauses)
+        seed (when (and row (seq accesses))
+               (when-let [position (choose context row accesses)]
+                 (nth accesses position)))
+        source (get-in context [:sources (:source seed)])
+        method (case (:kind seed)
+                 :pattern (if (:indexed? source) :indexed-probe :scan)
+                 :search (when (:relation source)
+                           (case (:operator seed) idoc-match :idoc fulltext :fulltext vec-neighbors :vector))
+                 nil)
+        report (when method
+                 (cond-> {:method method :first-clause (:form seed) :clauses (mapv :form clauses)}
+                   (= :pattern (:kind seed)) (assoc :estimated-candidates (cost context row seed))))]
+    {:access-path-selected? (boolean (and method (not= method :scan)))
+     :preferred-access-plan report
+     :selected-plan-alternative report}))

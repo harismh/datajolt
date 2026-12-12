@@ -8,8 +8,10 @@
   without upserting a new entity. Some
   forward lookup refs to future transaction forms are unsupported. Conflicting
   identities or explicit EIDs fail the whole transaction."
-  (:require [clojure.edn :as edn]
-            [datalevin.jolt.idoc :as idoc]))
+  #?(:jank (:require [datajolt.edn :as edn]
+                     [datalevin.jolt.idoc :as idoc])
+     :default (:require [clojure.edn :as edn]
+                        [datalevin.jolt.idoc :as idoc])))
 
 (defn- invalid [message form] (throw (ex-info message {:form form})))
 
@@ -17,7 +19,8 @@
   ;; Programmatic keywords can contain whitespace and reader delimiters. A
   ;; printed keyword which reads as a different value cannot be persisted as EDN.
   (and (keyword? x)
-       (try (= x (edn/read-string (str x))) (catch Exception _ false))))
+       (try (= x (edn/read-string (str x)))
+            (catch #?(:jank :default :default Exception) _ false))))
 
 (defn- attribute? [attr]
   (and (edn-keyword? attr)
@@ -116,27 +119,34 @@
 
 (defn- edn-value? [v]
   (and (some? v)
-       (binding [*print-length* nil *print-level* nil *print-readably* true
-                 *print-meta* false *print-dup* false]
-         (try (= v (edn/read-string (pr-str v)))
-              (catch Exception _ false)))))
+       #?(:jank (try (= v (edn/read-string (pr-str v)))
+                     (catch :default _ false))
+          :default (binding [*print-length* nil *print-level* nil *print-readably* true
+                         *print-meta* false *print-dup* false]
+                 (try (= v (edn/read-string (pr-str v))) (catch Exception _ false))))))
 
-(defn- eid? [x] (and (integer? x) (<= 0 x Long/MAX_VALUE)))
+(defn- eid? [x] (and (integer? x) (<= 0 x #?(:jank 9223372036854775807 :default Long/MAX_VALUE))))
 (defn- tempid? [x] (or (string? x) (and (integer? x) (neg? x))))
 (defn- value? [type v]
   (case type
     :db.type/string (string? v)
     :db.type/boolean (boolean? v)
     :db.type/keyword (edn-keyword? v)
-    :db.type/double (and (double? v) (not (Double/isNaN v)))
-    :db.type/long (and (integer? v) (<= Long/MIN_VALUE v Long/MAX_VALUE))
+    :db.type/double #?(:jank (and (double? v) (not (cpp/std.isnan (cpp/double v))))
+                       :default (and (double? v) (not (Double/isNaN v))))
+    :db.type/long (and (integer? v)
+                       (<= #?(:jank -9223372036854775808 :default Long/MIN_VALUE)
+                           v
+                           #?(:jank 9223372036854775807 :default Long/MAX_VALUE)))
     :db.type/ref (eid? v)
-    :db.type/instant (instance? java.util.Date v)
+    :db.type/instant #?(:jank (inst? v) :default (instance? java.util.Date v))
     :db.type/tuple (vector? v)
     :db.type/edn (edn-value? v)
     :db.type/idoc (or (map? v) (vector? v))
     :db.type/vec (and (vector? v) (seq v)
-                      (every? #(and (number? %) (Double/isFinite (double %))) v))
+                      (every? #(and (number? %)
+                                    #?(:jank (<= -1.7976931348623157E308 (double %) 1.7976931348623157E308)
+                                       :default (Double/isFinite (double %)))) v))
     false))
 
 (defn- resolve-id [tempids lookup-refs id]
@@ -263,8 +273,10 @@
               (resolve-id tempids identity-lookup raw-v))
             (case type
               :db.type/idoc (idoc/normalize raw-v)
-              :db.type/vec (try (mapv #(double (float %)) raw-v)
-                                (catch Exception _ (invalid "Invalid vector" form)))
+              :db.type/vec (try (mapv #?(:jank #(cpp/cast cpp/double (cpp/cast cpp/float (double %)))
+                                         :default #(double (float %))) raw-v)
+                                (catch #?(:jank :default :default Exception) _
+                                  (invalid "Invalid vector" form)))
               :db.type/tuple (if-let [types (get-in schema [a :db/tupleTypes])]
                                (explicit-tuple types raw-v tempids form) raw-v)
               :db.type/double (if (number? raw-v)
@@ -400,7 +412,8 @@
       (and entity? (eid? id)) [(max high id) assigned]
       (and (tempid? id) (not (contains? assigned id)))
       (do
-        (when (= high Long/MAX_VALUE) (invalid "Entity id space exhausted" high))
+        (when (= high #?(:jank 9223372036854775807 :default Long/MAX_VALUE))
+          (invalid "Entity id space exhausted" high))
         (let [next-id (inc high)]
           [next-id (assoc assigned id next-id)]))
       :else state)))

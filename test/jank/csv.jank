@@ -1,0 +1,57 @@
+(ns csv-test
+  (:require [datalevin.csv :as csv]))
+
+(defn check [expected actual]
+  (when-not (= expected actual)
+    (throw (ex-info "Jank CSV check failed" {:expected expected :actual actual}))))
+
+(defn read-all [input & options]
+  (vec (apply csv/read-csv input options)))
+
+(check [["a" "b,c" "d\"e"] ["line 1\nline 2" "" "tail"]]
+       (read-all "a,\"b,c\",\"d\\\"e\"\r\n\"line 1\nline 2\",,tail\n"))
+(check [["a" "b"] ["c" "d"] ["e" "f"]] (read-all "a|b\r\nc|d\re|f" :separator \|))
+(check [["a" ""]] (read-all "a,"))
+(check [[""]] (read-all "\n"))
+(check [] (read-all ""))
+(check [["1" "value\\" "tail"] ["2" "next" "row"]]
+       (read-all "1,\"value\\\\\",tail\n2,next,row\n"))
+(check [["a" "b\\q\\" "c"]]
+       (read-all "a,'b\\q\\\\',c" :quote \'))
+(check [["open\\"]] (read-all "\"open\\"))
+
+(let [reads (atom 0)
+      chunks (atom ["first,here\r" "" "\nsecond," "\"multi\n" "line\""])
+      next-chunk (fn [] (swap! reads inc)
+                        (let [chunk (first @chunks)]
+                          (swap! chunks next)
+                          chunk))
+      rows (csv/read-csv next-chunk)]
+  (check 0 @reads)
+  (check ["first" "here"] (first rows))
+  (check 1 @reads)
+  (check ["second" "multi\nline"] (second rows))
+  (check 6 @reads))
+
+(let [text (str "é§«une§值«")
+      chunks (atom (mapv #(subs text % (inc %)) (range (count text))))
+      next-chunk #(let [chunk (first @chunks)] (swap! chunks next) chunk)]
+  (check [["é" "une§值"]] (read-all next-chunk :separator \§ :quote \«)))
+
+(let [cell (str "a" (char 0) "b")
+      invalid (let [out (cpp/std.string)]
+                (.push_back out (cpp/char 255))
+                out)]
+  (check [[cell invalid]] (read-all (str cell "," invalid "\n")))
+  (check (str cell "," invalid "\n") (csv/write-csv nil [[cell invalid]])))
+
+(check "x,\"a,b\",\"say \"\"hi\"\"\",\"a\nb\"\n\n"
+       (csv/write-csv nil [["x" "a,b" "say \"hi\"" "a\nb"] []]))
+(check "'say ''hi'''|'x'\r\n"
+       (csv/write-csv nil [["say 'hi'" "x"]] :separator \| :quote \'
+                      :newline :cr+lf :quote? (constantly true)))
+(let [pieces (atom [])]
+  (check nil (csv/write-csv #(swap! pieces conj %) [["a" 3] [nil "tail"]]))
+  (check ["a,3\n" ",tail\n"] @pieces))
+
+(println :jank-csv-checks-passed)

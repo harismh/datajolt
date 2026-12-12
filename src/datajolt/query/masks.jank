@@ -1,0 +1,182 @@
+(ns datajolt.query.masks
+  "Dense sets of candidate entity IDs. All raw pointers are query-local."
+  (:include "bit" "cstdlib" "cstring")
+  (:require [datajolt.columns.io :as io]))
+
+;; Use native loop counters. End each mutation branch in nil so jank doesn't
+;; have to box the return value of an assignment on every iteration.
+(defmacro rows [[i size] & body]
+  `(let [~i (cpp/long 0) n# (cpp/long ~size)]
+     (loop []
+       (when (cpp/< ~i n#)
+         ~@body
+         (cpp/= ~i (cpp/+ ~i 1))
+         (recur)))))
+
+(defn size [{:keys [lo hi]}] (inc (- hi lo)))
+
+(defn allocate [{:keys [lo hi] :as domain} initial]
+  (let [n (size domain)]
+    (io/check (pos? n) "Empty candidate range" {:lo lo :hi hi})
+    (let [p (cpp/cast (:* char) (cpp/malloc (cpp/size_t n)))]
+      (io/check (cpp/!= p cpp/nullptr) "Cannot allocate candidate set" {:bytes n})
+      (cpp/memset p (cpp/int initial) (cpp/size_t n))
+      {:lo lo :hi hi :ptr (cpp/box p)})))
+
+(defn release! [mask]
+  (cpp/free (cpp/unbox (:* char) (:ptr mask))))
+
+(defn nonempty? [mask]
+  (cpp/!= cpp/nullptr (cpp/memchr (cpp/unbox (:* char) (:ptr mask)) 1 (cpp/size_t (size mask)))))
+
+(defn selective? [mask]
+  (let [p (cpp/unbox (:* char) (:ptr mask))
+        limit (cpp/long (max 64 (quot (size mask) 8)))
+        n (cpp/long (size mask))
+        i (cpp/long 0)
+        hits (cpp/long 0)]
+    (loop []
+      (when (cpp/!= 0 (cpp/& (cpp/< i n) (cpp/<= hits limit)))
+        (if (cpp/<= (cpp/+ i 8) n)
+          (let [word (cpp/uint64_t 0)]
+            (cpp/memcpy (cpp/& word) (cpp/+ p i) 8)
+            (cpp/= hits (cpp/+ hits (cpp/std.popcount word)))
+            (cpp/= i (cpp/+ i 8))
+            nil)
+          (do
+            (cpp/= hits (cpp/+ hits (cpp/aget p i)))
+            (cpp/= i (cpp/+ i 1))
+            nil))
+        (recur)))
+    (cpp/<= hits limit)))
+
+(defmacro active-rows [[i size] mask-ptr & body]
+  `(let [end# (cpp/long ~size)
+         ~i (cpp/long 0)]
+     (loop []
+       (when (cpp/< ~i end#)
+         (when (cpp/== 0 (cpp/aget ~mask-ptr ~i))
+           (let [left# (cpp/- end# ~i)]
+             (when (cpp/>= left# 8)
+               (let [group# (cpp/uint64_t 0)]
+                 (cpp/memcpy (cpp/& group#) (cpp/+ ~mask-ptr ~i) 8)
+                 (if (cpp/== group# 0)
+                   (let [found# (cpp/memchr (cpp/+ ~mask-ptr ~i) 1 (cpp/size_t left#))]
+                     (if (cpp/== found# cpp/nullptr)
+                       (do (cpp/= ~i end#) nil)
+                       (do (cpp/= ~i (cpp/- (cpp/cast (:* char) found#) ~mask-ptr)) nil)))
+                   (do (cpp/= ~i (cpp/+ ~i (cpp/>> (cpp/std.countr_zero group#) 3))) nil))
+                 nil))
+             nil))
+         (when (cpp/< ~i end#)
+           (when (cpp/!= (cpp/aget ~mask-ptr ~i) 0) ~@body nil)
+           (cpp/= ~i (cpp/+ ~i 1))
+           (recur))))))
+
+(defn clone-mask [mask]
+  (let [copy (allocate mask 0)]
+    (cpp/memcpy (cpp/unbox (:* char) (:ptr copy))
+                (cpp/unbox (:* char) (:ptr mask)) (cpp/size_t (size mask)))
+    copy))
+
+(defn combine! [target other op]
+  (let [a (cpp/unbox (:* char) (:ptr target))
+        b (cpp/unbox (:* char) (:ptr other))]
+    (case op
+      :or (rows [i (size target)] (cpp/= (cpp/aget a i) (cpp/| (cpp/aget a i) (cpp/aget b i))))
+      :and (rows [i (size target)] (cpp/= (cpp/aget a i) (cpp/& (cpp/aget a i) (cpp/aget b i))))
+      :minus (rows [i (size target)] (cpp/= (cpp/aget a i) (cpp/- (cpp/aget a i) (cpp/aget b i)))))))
+
+(defn presence!
+  "Intersect with the column's presence bits (or their complement)."
+  [mask {:keys [bitmap lo hi count] :as col} missing?]
+  (let [start (when (pos? (or count 0)) (max lo (:lo mask)))
+        end (when start (min hi (:hi mask)))
+        p (cpp/unbox (:* char) (:ptr mask))]
+    (if (or (nil? start) (> start end))
+      (when-not missing? (cpp/memset p 0 (cpp/size_t (size mask))) nil)
+      (let [offset (- start (:lo mask))
+            active (cpp/+ p (cpp/long offset))
+            length (inc (- end start))]
+        (when-not missing?
+          (cpp/memset p 0 (cpp/size_t offset))
+          (cpp/memset (cpp/+ active (cpp/long length)) 0 (cpp/size_t (- (:hi mask) end))) nil)
+        (if (= count (size col))
+          (when missing? (cpp/memset active 0 (cpp/size_t length)) nil)
+          (let [bits (cpp/unbox (:* char) (:ptr bitmap))
+                first-bit (cpp/long (- start lo))
+                invert (cpp/int (if missing? 1 0))]
+            (active-rows [i length] active
+              (let [x (cpp/+ first-bit i)
+                    byte (cpp/aget bits (cpp/>> x 3))
+                    bit (cpp/& 1 (cpp/>> byte (cpp/& x 7)))]
+                (cpp/= (cpp/aget active i) (cpp/!= bit invert))))))))))
+
+;; Read through memcpy for borrowed columns whose addresses need not be aligned.
+(defmacro values [[i v] col mask & body]
+  (let [emit (fn [width type]
+               `(let [raw# (cpp/unbox (:* char) (get-in ~col [:values :ptr]))
+                      data# (cpp/+ raw# (cpp/long (* ~width (- (:lo ~mask) (:lo ~col)))))
+                      active# (cpp/unbox (:* char) (:ptr ~mask))]
+                  (active-rows [~i (size ~mask)] active#
+                    (let [x# (~type)]
+                      (cpp/memcpy (cpp/& x#) (cpp/+ data# (cpp/* ~i ~width)) ~width)
+                      (let [~v (cpp/long x#)] ~@body nil)))))]
+    `(if (= 4 (:width ~col))
+       ~(emit 4 'cpp/uint32_t)
+       ~(emit 8 'cpp/int64_t))))
+
+(defn- min-max [mask col]
+  (let [lo (cpp/long 9223372036854775807)
+        hi (cpp/long 0)]
+    (values [i v] col mask
+      (when (cpp/< v lo) (cpp/= lo v) nil)
+      (when (cpp/> v hi) (cpp/= hi v) nil))
+    {:lo (long lo) :hi (long hi)}))
+
+(defn ref-bounds [col]
+  (let [mask (allocate col 1)]
+    (try
+      (presence! mask col false)
+      (min-max mask col)
+      (finally (release! mask)))))
+
+(defn gather! [from col to]
+  (let [src (cpp/unbox (:* char) (:ptr from))
+        allowed (cpp/unbox (:* char) (:ptr to))
+        base (cpp/long (:lo to))
+        n (cpp/size_t (size to))]
+    (values [i v] col from
+      (let [index (cpp/- (cpp/size_t v) (cpp/size_t base))]
+        (if (cpp/< index n)
+          (do (cpp/= (cpp/aget src i) (cpp/aget allowed index)) nil)
+          (do (cpp/= (cpp/aget src i) (cpp/char 0)) nil))))))
+
+(defn scatter! [from col to]
+  (let [out (cpp/unbox (:* char) (:ptr to))
+        base (cpp/size_t (:lo to))
+        length (size to)
+        n (cpp/size_t length)]
+    ;; Temporarily mark surviving target bytes as 3. A missing target stays
+    ;; zero, and repeated references leave a mark unchanged.
+    (values [i v] col from
+      (let [index (cpp/- (cpp/size_t v) base)]
+        (when (cpp/< index n)
+          (let [mark (cpp/aget out index)]
+            (cpp/= (cpp/aget out index) (cpp/| mark (cpp/<< (cpp/& mark 1) 1))))
+          nil)))
+    (rows [i length]
+      (cpp/= (cpp/aget out i) (cpp/>> (cpp/aget out i) 1)))))
+
+(defn numeric! [mask col low high invert?]
+  (let [out (cpp/unbox (:* char) (:ptr mask))
+        lo (cpp/long low) hi (cpp/long high)
+        flip (cpp/bool invert?)]
+    (values [i v] col mask
+      (let [inside (cpp/& (cpp/>= v lo) (cpp/<= v hi))]
+        (cpp/= (cpp/aget out i) (cpp/!= inside flip))))))
+
+(defn minimum-number [mask col]
+  (let [best (cpp/long 9223372036854775807)]
+    (values [i v] col mask (when (cpp/< v best) (cpp/= best v) nil))
+    (long best)))

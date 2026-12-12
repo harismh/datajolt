@@ -1,0 +1,126 @@
+(require '[datajolt.query :as query])
+
+(def db {:entities {1 {:name #{"Ada"} :age #{31} :edge #{2}}
+                    2 {:name #{"Bo"} :age #{40} :edge #{3}}
+                    3 {:name #{"Cy"} :age #{40} :edge #{1}}
+                    4 {:name #{"Dana"} :age #{25}}}})
+
+(assert (= #{[1 "Ada"]} (query/q '[:find ?e ?n :where [?e :name ?n] [(like ?n "A%")]] db)))
+(assert (= [[2 "Bo"] [3 "Cy"]]
+           (query/q '[:find ?e ?n :in $ [?age ...] :where [(>= ?age 30)]
+                      [?e :age ?age] [?e :name ?n] :order-by [?n] :limit 2] db [40 25])))
+(assert (= [2 80] (query/q '[:find [(count ?age) (sum ?age)] :with ?e
+                             :where [?e :age ?age] [(> ?age 35)]] db)))
+(assert (= #{[4]} (query/q '[:find ?e :where (not [?e :edge _]) [?e :name _]] db)))
+(assert (= #{[1] [2]} (query/q '[:find ?e :where
+                                (or [?e :name "Ada"] [?e :name "Bo"])] db)))
+(assert (= 3 (query/count-query '[:where [?a :edge ?b] [?b :edge ?c]] db)))
+(assert (= #{[1] [2] [3]}
+           (query/q '[:find ?b :in $ % :where (path 1 ?b)] db
+                    '[[(path ?a ?b) [?a :edge ?b]]
+                      [(path ?a ?b) [?a :edge ?x] (path ?x ?b)]])))
+(assert (= [{:name "Ada"}]
+           (query/q '[:find ?n :keys name :where [1 :name ?n]] db)))
+(let [calls (atom [])
+      probed {:scan (fn [e a v] (swap! calls conj [e a v]) (query/facts db e a v))
+              :estimate (fn [e a v] (cond e 0 v 1 a 100 :else 1000))}]
+  (assert (= #{["Bo"]} (query/q '[:find ?n :where [?e :name ?n] [?e :age 40] [?e :edge 3]] probed)))
+  (assert (= [nil :age 40] (first @calls))))
+(assert (= [[40 2]]
+           (query/q '[:find ?age (count ?e) :where [?e :age ?age] :having [(> (count ?e) 1)]] db)))
+(assert (= #{} (query/q '[:find ?x :where [(or false nil) ?x]] db)))
+(assert (= #{[false]} (query/q '[:find ?x :where [(in false [false nil]) ?x]] db)))
+(assert (= true (query/q '[:find ?x . :where [(like "A🧪\nB%_!" "A_\nB!%!_!!") ?x]] db)))
+(assert (= "𐀀" (query/q '[:find (min ?s) . :in $ [?s ...] :where [1 :name _]] db ["\ue000" "𐀀"])))
+(assert (= 12 (query/count-query '[:where [?a :edge _] [?b :name _]] db)))
+(assert (= 12 (query/count-query '[:find ?a ?b :where [?a :edge _] [?b :name _]]
+                                  (assoc db :cardinality-one? true))))
+(assert (= 8 (query/count-query '[:find ?a ?b :where [?a :edge ?target] [?b :name _] [(> ?target 1)]]
+                                 (assoc db :cardinality-one? true))))
+(assert (= #{[1] [3]}
+           (query/q '[:find ?a :where [?a :edge ?b]
+                      (not-join [?b] [?b :name "Cy"])] db)))
+(assert (= #{[1 :old] [2 :old] [3 :old]}
+           (query/q '[:find ?e ?tag :where
+                      (or-join [?age ?tag]
+                               (and [(> ?age 25)] [(ground :old) ?tag])
+                               (and [(> ?age 39)] [(ground :old) ?tag]))
+                      [?e :age ?age]] db)))
+(let [noindex (assoc db :schema {:name {:db/noindex true}})]
+  (assert (= #{["Ada"] ["Bo"] ["Cy"]}
+             (query/q '[:find ?name :where [?e :name ?name] [?e :edge _]] noindex)))
+  (assert (try (query/q '[:find ?e :where [?e :name "Ada"]] noindex) false (catch :default _ true))))
+(assert (= #{[1] [3]}
+           (query/q '[:find ?a :in $ ?exclude :where [?a :edge ?b]
+                      (not-join [?b] [?b :name ?exclude])] db "Cy")))
+(let [requests (atom [])
+      db (assoc db :relation
+                (fn [operator attr spec options]
+                  (swap! requests conj [operator attr spec options])
+                  (case operator
+                    fulltext [[1 attr "Ada" 0.7] [3 attr "Cy" 0.9]]
+                    idoc-match [[1 attr {:kind :one}]]
+                    vec-neighbors [[2 attr [0.0 1.0]]])))]
+  (assert (= [[3 0.9] [1 0.7]]
+             (query/q '[:find ?e ?score :in $ ?spec :where
+                        [(fulltext $ :name ?spec {:score? true}) [[?e _ _ ?score]]]
+                        [?e :edge _] :order-by [?score :desc]] db "person")))
+  (assert (= #{[1 {:kind :one}]}
+             (query/q '[:find ?e ?doc :where [(idoc-match $ :doc {:kind :one}) [[?e _ ?doc]]]] db)))
+  (assert (= #{[2]}
+             (query/q '[:find ?e :where [(vec-neighbors $ :vector [0.0 1.0]) [[?e _ _]]]] db)))
+  (assert (= ['fulltext :name "person" {:score? true}] (first @requests))))
+(let [graph {:entities {1 {:project/key #{"shared"}}
+                        2 {:membership/project #{1} :membership/member #{10}}
+                        3 {:membership/project #{1} :membership/member #{10}}
+                        10 {:member/alternate #{1}}
+                        11 {:member/alternate #{1}}
+                        101 {:event/owner #{10} :event/time #{2} :event/id #{9} :event/status #{:ready}}
+                        102 {:event/owner #{10} :event/time #{2} :event/id #{2} :event/status #{:ready}}
+                        103 {:event/owner #{11} :event/time #{2} :event/id #{1} :event/status #{:ready}}
+                        104 {:event/owner #{11} :event/time #{3} :event/id #{0}}
+                        105 {:event/owner #{11} :event/time #{4} :event/id #{3} :event/status #{:ready}}
+                        106 {:event/owner #{11} :event/time #{2} :event/id #{1} :event/status #{:ready}}}}
+      form '{:find [?id ?time ?status]
+             :in [$ ?project-key ?end]
+             :where [[?project :project/key ?project-key]
+                     (or-join [?project ?member]
+                       (and [?link :membership/project ?project] [?link :membership/member ?member])
+                       [?member :member/alternate ?project])
+                     [?event :event/owner ?member]
+                     [?event :event/time ?time]
+                     [(<= 1 ?time)]
+                     [(< ?time ?end)]
+                     [?event :event/id ?id]
+                     [?event :event/status ?status]]
+             :order-by [1 :desc 0 :asc]
+             :limit 2}]
+  (assert (= [[1 2 :ready] [2 2 :ready]] (query/q form graph "shared" 4)))
+  (assert (= [] (query/q form graph "absent" 4)))
+  (assert (= [[1 2 :ready] [1 2 :ready]] (query/q (assoc form :with '[?event]) graph "shared" 4))))
+(assert (= true (query/q '[:find (max ?flag) . :in $ [?flag ...]] db [false true])))
+(assert (= #{[3]} (query/q '[:find ?n :in ?n] 3)))
+(assert (= 7 (query/q '[:find (+ 3 4) .])))
+(assert (= 6 (query/q '[:find (+ (max ?n) (count ?n)) . :in [?n ...]] #{1 2 3})))
+(assert (= [1 "Ada"] (query/q '[:find ?e ?name . :where [?e :name ?name] [(= ?e 1)]] db)))
+(assert (= '#{[[?literal]]} (query/q '[:find ?value :where [(ground [?literal]) ?value]])))
+(assert (= #{[4]} (query/q '[:find ?value :in ?f ?x :where [(?f ?x) ?value]] inc 3)))
+(assert (= [[2 "Bo"]] (query/q '[:find ?e ?n :in ?name $db
+                                :where [$db ?e :name ?n] [(= ?n ?name)]
+                                :order-by [0] :limit -9] "Bo" db)))
+(assert (= [1 2] (query/q '[:find [?e ...] :in $ ?limit :where [?e :name _]
+                            :order-by [?e] :limit ?limit] db 2)))
+(assert (try
+          (query/q '[:find [?e ...] :in $ [?limit ...] :where [?e :name _] :limit ?limit] db [2])
+          false
+          (catch :default _ true)))
+(let [pulled (atom [])
+      source (assoc db :pull (fn [spec e] (swap! pulled conj e) (select-keys (get-in db [:entities e]) spec)))]
+  (assert (= [{:name #{"Dana"}} {:name #{"Cy"}}]
+             (query/q '[:find [(pull ?e [:name]) ...] :where [?e :name _]
+                        :order-by [0 :desc] :limit 2] source)))
+  (assert (= [4 3] @pulled))
+  (assert (= {:name #{"Bo"}}
+             (query/q '[:find (pull $names ?e ?spec) . :in ?spec $names
+                        :where [$names ?e :name "Bo"]] [:name] source))))
+(println "JANK-QUERY-PASSED")

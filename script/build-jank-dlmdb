@@ -1,0 +1,24 @@
+#!/bin/sh
+# Build just the C storage dependency. The importer and query engine run in jank.
+set -eu
+root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+build="$root/target/jank"
+checkout="$build/dlmdb"
+revision=32c59dd6e8eae08a7dd17ed8c2f0fa0a022bbec5
+mkdir -p "$build"
+if [ ! -d "$checkout" ]; then
+  git clone https://github.com/datalevin/dlmdb.git "$checkout"
+  git -C "$checkout" checkout --detach "$revision"
+fi
+if [ "$(git -C "$checkout" rev-parse HEAD)" != "$revision" ]; then
+  echo "Expected DLMDB $revision under $checkout" >&2
+  exit 1
+fi
+case "$(uname -s)" in
+  Darwin) flag=-dynamiclib; ext=dylib ;;
+  Linux) flag=-shared; ext=so ;;
+  *) echo 'This build supports macOS and Linux.' >&2; exit 1 ;;
+esac
+src="$checkout/libraries/liblmdb"
+"${CC:-cc}" -O2 -fPIC -pthread "$flag" "$src/mdb.c" "$src/midl.c" -o "$build/libdlmdb.$ext"
+echo "$build/libdlmdb.$ext"

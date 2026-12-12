@@ -1,8 +1,10 @@
-(ns datalevin.jolt.pull)
+(ns datalevin.jolt.pull
+  (:require [clojure.string :as str]))
 
 (defn- reverse-attr [a]
-  (when (.startsWith (name a) "_")
-    (keyword (namespace a) (subs (name a) 1))))
+  (when (str/starts-with? (name a) "_")
+    (let [k (subs (name a) 1)]
+      (if-let [ns (namespace a)] (keyword ns k) (keyword k)))))
 
 (declare project)
 

@@ -1,5 +1,10 @@
 # Join Order Benchmark (JOB)
 
+[Five-engine comparison on the full IMDb snapshot](results/2026-12-12-jank/README.md)
+includes new jank measurements and the archived Jolt, JVM, PostgreSQL and SQLite
+series. [Query families](results/2026-12-12-jank/job-family-latency.svg) ·
+[All 113 queries](results/2026-12-12-jank/job-query-latency.svg)
+
 [JOB](https://github.com/gregrahn/join-order-benchmark) is a standard SQL
 benchmark that stresses database query optimizers, as described in the
 influential paper:

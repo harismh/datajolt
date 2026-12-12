@@ -1,0 +1,32 @@
+(ns job-bench
+  "Run the archived JOB forms through Datajolt's public query API."
+  (:include "time.h" "cstdio")
+  (:require [datalevin.core :as d]
+            [datajolt.edn :as edn]))
+
+(defn nanos []
+  (let [ts (cpp/timespec)]
+    (when-not (cpp/== 0 (cpp/clock_gettime cpp/CLOCK_MONOTONIC (cpp/& ts)))
+      (throw (ex-info "Cannot read monotonic clock" {})))
+    (long (cpp/+ (cpp/* (cpp/int64_t (.-tv_sec ts)) 1000000000) (.-tv_nsec ts)))))
+
+(defn measure! [db forms expected]
+  (when-not (= [21 277878454] [(:revision db) (:count db)])
+    (throw (ex-info "Unexpected JOB snapshot" (select-keys db [:revision :count]))))
+  (when-not (= 113 (count forms) (count expected) (count (set (map first forms))))
+    (throw (ex-info "Incomplete JOB inputs" {})))
+  (doseq [[key form] forms]
+    (let [id (subs (name key) 2)
+          start (nanos)
+          rows (vec (d/q form db))
+          elapsed (long (cpp/- (cpp/int64_t (nanos)) (cpp/int64_t start)))]
+      (when-not (= rows (get expected id))
+        (throw (ex-info "JOB answer differs" {:query id :rows rows :expected (get expected id)})))
+      (println (pr-str {:query id :elapsed-ns elapsed :rows rows}))
+      (cpp/fflush cpp/nullptr))))
+
+(defn -main [dir queries answers]
+  (let [forms (edn/read-string (slurp queries))
+        reference (edn/read-string (str "[" (slurp answers) "]"))
+        expected (into {} (map (juxt :query :rows)) reference)]
+    (d/with-transactional-columns dir #(measure! % forms expected))))

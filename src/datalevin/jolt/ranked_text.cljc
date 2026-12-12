@@ -1,47 +1,54 @@
 (ns datalevin.jolt.ranked-text
-  (:require [clojure.string :as str]))
+  #?(:jank (:include "cmath"))
+  (:require [clojure.string :as str]
+            #?(:jank [datajolt.search.analyzer :as analyzer])))
 
 (def ^:private stop-words
   #{"a" "an" "and" "are" "as" "at" "be" "but" "by" "for" "if" "in"
     "into" "is" "it" "no" "not" "of" "on" "or" "such" "that" "the" "their"
     "then" "there" "these" "they" "this" "to" "was" "will" "with"})
 
-(def ^:private separators
-  ;; Character.isWhitespace and the default English punctuation characters.
-  #"[\u0009-\u000d\u001c-\u0020\u1680\u2000-\u2006\u2008-\u200a\u2028\u2029\u205f\u3000:/.;,!=?\"'()\[\]{}|<>&@#^*\\~`]+")
+#?(:jank
+   (defn- terms [text] (analyzer/tokens text))
+   :default
+   (do
+     (def ^:private separators
+       ;; Character.isWhitespace and the default English punctuation characters.
+       #"[\u0009-\u000d\u001c-\u0020\u1680\u2000-\u2006\u2008-\u200a\u2028\u2029\u205f\u3000:/.;,!=?\"'()\[\]{}|<>&@#^*\\~`]+")
 
-(defn- normalize-term [^String term]
-  (let [out (StringBuilder.)
-        n (.length term)]
-    (loop [i 0 width 0]
-      (when (< width 128)
-        (if (= i n)
-          (.toString out)
-          (let [c (.charAt term i)
-                supplementary? (> (int c) 65535)]
-            ;; The JVM English analyzer lowercases UTF-16 code units; its
-            ;; surrogate halves stay unchanged. Jolt chars expose codepoints.
-            (.append out (if supplementary? c (Character/toLowerCase (char c))))
-            (recur (inc i) (+ width (if supplementary? 2 1)))))))))
+     (defn- normalize-term [^String term]
+       (let [out (StringBuilder.)
+             n (.length term)]
+         (loop [i 0 width 0]
+           (when (< width 128)
+             (if (= i n)
+               (.toString out)
+               (let [c (.charAt term i)
+                     supplementary? (> (int c) 65535)]
+                 ;; The JVM English analyzer lowercases UTF-16 code units; its
+                 ;; surrogate halves stay unchanged. Jolt chars expose codepoints.
+                 (.append out (if supplementary? c (Character/toLowerCase (char c))))
+                 (recur (inc i) (+ width (if supplementary? 2 1)))))))))
+
+     (defn- terms [text]
+       (keep normalize-term (str/split text separators)))))
 
 (defn term-frequencies
   "Token frequencies for the default case-insensitive English analyzer."
   [text]
-  (frequencies
-    (keep (fn [token]
-            (when-let [word (normalize-term token)]
-              (when-not (or (empty? word) (contains? stop-words word)) word)))
-          (str/split text separators))))
+  (frequencies (remove #(or (empty? %) (contains? stop-words %)) (terms text))))
 
 (defn tf [n]
-  (+ 1.0 (Math/log10 (double n))))
+  (+ 1.0 #?(:jank (cpp/std.log10 (cpp/cast cpp/double n))
+            :default (Math/log10 (double n)))))
 
 (defn idf [max-doc df]
-  ;; The original divides two Clojure integers. Ratio.doubleValue rounds
-  ;; through DECIMAL64 before passing the quotient to Math.log10.
-  (Math/log10 (.doubleValue (.divide (java.math.BigDecimal/valueOf (long max-doc))
-                                     (java.math.BigDecimal/valueOf (long df))
-                                     java.math.MathContext/DECIMAL64))))
+  #?(:jank (cpp/std.log10 (cpp/cast cpp/double (/ (double max-doc) (double df))))
+     :default
+     ;; The JVM ratio rounds through DECIMAL64 before conversion to double.
+     (Math/log10 (.doubleValue (.divide (java.math.BigDecimal/valueOf (long max-doc))
+                                        (java.math.BigDecimal/valueOf (long df))
+                                        java.math.MathContext/DECIMAL64)))))
 
 (defn- lesser? [a b]
   (< (first a) (first b)))

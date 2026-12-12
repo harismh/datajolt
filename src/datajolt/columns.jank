@@ -1,0 +1,418 @@
+(ns datajolt.columns
+  "Import and read immutable cardinality-one bulk snapshots."
+  (:require [clojure.string :as str]
+            [datajolt.columns.io :as io]))
+
+(def ^:private v1 "DTLV-JOLT-BULK-LE64-V1")
+(def ^:private v2 "DTLV-JOLT-BULK-MIXED-LE-V2")
+(def ^:private v1-types #{"s" "l" "r"})
+(def ^:private v2-types #{"s" "l" "r" "d" "t"})
+(def ^:private u32-max 4294967295)
+(def ^:private i64-max 9223372036854775807)
+
+(def value-types
+  {"s" :db.type/string "l" :db.type/long "r" :db.type/ref
+   "d" :db.type/double "t" :db.type/tuple})
+
+(defn- path [directory filename]
+  (str directory "/" filename))
+
+(defn- column-path [directory id extension]
+  (path directory (str id "." extension)))
+
+(defn- words [text]
+  (let [text (str/trim text)]
+    (if (empty? text) [] (str/split text #"\s+"))))
+
+(defn- attr-key [s]
+  (if (str/starts-with? s ":")
+    (keyword (subs s 1))
+    (keyword s)))
+
+(defn- check-attributes [cols]
+  (io/check (<= 1 (count cols) 256) "Invalid schema size" {:count (count cols)})
+  (io/check (= (count cols) (count (set (map :attr cols))))
+            "Duplicate attribute" {})
+  cols)
+
+(defn- read-schema [schema]
+  (let [tokens (words (io/read-text schema))]
+    (io/check (even? (count tokens)) "Incomplete attribute schema" {:path schema})
+    (check-attributes
+      (mapv (fn [[name type]]
+              (io/check (contains? v2-types type) "Unknown column type" {:name name :type type})
+              {:name name :attr (attr-key name) :type type :lo 0 :hi 0 :count 0 :maximum 0})
+            (partition 2 tokens)))))
+
+(defn- width-valid? [type width]
+  (if (or (= type "l") (= type "d"))
+    (= width 8)
+    (and (contains? v2-types type) (or (= width 4) (= width 8)))))
+
+(defn- value-width [{:keys [type maximum]} force-wide?]
+  (if (or force-wide? (= type "l") (= type "d") (> maximum u32-max))
+    8
+    4))
+
+(defn- column-sizes [{:keys [name width lo hi count]}]
+  (let [domain (if (zero? count) 0 (inc (- hi lo)))]
+    (io/check (<= domain (quot i64-max width)) "Entity domain too wide" {:name name})
+    [(* domain width) (+ (quot domain 8) (if (zero? (rem domain 8)) 0 1))]))
+
+(defn- require-bytes [size at length message]
+  (io/check (and (<= 0 at size) (<= length (- size at)))
+            message {:offset at :length length :size size}))
+
+(defn- walk-facts [{:keys [ptr size]} schema step init]
+  (loop [start 0 pool-offset 0 facts 0 acc init]
+    (if (= size start)
+      [facts acc]
+      (do
+        (require-bytes size start 9 "Truncated fact header")
+        (let [e (io/be64 ptr start)
+              a (io/u8 ptr (+ start 8))
+              start (+ start 9)]
+          (io/check (and (pos? e) (< a (count schema))) "Invalid entity/attribute" {:e e :a a})
+          (let [{:keys [type name] :as col} (nth schema a)
+                length (case type
+                         "s" (do
+                               (require-bytes size start 4 "Truncated string length")
+                               (+ 4 (io/be32 ptr start)))
+                         "t" 16
+                         8)
+                pooled? (or (= type "s") (= type "t"))]
+            (require-bytes size start length "Truncated fact value")
+            (let [value (if pooled? pool-offset (io/be64 ptr start))]
+              (when (= type "r")
+                (io/check (pos? value) "Invalid reference" {:attribute name :value value}))
+              (let [result (step acc e a col value start (if pooled? length 0))]
+                (if (reduced? result)
+                  [(inc facts) @result]
+                  (recur (+ start length)
+                         (if pooled? (+ pool-offset length) pool-offset)
+                         (inc facts) result))))))))))
+
+(defn reduce-facts
+  "Reduce a canonical fact stream as [entity attribute value] triples in input order."
+  [facts-file schema-file f init]
+  (let [schema (read-schema schema-file)
+        {:keys [ptr] :as input} (io/read-map facts-file)]
+    (try
+      (second
+        (walk-facts input schema
+          (fn [acc e _ {:keys [attr type]} raw start length]
+            (f acc [e attr (case type
+                             "s" (io/slice-string ptr (+ start 4) (- length 4))
+                             "t" [(io/be64 ptr start) (io/be64 ptr (+ start 8))]
+                             "d" (io/double-value raw)
+                             raw)]))
+          init))
+      (finally (io/unmap! input)))))
+
+(defn- observe [column e value]
+  (-> column
+      (update :lo #(if (zero? %) e (min % e)))
+      (update :hi max e)
+      (update :maximum max value)
+      (update :count inc)))
+
+(defn- track-map! [mappings mapping]
+  (swap! mappings conj mapping)
+  mapping)
+
+(defn- allocate-column! [staging mappings force-wide? id col]
+  (let [col (assoc col :width (value-width col force-wide?))
+        [vals-size bits-size] (column-sizes col)
+        values (track-map! mappings (io/write-map (column-path staging id "v") vals-size))
+        bitmap (track-map! mappings (io/write-map (column-path staging id "b") bits-size))]
+    (assoc col :values values :bitmap bitmap)))
+
+(defn- write-cell! [{:keys [name lo hi width values bitmap]} e raw]
+  (io/check (<= lo e hi) "Entity domain changed during import" {:attribute name :entity e})
+  (io/check (or (= width 8) (<= 0 raw u32-max))
+            "Value does not fit column width" {:attribute name :entity e :value raw})
+  (let [i (- e lo)
+        byte-index (bit-shift-right i 3)
+        mask (bit-shift-left 1 (bit-and i 7))
+        bit-ptr (:ptr bitmap)
+        byte (io/u8 bit-ptr byte-index)]
+    (io/check (zero? (bit-and byte mask)) "Multiple facts in cardinality-one column"
+              {:attribute name :entity e})
+    (io/write-byte! bit-ptr byte-index (bit-or byte mask))
+    (io/write-value! (:ptr values) (* i width) width raw)))
+
+(defn- format-catalog [facts cols]
+  (str v2 "\t" facts "\n"
+       (apply str (map (fn [{:keys [name type width lo hi count]}]
+                         (str (str/join "\t" [name type width lo hi count]) "\n"))
+                       cols))))
+
+(defn- clear-staging! [staging n]
+  (dotimes [id n]
+    (io/remove-file! (column-path staging id "v"))
+    (io/remove-file! (column-path staging id "b")))
+  (io/remove-file! (path staging "strings.bin"))
+  (io/remove-file! (path staging "catalog.tsv"))
+  (io/remove-dir! staging))
+
+(defn- import-into! [input schema staging force-wide?]
+  (let [mappings (atom [])
+        [facts columns] (walk-facts input schema
+                          (fn [columns e a _ raw _ _] (update columns a observe e raw))
+                          schema)]
+    (try
+      (let [cols (mapv (partial allocate-column! staging mappings force-wide?)
+                       (range (count schema)) columns)
+            pool (io/open-file (path staging "strings.bin") "w+bx")]
+        (try
+          (let [[written counts] (walk-facts input schema
+                                   (fn [counts e a _ raw offset length]
+                                     (write-cell! (nth cols a) e raw)
+                                     (when (pos? length)
+                                       (io/copy-bytes! pool (:ptr input) offset length))
+                                     (update counts a inc))
+                                   (vec (repeat (count cols) 0)))]
+            (io/check (= counts (mapv :count cols)) "Fact counts changed during import" {})
+            (io/check (= facts written) "Fact stream changed during import" {}))
+          (finally (io/close-file pool)))
+        (doseq [mapping @mappings] (io/flush-map! mapping))
+        (io/write-text! (path staging "catalog.tsv") (format-catalog facts cols))
+        facts)
+      (finally
+        (doseq [mapping @mappings] (io/unmap! mapping))))))
+
+(defn import!
+  "Import canonical facts and a whitespace-delimited attribute/type schema.
+  Publish a new V2 directory after both passes succeed. Return the fact count."
+  ([facts-file schema-file target]
+   (import! facts-file schema-file target false))
+  ([facts-file schema-file target force-wide?]
+   (io/check (io/little-endian?) "Bulk layout requires a little-endian host" {})
+   (io/check (not (io/exists? target)) "Output already exists" {:path target})
+   (let [schema (read-schema schema-file)
+         input (io/read-map facts-file)]
+     (try
+       (let [staging (io/create-staging! target)]
+         (try
+           (let [facts (import-into! input schema staging force-wide?)]
+             (io/publish! staging target)
+             facts)
+           (finally (clear-staging! staging (count schema)))))
+       (finally (io/unmap! input))))))
+
+(defn- catalog-int [text]
+  (let [value (parse-long text)]
+    (io/check (and (some? value) (not (neg? value))) "Invalid catalog integer" {:value text})
+    value))
+
+(defn- parse-column [mixed? id line]
+  (let [fields (words line)]
+    (io/check (= (if mixed? 6 5) (count fields)) "Invalid attribute catalog" {:line line})
+    (let [[name type & nums] fields
+          [width lo hi n] (mapv catalog-int (if mixed? nums (cons "8" nums)))]
+      (io/check (contains? (if mixed? v2-types v1-types) type)
+                "Invalid column type" {:type type :attribute name})
+      (io/check (width-valid? type width) "Invalid column width" {:attribute name :width width})
+      (io/check (if (zero? n)
+                  (= 0 lo hi)
+                  (and (<= 1 lo hi) (<= n (inc (- hi lo)))))
+                "Invalid attribute range" {:attribute name :lo lo :hi hi :count n})
+      {:id id :attr (attr-key name) :name name :type type :width width :lo lo :hi hi :count n})))
+
+(defn- read-catalog [{:keys [ptr size]}]
+  (let [lines (str/split (io/slice-string ptr 0 size) #"\r?\n" -1)
+        [header & rows] (if (= "" (peek lines)) (pop lines) lines)
+        [version count-token & extra] (words (or header ""))
+        mixed? (= v2 version)]
+    (io/check (and (or mixed? (= v1 version)) count-token (empty? extra))
+              "Invalid bulk catalog" {})
+    (let [facts (catalog-int count-token)
+          cols (check-attributes (mapv (partial parse-column mixed?) (range (count rows)) rows))
+          unaccounted (reduce (fn [remaining col]
+                                (let [n (:count col)]
+                                  (io/check (<= n remaining) "Invalid bulk catalog fact count"
+                                            {:count facts :attribute (:attr col)})
+                                  (- remaining n)))
+                              facts cols)]
+      (io/check (zero? unaccounted) "Incomplete bulk catalog" {:count facts})
+      [facts cols])))
+
+(defn- read-column [load-blob {:keys [id name] :as col}]
+  (let [[vals-size bits-size] (column-sizes col)
+        values (load-blob (str id ".v"))
+        bitmap (load-blob (str id ".b"))]
+    (io/check (and (= vals-size (:size values)) (= bits-size (:size bitmap)))
+              "Invalid bulk column size" {:attribute name})
+    (assoc col :values values :bitmap bitmap)))
+
+(defn- open-blobs [load-blob mappings]
+  (io/check (io/little-endian?) "Bulk layout requires a little-endian host" {})
+  (let [catalog (load-blob "catalog.tsv")
+        [facts cols] (read-catalog catalog)
+        pool (load-blob "strings.bin")
+        columns (mapv (partial read-column load-blob) cols)]
+    {:count facts
+     :attribute-order (mapv :attr columns)
+     :columns (into {} (map (juxt :attr identity) columns))
+     :catalog catalog
+     :pool pool
+     :mappings mappings
+     :state (atom [true 0])}))
+
+(defn- release-mappings! [mappings]
+  (doseq [mapping @mappings] (io/unmap! mapping)))
+
+(defn open-db
+  "Open a V1 or V2 snapshot. The caller owns the mappings until close-db."
+  [directory]
+  (let [mappings (atom [])
+        opened? (volatile! false)]
+    (try
+      (let [load-blob (fn [name] (track-map! mappings (io/read-map (path directory name))))
+            db (assoc (open-blobs load-blob mappings) :directory directory)]
+        (vreset! opened? true)
+        db)
+      (finally
+        (when-not @opened? (release-mappings! mappings))))))
+
+(defn- unmap-db! [db]
+  (release-mappings! (:mappings db)))
+
+(defn close-db
+  "Close a snapshot. In-progress reads retain the mappings until they return."
+  [{:keys [state] :as db}]
+  (loop []
+    (let [[open? readers :as current] @state]
+      (when open?
+        (if (compare-and-set! state current [false readers])
+          (when (zero? readers) (unmap-db! db))
+          (recur))))))
+
+(defn with-blobs
+  "Use borrowed V1/V2 blobs synchronously. Realize any scan within f."
+  [borrow f]
+  (let [load-blob (fn [name]
+                    (let [mapping (borrow name)]
+                      (io/check (some? mapping) "Missing transactional column blob" {:file name})
+                      mapping))
+        db (open-blobs load-blob (atom []))]
+    (try (f db) (finally (close-db db)))))
+
+(defn check-open! [db]
+  (io/check (first @(:state db)) "Bulk database is closed" {}))
+
+(defn- begin-read! [state]
+  (loop []
+    (let [[open? readers :as current] @state]
+      (io/check open? "Bulk database is closed" {})
+      (when-not (compare-and-set! state current [true (inc readers)])
+        (recur)))))
+
+(defn- end-read! [{:keys [state] :as db}]
+  (let [[open? readers] (swap! state (fn [[open? readers]] [open? (dec readers)]))]
+    (when (and (not open?) (zero? readers)) (unmap-db! db))))
+
+(defn with-read
+  "Call f while retaining the snapshot's mappings."
+  [db f]
+  (begin-read! (:state db))
+  (try (f) (finally (end-read! db))))
+
+(defn retain-map!
+  "Keep a mapping until close-db. Must be called inside with-read."
+  [db mapping]
+  (track-map! (:mappings db) mapping))
+
+(defn- read-cell [{:keys [ptr size]} {:keys [type width values]} i]
+  (let [raw (io/little-value (:ptr values) (* i width) width)]
+    (case type
+      "s" (do
+            (require-bytes size raw 4 "Invalid string offset")
+            (let [length (io/be32 ptr raw)
+                  start (+ raw 4)]
+              (require-bytes size start length "Invalid string length")
+              (io/slice-string ptr start length)))
+      "t" (do
+            (require-bytes size raw 16 "Invalid tuple offset")
+            [(io/be64 ptr raw) (io/be64 ptr (+ raw 8))])
+      "d" (io/double-value raw)
+      raw)))
+
+(defn- occupied? [ptr i]
+  (not (zero? (bit-and (io/u8 ptr (bit-shift-right i 3))
+                       (bit-shift-left 1 (bit-and i 7))))))
+
+(defn probe
+  "Return the value for the supplied attribute and entity, or nil if absent."
+  [{:keys [columns pool state] :as db} attr e]
+  (begin-read! state)
+  (try
+    (when-let [{:keys [lo hi bitmap] :as col} (get columns attr)]
+      (when (and (pos? (:count col)) (integer? e) (<= lo e hi))
+        (let [i (- e lo)]
+          (when (occupied? (:ptr bitmap) i)
+            (read-cell (or (:pool col) pool) col i)))))
+    (finally (end-read! db))))
+
+(defn- next-cell [{:keys [pool state] :as db} {:keys [lo hi bitmap] :as col} start]
+  (begin-read! state)
+  (try
+    (let [ptr (:ptr bitmap)
+          last (- hi lo)]
+      (loop [i start]
+        (when (<= i last)
+          (let [byte (io/u8 ptr (bit-shift-right i 3))]
+            (cond
+              (zero? byte) (recur (+ i (- 8 (bit-and i 7))))
+              (zero? (bit-and byte (bit-shift-left 1 (bit-and i 7)))) (recur (inc i))
+              :else [i (read-cell (or (:pool col) pool) col i)])))))
+    (finally (end-read! db))))
+
+(defn- scan-column [db {:keys [attr lo] :as col} start]
+  (lazy-seq
+    (when-let [[i value] (next-cell db col start)]
+      (cons [(+ lo i) attr value] (scan-column db col (inc i))))))
+
+(defn datoms
+  "Lazily scan EAV triples, optionally restricted to one attribute."
+  ([db] (mapcat #(datoms db %) (:attribute-order db)))
+  ([db attr]
+   (when-let [col (get (:columns db) attr)]
+     (when (pos? (:count col))
+       (scan-column db col 0)))))
+
+(defn blob-mappings
+  "Return named active blob mappings. Use only while holding the snapshot open."
+  [db]
+  (check-open! db)
+  (into [["catalog.tsv" (:catalog db)] ["strings.bin" (:pool db)]]
+        (mapcat (fn [{:keys [id values bitmap]}]
+                  [[(str id ".v") values] [(str id ".b") bitmap]])
+                (vals (:columns db)))))
+
+(defn summary
+  "Describe a snapshot after verifying the presence bitmap of every column."
+  [db]
+  (with-read db
+    (fn []
+      (reduce
+        (fn [receipt {:keys [attr type count lo hi bitmap]}]
+          (let [{:keys [ptr size]} bitmap
+                used (when (pos? count) (rem (inc (- hi lo)) 8))]
+            (when (and used (pos? used))
+              (io/check (zero? (bit-shift-right (io/u8 ptr (dec size)) used))
+                        "Invalid occupancy tail" {:attribute attr}))
+            (let [words-end (- size (rem size 8))
+                  occupied (loop [at 0 total 0]
+                             (cond
+                               (< at words-end) (recur (+ at 8) (+ total (io/popcount-word ptr at)))
+                               (< at size) (recur (inc at) (+ total (io/popcount-byte ptr at)))
+                               :else total))]
+              (io/check (= count occupied) "Invalid occupancy count" {:attribute attr})
+              (cond-> (-> receipt
+                          (update :facts + count)
+                          (update :high-id max hi)
+                          (assoc-in [:schema attr] (get value-types type)))
+                (pos? count) (assoc-in [:attributes attr] count)))))
+        {:facts 0 :high-id 0 :schema {} :attributes {}}
+        (vals (:columns db))))))

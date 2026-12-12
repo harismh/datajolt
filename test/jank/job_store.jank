@@ -1,0 +1,35 @@
+(ns job-store
+  (:require [datalevin.core :as d]
+            [datajolt.edn :as edn]
+            [datajolt.test.job :as job]))
+
+(let [[corpus-file root] *command-line-args*
+      {:keys [schema] :as corpus} (edn/read-string (slurp corpus-file))
+      {:keys [fixture nullable-fixture]} (job/fixtures "test/jolt/job.clj")
+      path (str root "/populated")
+      other (str root "/nullable")
+      bulk (str root "/columns")
+      bulk-null (str root "/null-columns")
+      staged (str root "/staged")
+      blank (d/with-conn [c (d/get-conn path schema)]
+              (let [before (d/db c)]
+                (d/transact! c fixture)
+                before))]
+  (d/with-conn [c (d/get-conn other schema)] (d/transact! c nullable-fixture))
+  (d/with-conn [p (d/get-conn path)]
+    (d/with-conn [n (d/get-conn other)]
+      (assert (= 165 (d/count-datoms @p nil nil nil)))
+      (job/verify! d/q corpus blank @p @n)
+      (assert (= 165 (d/export-columns! @p bulk)))
+      (d/export-columns! @n bulk-null)))
+  (let [n (d/open-column-db bulk-null)]
+    (try
+      (let [p (d/open-column-db bulk)]
+        (try
+          (job/verify! d/q corpus blank p n)
+          (finally (d/close-db p))))
+      (d/with-conn [c (d/get-conn staged schema)]
+        (d/fill-transactional-columns! c bulk 165))
+      (d/with-conn [c (d/get-conn staged)]
+        (job/verify! d/q corpus blank @c n))
+      (finally (d/close-db n)))))

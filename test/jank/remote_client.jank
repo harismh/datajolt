@@ -1,0 +1,118 @@
+(require '[clojure.string :as str]
+         '[datajolt.remote-client :as remote]
+         '[datajolt.remote-wire :as wire]
+         '[datalevin.client :as client])
+
+(defn- result-error [f]
+  (try (f) nil (catch cpp/jank.runtime.object_ref e e)))
+
+(defn- uri-error? [path]
+  (let [error (result-error #(remote/open! path :datalog nil nil))]
+    (and (= :remote/uri (:error (ex-data error)))
+         (not (str/includes? (pr-str error) "sample-secret")))))
+
+(doseq [path ["dtlv://user:sample-secret@example.com/store"
+              "dtlv://user:sample-secret@127.0.0.2/store"
+              "dtlv://user:sample-secret@localhost:70000/store"
+              "dtlv://user:sample-secret@localhost/store?extra=1"
+              "dtlv://user:sample-secret@localhost/%2Fstore"
+              "dtlv://user:sample-secret%00@localhost/store"
+              "dtlv://user:sample-secret%9G@localhost/store"
+              "dtlv://user:sample-secret%FF@localhost/store"
+              "dtlv://user:sample-secret@localhost/store/child"
+              "dtlv://user@localhost/store"]]
+  (assert (uri-error? path)))
+
+(doseq [value [nil 42 "dtlv://localhost/store" {:session :opaque}
+               (with-meta {} {:datajolt.remote-client/marker :view})]]
+  (assert (not (remote/handle? value)))
+  (assert (not (remote/view? value)))
+  (assert (not (remote/tx? value))))
+
+(let [links (atom [])
+      messages (atom [])
+      ended (atom [])
+      snapshots (atom 0)
+      revision (atom 0)
+      view (fn []
+             {:token (swap! snapshots inc)
+              :details {:schema {:name {:db/valueType :db.type/string}}
+                        :opts {} :revision @revision :high-id 1}})]
+  (with-redefs [wire/connect! (fn [port timeout]
+                                (let [id (count @links)]
+                                  (swap! links conj [port timeout])
+                                  {:id id :request (atom nil)}))
+                wire/write! (fn [{:keys [id request]} value]
+                              (swap! messages conj [id value])
+                              (reset! request value))
+                wire/read! (fn [{:keys [id request]}]
+                             (let [{:keys [op args]} @request]
+                               (if (and (= :login op) (= "denied" (second args)))
+                                 {:failed true :message (str "refused " (nth args 2)) :data {:error :remote/auth}}
+                                 {:value
+                                  (case op
+                                    :login {:version wire/version}
+                                    :open true
+                                    :db (view)
+                                    :with-db (view)
+                                    :with-transaction true
+                                    :scope-finish (swap! revision inc)
+                                    :update-kv 3
+                                    :update-value (first args)
+                                    :prepare-q 19
+                                    :execute-q args
+                                    :prepare-kv 20
+                                    :execute-kv args
+                                    :get-range [id args]
+                                    :transact (let [before (view)]
+                                                (swap! revision inc)
+                                                {:db-before before :db-after (view) :tx-data []})
+                                    nil)})))
+                wire/close! (fn [{:keys [id]}] (swap! ended conj id))]
+    (let [denied (result-error #(client/client "dtlv://denied:sample-secret@127.0.0.1/store"))]
+      (assert (= :remote/auth (:error (ex-data denied))))
+      (assert (not (str/includes? (pr-str denied) "sample-secret"))))
+    (let [datalog (client/client "dtlv://a:p%40ss%C3%A9@localhost/%73tore")]
+      (try
+        (assert (remote/datalog? datalog))
+        (assert (remote/view? @datalog))
+        (assert (= [8898 wire/default-timeout-ms] (second @links)))
+        (assert (= [wire/version "a" "p@ssé"] (:args (second (nth @messages 1)))))
+        (assert (= ["store" :datalog nil nil] (:args (second (nth @messages 2)))))
+        (let [snapshot (remote/db datalog)
+              prepared (remote/prepare-q snapshot '[:find ?name :where [?e :name ?name]])]
+          (assert (= {:name {:db/valueType :db.type/string}} (:schema snapshot)))
+          (assert (= [19 []] (prepared [])))
+          (assert (= [19 [:x]] (prepared snapshot [:x])))
+          (assert (= 1 (:revision (:db-after (remote/report datalog [] {})))))
+          (assert (= 1 (:revision @datalog))))
+        (let [saved (atom nil)]
+          (remote/with-db datalog #(reset! saved %))
+          (assert (= :remote/scope (:error (ex-data (result-error #(remote/call! @saved :db)))))))
+        (let [saved (atom nil)]
+          (assert (= :finished
+                     (remote/with-transaction datalog {}
+                       (fn [tx]
+                         (assert (remote/tx? tx))
+                         (assert (remote/view? @tx))
+                         (reset! saved tx)
+                         (remote/with-transaction tx {} (constantly :finished))))))
+          (assert (= :remote/scope (:error (ex-data (result-error #(remote/db @saved)))))))
+        (assert (some? (result-error #(remote/with-db datalog (fn [_] (throw (ex-info "stop" {})))))))
+        (assert (= :scope-abort (:op (second (peek @messages)))))
+        (finally (client/disconnect datalog)))
+      (assert (remote/closed? datalog)))
+    (let [kv (remote/open! "dtlv://a:b@localhost/kv-store" :kv nil
+                           {:client-opts {:pool-size 2 :time-out 200}})]
+      (try
+        (let [[sid] (remote/call! kv :get-range "words" [:all] :string :data)
+              message (second (peek @messages))]
+          (assert (<= 3 sid 4))
+          (assert (not (contains? message :string-page))))
+        (assert (= :transacted (remote/update-kv kv "words" "k" + :string :long 5)))
+        (assert (some #(= {:op :update-value :args '(8) :view nil} (second %)) @messages))
+        (assert (= [20 "k"] ((remote/prepare-kv kv "words" :string :long) "k")))
+        (finally (remote/close! kv))))
+    (assert (= 5 (count @ended)))))
+
+(println "JANK-REMOTE-CLIENT-PASSED")

@@ -1,0 +1,79 @@
+(ns datajolt.query.minimum
+  "Minima over typed columns and their active row masks."
+  (:include "cstdint" "cstring" "string")
+  (:require [datajolt.query.masks :as masks]))
+
+(defmacro ^:private byte-at [p i]
+  `(cpp/cast cpp/uint32_t (cpp/cast cpp/uint8_t (cpp/aget ~p ~i))))
+
+(defmacro ^:private has-utf16-boundary? [p length]
+  `(let [i# (cpp/size_t 0)
+         found# (cpp/bool false)]
+     (loop []
+       (when (cpp/!= 0 (cpp/& (cpp/< i# ~length) (cpp/== found# (cpp/bool false))))
+         (let [b# (byte-at ~p i#)]
+           (cpp/= found# (cpp/& (cpp/>= b# 238) (cpp/<= b# 244))))
+         (cpp/= i# (cpp/+ i# 1))
+         (recur)))
+     found#))
+
+(defmacro ^:private before? [candidate n best length best-sensitive?]
+  `(let [shared# (if (cpp/< ~n ~length) ~n ~length)
+         native-order# (cpp/std.memcmp ~candidate ~best shared#)]
+     (if (cpp/== native-order# 0)
+       (cpp/< ~n ~length)
+       (if ~best-sensitive?
+         (let [i# (cpp/size_t 0)]
+           ;; memcmp established that a differing byte exists in the shared prefix.
+           (loop []
+             (when (cpp/== (byte-at ~candidate i#) (byte-at ~best i#))
+               (cpp/= i# (cpp/+ i# 1))
+               (recur)))
+           (let [a# (byte-at ~candidate i#)
+                 b# (byte-at ~best i#)
+                 a-astral# (cpp/& (cpp/>= a# 240) (cpp/<= a# 244))
+                 b-astral# (cpp/& (cpp/>= b# 240) (cpp/<= b# 244))
+                 a-upper-bmp# (cpp/| (cpp/== a# 238) (cpp/== a# 239))
+                 b-upper-bmp# (cpp/| (cpp/== b# 238) (cpp/== b# 239))]
+             ;; A UTF-16 high surrogate precedes U+E000 through U+FFFF. For
+             ;; valid UTF-8 all other differing bytes retain their native order.
+             (if (cpp/!= (cpp/& a-astral# b-upper-bmp#) 0)
+               (cpp/bool true)
+               (if (cpp/!= (cpp/& b-astral# a-upper-bmp#) 0)
+                 (cpp/bool false)
+                 (cpp/< native-order# 0)))))
+         (cpp/< native-order# 0)))))
+
+(defn string-value
+  "Return the least present string in UTF-16 order. A bitmap filter must
+   already have intersected mask with the column's presence."
+  [mask col]
+  (let [pool (cpp/unbox (:* char) (get-in col [:pool :ptr]))
+        size (cpp/size_t (get-in col [:pool :size]))
+        best (cpp/cast (:* char) cpp/nullptr)
+        length (cpp/size_t 0)
+        best-sensitive? (cpp/bool false)]
+    (masks/values [_ value] col mask
+      (let [offset (cpp/size_t value)]
+        (when (cpp/> offset size)
+          (throw (ex-info "Invalid string offset" {:offset value})))
+        (let [available (cpp/- size offset)]
+          (when (cpp/< available 4)
+            (throw (ex-info "Invalid string offset" {:offset value})))
+          (let [header (cpp/+ pool offset)
+                text (cpp/+ header 4)
+                n (cpp/size_t (cpp/| (cpp/| (cpp/<< (byte-at header 0) 24)
+                                             (cpp/<< (byte-at header 1) 16))
+                                      (cpp/| (cpp/<< (byte-at header 2) 8)
+                                             (byte-at header 3))))]
+            (when (cpp/> n (cpp/- available 4))
+              (throw (ex-info "Invalid string length" {:offset value :length n})))
+            (when (if (cpp/== best cpp/nullptr)
+                    (cpp/bool true)
+                    (before? text n best length best-sensitive?))
+              (cpp/= best text)
+              (cpp/= length n)
+              (cpp/= best-sensitive? (has-utf16-boundary? text n))
+              nil)))))
+    (when (cpp/!= best cpp/nullptr)
+      (cpp/std.string best length))))

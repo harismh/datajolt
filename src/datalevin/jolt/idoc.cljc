@@ -1,6 +1,7 @@
 (ns datalevin.jolt.idoc
   "EDN document values, patches and matching for the embedded store."
-  (:require [clojure.edn :as edn]))
+  #?(:jank (:require [datajolt.edn :as edn])
+     :default (:require [clojure.edn :as edn])))
 
 (def ^:dynamic *trace* nil)
 
@@ -33,12 +34,16 @@
                {} node)
     (vector? node) (mapv #(normalize-node % (inc depth)) node)
     (integer? node)
-    (if (<= Long/MIN_VALUE node Long/MAX_VALUE)
+    (if (<= #?(:jank -9223372036854775808 :default Long/MIN_VALUE)
+            node
+            #?(:jank 9223372036854775807 :default Long/MAX_VALUE))
       (long node)
       (invalid "Idoc integer outside signed 64-bit range" node))
     (number? node)
     (let [value (double node)]
-      (if (Double/isFinite value) value (invalid "Idoc requires finite numbers" node)))
+      (if #?(:jank (<= -1.7976931348623157E308 value 1.7976931348623157E308)
+             :default (Double/isFinite value))
+        value (invalid "Idoc requires finite numbers" node)))
     (scalar-type node) node
     :else (invalid "Unsupported Idoc value" node)))
 

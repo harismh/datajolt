@@ -1,0 +1,237 @@
+(ns datajolt.query.semijoin
+  "Recognize column queries whose minima can be reduced on a tree of entity aliases."
+  (:require [clojure.set :as set]
+            [datajolt.query.expression :as expr]))
+
+(defn- decline []
+  (throw (ex-info "Query is outside the column semijoin planner" {::unsupported true})))
+
+(def ^:private query-sections #{:find :where :in})
+
+(defn- query-sections-of [form]
+  (let [query (cond
+                (map? form) form
+                (sequential? form)
+                (first
+                 (reduce (fn [[query section] item]
+                           (cond
+                             (keyword? item)
+                             (if (and (contains? query-sections item) (not (contains? query item)))
+                               [(assoc query item []) item]
+                               (decline))
+                             (some? section) [(update query section conj item) section]
+                             :else (decline)))
+                         [{} nil] form))
+                :else (decline))]
+    (when-not (and (every? query-sections (keys query))
+                   (sequential? (:find query)) (seq (:find query))
+                   (sequential? (:where query)) (seq (:where query))
+                   (or (not (contains? query :in)) (= '[$] (:in query))))
+      (decline))
+    query))
+
+(defn- column-type [columns attr]
+  (let [{:keys [type lo hi count]} (get columns attr)]
+    (when-not (and (contains? #{"s" "l" "r"} type)
+                   (every? integer? [lo hi count]) (<= 0 lo hi) (<= 0 count))
+      (decline))
+    type))
+
+(defn- literal-of-type? [type value]
+  (case type
+    "s" (string? value)
+    "l" (and (integer? value) (<= -9223372036854775808 value 9223372036854775807))
+    "r" (and (integer? value) (<= 1 value 9223372036854775807))
+    false))
+
+(defn- positive-pattern? [clause]
+  (and (vector? clause) (= 3 (count clause))
+       (expr/variable? (first clause)) (keyword? (second clause))))
+
+(defn- index-patterns [columns patterns]
+  (reduce
+    (fn [parts [entity attr term]]
+      (let [type (column-type columns attr)
+            parts (update-in parts [:attrs entity] (fnil conj #{}) attr)]
+        (cond
+          (expr/variable? term) (update-in parts [:fields term] (fnil conj #{}) [entity attr type])
+          (= '_ term) parts
+          (literal-of-type? type term) (update-in parts [:filters entity] (fnil conj []) (list '= attr term))
+          :else (decline))))
+    {:attrs {} :fields {} :filters {}}
+    patterns))
+
+(defn- make-edges [{:keys [attrs fields]}]
+  (reduce-kv (fn [out variable occurrences]
+               (let [alias? (contains? attrs variable)]
+                 (if (or alias? (< 1 (count occurrences)))
+                   (do
+                     (when-not (and (every? (fn [[entity _ type]]
+                                              (and (= "r" type) (not= entity variable)))
+                                            occurrences)
+                                    (= (count occurrences) (count (set (map first occurrences)))))
+                       (decline))
+                     (cond-> (update out :edges into
+                                     (map (fn [[entity attr _]] [entity attr variable]) occurrences))
+                       (not alias?) (update :synthetic conj variable)))
+                   out)))
+             {:edges [] :synthetic #{}}
+             fields))
+
+(defn- lookup-leaf [fields variable accepts? replace]
+  (when-not (expr/variable? variable) (decline))
+  (let [matches (into {} (keep (fn [[entity attr type]]
+                               (when (accepts? type) [entity (replace attr)])))
+                      (get fields variable))]
+    (when (empty? matches) (decline))
+    {:owners (set (keys matches)) :replace matches}))
+
+(defn- comparison [fields operator args]
+  (let [n (count args)
+        variables (filter expr/variable? args)
+        variable (first variables)]
+    (when-not (and (= 1 (count variables))
+                   (or (= 2 n)
+                       (and (= 3 n) (= variable (second args))
+                            (contains? '#{< <= > >=} operator))))
+      (decline))
+    (let [literals (remove expr/variable? args)]
+      (lookup-leaf fields variable
+                   (fn [type] (every? #(literal-of-type? type %) literals))
+                   (fn [attr] (cons operator (map #(if (= % variable) attr %) args)))))))
+
+(defn- membership [fields operator args]
+  (let [[variable values] args]
+    (when-not (and (= 2 (count args)) (vector? values)) (decline))
+    (lookup-leaf fields variable
+                 (fn [type] (every? #(literal-of-type? type %) values))
+                 #(list operator % values))))
+
+(defn- like [fields operator args]
+  (let [[variable pattern] args]
+    (when-not (and (= 2 (count args)) (string? pattern)) (decline))
+    (lookup-leaf fields variable #(= "s" %) #(list operator % pattern))))
+
+(defn- predicate-on [columns attrs fields form]
+  (when-not (seq? form) (decline))
+  (let [[operator & args] form]
+    (case operator
+      missing?
+      (let [[source entity attr] args]
+        (when-not (and (= 3 (count args)) (= '$ source) (contains? attrs entity) (keyword? attr))
+          (decline))
+        (column-type columns attr)
+        {:owners #{entity} :replace (constantly (list 'missing? attr))})
+
+      (and or not)
+      (do
+        (when (and (= operator 'not) (not= 1 (count args))) (decline))
+        (let [inputs (mapv #(predicate-on columns attrs fields %) args)
+              owners (reduce set/intersection (set (keys attrs)) (map :owners inputs))]
+          (when (empty? owners) (decline))
+          {:owners owners :replace (fn [entity] (cons operator (map #((:replace %) entity) inputs)))}))
+
+      (= not= < <= > >=) (comparison fields operator args)
+      (in not-in) (membership fields operator args)
+      (like not-like) (like fields operator args)
+      (decline))))
+
+(def ^:private sql-null :datalevin-bench.core/sql-null)
+(def ^:private sql-min 'datalevin-bench.core/sql-min)
+
+(defn- optional-field [columns {:keys [attrs fields]} call output]
+  (let [[operator source entity attr fallback] call]
+    (when-not (and (= 'get-else operator)
+                   (= 5 (count call))
+                   (= '$ source)
+                   (contains? attrs entity)
+                   (= sql-null fallback)
+                   (keyword? attr)
+                   (expr/variable? output)
+                   (not (or (contains? attrs output) (contains? fields output))))
+      (decline))
+    (column-type columns attr)
+    [entity attr :sql-min]))
+
+(defn- lower-expressions [columns {:keys [attrs fields] :as indexed} clauses]
+  (reduce
+    (fn [out clause]
+      (when-not (and (vector? clause) (<= 1 (count clause) 2) (seq? (first clause)))
+        (decline))
+      (let [[call output] clause]
+        (if (= 2 (count clause))
+          (do
+            (when (contains? (:optional out) output) (decline))
+            (assoc-in out [:optional output] (optional-field columns indexed call output)))
+          (let [{:keys [owners replace]} (predicate-on columns attrs fields call)
+                owner (first (sort owners))]
+            (update-in out [:filters owner] (fnil conj []) (replace owner))))))
+    {:filters {} :optional {}}
+    clauses))
+
+(defn- minima [find {:keys [attrs fields]} optional]
+  (let [optional-vars (into #{} (keep (fn [column]
+                                        (when (and (seq? column) (= sql-min (first column)))
+                                          (second column))))
+                            find)]
+    (when-not (= optional-vars (set (keys optional))) (decline))
+    (mapv (fn [form]
+            (when-not (and (seq? form) (= 2 (count form)) (expr/variable? (second form)))
+              (decline))
+            (let [[op variable] form]
+              (cond
+                (= sql-min op) (get optional variable)
+                (= 'min op)
+                (let [[entity attr] (first (sort (get fields variable)))]
+                  (when (or (nil? entity) (contains? attrs variable)) (decline))
+                  [entity attr])
+                :else (decline))))
+          find)))
+
+(defn- domain [columns attrs]
+  (if (some #(zero? (get-in columns [% :count])) attrs)
+    {:lo 1 :hi 0}
+    {:lo (reduce max (map #(get-in columns [% :lo]) attrs))
+     :hi (reduce min (map #(get-in columns [% :hi]) attrs))}))
+
+(defn- connected-tree? [nodes edges]
+  (and (= (count edges) (dec (count nodes)))
+       (let [adjacency (reduce (fn [out [from _ to]]
+                                 (-> out
+                                     (update from (fnil conj #{}) to)
+                                     (update to (fnil conj #{}) from)))
+                               {} edges)]
+         (loop [visited #{}
+                pending [(first (keys nodes))]]
+           (if-let [node (peek pending)]
+             (if (contains? visited node)
+               (recur visited (pop pending))
+               (recur (conj visited node) (into (pop pending) (get adjacency node))))
+             (= (count nodes) (count visited)))))))
+
+(defn- compile-plan [form columns]
+  (let [{:keys [find where]} (query-sections-of form)
+        patterns (filterv positive-pattern? where)
+        indexed (index-patterns columns patterns)
+        {:keys [attrs]} indexed
+        {:keys [edges synthetic]} (make-edges indexed)
+        {:keys [optional] expr-filters :filters}
+        (lower-expressions columns indexed (remove positive-pattern? where))
+        projections (minima find indexed optional)
+        filters (merge-with into (:filters indexed) expr-filters)
+        nodes (into (zipmap synthetic (repeat {:lo 1 :hi nil :attrs #{} :filters [] :synthetic? true}))
+                    (map (fn [[entity required]]
+                           [entity (merge (domain columns required)
+                                          {:attrs required :filters (get filters entity [])})]))
+                    attrs)]
+    (when-not (and (seq nodes) (connected-tree? nodes edges)) (decline))
+    {:nodes nodes :edges edges :minima projections}))
+
+(defn plan
+  "Return a scalar minima semijoin tree for a supported typed column query."
+  [form database]
+  (when-let [columns (:columns database)]
+    (try
+      (compile-plan form columns)
+      (catch cpp/jank.runtime.object_ref e
+        (when-not (::unsupported (ex-data e)) (throw e))))))

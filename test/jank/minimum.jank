@@ -1,0 +1,73 @@
+(require '[datajolt.columns :as columns]
+         '[datajolt.query.expression :as expr]
+         '[datajolt.query.masks :as masks]
+         '[datajolt.query.minimum :as minimum]
+         '[datajolt.query.text-scan :as text])
+
+(defn verify-membership [mask col strings positions]
+  (doseq [op '[in not-in]
+          members [[] [(first strings)] [(first strings) (last strings) (first strings)]]]
+    (let [candidates (masks/clone-mask mask)]
+      (try
+        (text/restrict! candidates col (list op :label members))
+        (let [ptr (cpp/unbox (:* char) (:ptr candidates))
+              found (filterv (fn [i] (cpp/!= (cpp/aget ptr (cpp/size_t i)) 0))
+                             (range (count strings)))
+              members (set members)
+              expected (filterv (fn [i]
+                                  (= (= op 'in) (contains? members (nth strings i))))
+                                (sort positions))]
+          (assert (= expected found)))
+        (finally (masks/release! candidates))))))
+
+(defn verify-minimum [strings width positions]
+  (let [offsets (#cpp (std.vector uint64_t))
+        pool (cpp/std.string.)
+        bits (cpp/std.string. (cpp/size_t (quot (+ (count strings) 7) 8)) (cpp/char 255))]
+    (doseq [value strings]
+      (let [text (cpp/cast cpp/std.string value)
+            size (.size text)]
+        (assert (< (long size) 128))
+        (.push_back offsets (.size pool))
+        (.append pool (cpp/size_t 3) (cpp/char 0))
+        (.push_back pool (cpp/cast cpp/char size))
+        (.append pool text)))
+    (let [compact (#cpp (std.vector uint32_t))]
+      (when (= 4 width)
+        (doseq [i (range (count strings))]
+          (.push_back compact (cpp/cast cpp/uint32_t (.at offsets (cpp/size_t i))))))
+      (let [pool-view {:ptr (cpp/box (.data pool)) :size (.size pool)}
+            ptr (if (= 4 width)
+                  (cpp/box (cpp/unsafe-cast (:* char) (.data compact)))
+                  (cpp/box (cpp/unsafe-cast (:* char) (.data offsets))))
+            col {:lo 1 :hi (count strings) :count (count strings) :width width :type "s"
+                 :values {:ptr ptr} :bitmap {:ptr (cpp/box (.data bits))} :pool pool-view}
+            db {:columns {:label col} :pool pool-view :state (atom [true 0])}
+            mask (masks/allocate col 0)]
+        (try
+          (let [active (cpp/unbox (:* char) (:ptr mask))]
+            (doseq [position positions]
+              (cpp/= (cpp/aget active (cpp/size_t position)) (cpp/char 1))
+              nil))
+          (let [expected (first (sort expr/ordered-compare
+                                      (map #(columns/probe db :label (inc %)) positions)))]
+            (assert (= expected (minimum/string-value mask col))))
+          (verify-membership mask col strings positions)
+          (finally (masks/release! mask)))))))
+
+(doseq [width [4 8]
+        [strings positions] [[["z" "apple" "bananas" "app"] [0 1 2 3]]
+                             [["old" "testé" "testè" "test"] [2 1 3]]
+                             [["Prefix\uE000" "Prefix𐀀" "Prefix\uD7FF"] [0 1]]
+                             [["Prefix𐀀" "Prefix\uE000" "Prefix\uD7FF"] [0 1]]
+                             [["Prefix𐀀" "Prefix\uE000" "Prefix\uD7FF"] [0 1 2]]
+                             [["a" "" (str "a" (char 0))] [0 1 2]]
+                             [[(str "a" (char 0) "y") (str "a" (char 0) "x") "b"] [0 1]]
+                             [["b" "a"] []]
+                             [(vec (concat ["B"] (repeat 95 "A") ["é"])) [0 8 47 96]]
+                             [(vec (concat ["B"] (repeat 95 "A") ["é"])) [96]]
+                             [(vec (concat ["B"] (repeat 95 "A") ["é"])) (vec (range 0 97 8))]
+                             [(vec (concat ["B"] (repeat 95 "A") ["é"])) []]
+                             [[(apply str (repeat 70 "x")) "é" "" (apply str (repeat 69 "x"))] [0 1 2 3]]]]
+  (verify-minimum strings width positions))
+(println "JANK-COLUMN-MINIMUM-PASSED")

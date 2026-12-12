@@ -1,3 +1,24 @@
+# Datajolt on jank
+
+The [jank implementation](src/datalevin/core.jank) provides Datalog,
+transactions, named key-value databases, search, typed column queries and
+an authenticated loopback server.
+The [importer and query engine](src/datajolt) run in jank and call the
+DLMDB C library directly. The JVM and Jolt implementations remain available.
+
+On macOS, run these commands from the repository root.
+
+```sh
+brew install jank-lang/jank/jank
+script/build-jank-dlmdb
+script/jank repl
+```
+
+[Quickstart and compatibility](examples/jank/README.md) ·
+[Five-engine JOB charts and measurements](benchmarks/JOB-bench/results/2026-12-12-jank/README.md)
+
+## Datalevin
+
 <p align="center"><img src="logo.png" alt="datalevin logo"
 height="140"></img></p>
 <h1 align="center">Datalevin</h1>
@@ -343,22 +364,32 @@ Datalevin supports multiple database paradigms.
 
 #### Relational
 
+<p align="center">
+<img src="benchmarks/JOB-bench/results/2026-12-12-jank/job-family-latency.svg" alt="IMDb JOB latency for jank, Jolt, JVM, PostgreSQL and SQLite across all 33 query families" width="100%">
+</p>
+
+The jank build took **5.035 s** across the 113 queries, measured as the
+median of eight fresh processes. All 904 results matched the archived answers.
+The chart reuses the earlier timings for the other four engines.
+[Per-query chart and reproduction steps](benchmarks/JOB-bench/results/2026-12-12-jank/README.md)
+· [Original two-engine chart](benchmarks/JOB-bench/job_benchmark_log_bars.svg)
+
+##### Earlier two-engine comparison
+
 Across the 113 IMDb queries in the Join Order Benchmark, Datalevin averaged
 **14.44 seconds** including planning, compared with **135.17 seconds** for
 PostgreSQL 18.6 on the same machine. Datalevin was **9.36× faster** over the
 full suite and faster on **109 of 113 queries**. The median per-query speedup
 was **4.40×**.
 
-<p align="center">
-<img src="benchmarks/JOB-bench/job_benchmark_log_bars.svg" alt="Datalevin and PostgreSQL total query times for each of the 33 JOB query families, on a logarithmic scale" width="100%">
-</p>
-
 The December 2026 comparison used two warm Datalevin passes with a fresh plan
 cache for every query and a separately measured warm PostgreSQL pass.
 The benchmark README includes per-query timings and the earlier SQLite results.
 [JOB benchmark and data](benchmarks/JOB-bench/README.md#results)
 
-Jolt Datalevin `b4480dfc` answered all **113 IMDb JOB queries** in **6.346 s**, compared with **49.081 s** for the archived original JVM Datalevin `fc56446e`. The median peak charged memory was **278.0 MiB** for Jolt and **2,446.0 MiB** for the JVM. The latest experiment measures packed reference scans and range summaries that survive a database reopen, including checks on 45 DSB queries from another schema.
+##### Earlier four-engine comparison
+
+Jolt Datalevin `b4480dfc` answered all **113 IMDb JOB queries** in **6.346 s**, compared with **49.081 s** for the archived original JVM Datalevin `fc56446e`. The median peak charged memory was **278.0 MiB** for Jolt and **2,446.0 MiB** for the JVM. That experiment measures packed reference scans and range summaries that survive a database reopen, including checks on 45 DSB queries from another schema.
 [JOB timings, memory and charts](benchmarks/JOB-bench/results/2026-12-07-job-range-scans/README.md) · [Four-engine chart](benchmarks/JOB-bench/results/2026-12-07-job-range-scans/job-family-latency.svg) · [Earlier join-order and mapped-index measurements](benchmarks/JOB-bench/results/2026-12-07-job-joins-mapped/README.md)
 
 The technical report measures Jolt’s native-region compiler on a matched IMDb filter, times the C++ query call, and traces the port from its first working join to the full benchmark.

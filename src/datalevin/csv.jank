@@ -1,0 +1,167 @@
+;;
+;; Copyright (c) Huahai Yang. All rights reserved.
+;; The use and distribution terms for this software are covered by the
+;; Eclipse Public License 2.0 (https://opensource.org/license/epl-2-0)
+;; which can be found in the file LICENSE at the root of this distribution.
+;; By using this software in any fashion, you are agreeing to be bound by
+;; the terms of this license.
+;; You must not remove this notice, or any other, from this software.
+;;
+(ns ^:no-doc datalevin.csv
+  "Streaming CSV reader and writer for jank."
+  (:include "jtl/immutable_string.hpp" "string")
+  (:require [clojure.string :as str]))
+
+(defn- byte-at [text position]
+  (let [bytes (cpp/cast cpp/jtl.immutable_string text)
+        c (cpp/aget (.data bytes) (cpp/cast cpp/size_t position))]
+    (cpp/cast cpp/uint8_t c)))
+
+(defn- delimiter [ch]
+  (let [text (str (char ch))]
+    (if (= (count text) 1)
+      (byte-at text 0)
+      (mapv #(byte-at text %) (range (count text))))))
+
+(defn- byte-reader [input]
+  (let [source (if (string? input) (constantly nil) input)
+        chunk (volatile! (if (string? input) input ""))
+        position (volatile! 0)
+        done? (volatile! false)]
+    (fn []
+      (loop []
+        (when-not @done?
+          (let [i @position]
+            (if (< i (count @chunk))
+              (let [b (byte-at @chunk i)]
+                (vswap! position inc)
+                b)
+              (let [more (source)]
+                (if (nil? more)
+                  (do (vreset! done? true) nil)
+                  (do
+                    (when-not (string? more)
+                      (throw (ex-info "CSV reader must supply strings" {:chunk more})))
+                    (vreset! chunk more)
+                    (vreset! position 0)
+                    (recur)))))))))))
+
+(defn- token-reader [read-byte]
+  (let [pending (volatile! nil)]
+    (fn []
+      (let [first-byte (if-let [b @pending]
+                         (do (vreset! pending nil) b)
+                         (read-byte))
+            n (when first-byte
+                (cond
+                  (<= 194 first-byte 223) 2
+                  (<= 224 first-byte 239) 3
+                  (<= 240 first-byte 244) 4
+                  :else 1))]
+        (if (and n (> n 1))
+          (loop [token [first-byte]]
+            (if (= (count token) n)
+              token
+              (let [b (read-byte)]
+                (if (and b (<= 128 b 191))
+                  (recur (conj token b))
+                  (do (vreset! pending b) token)))))
+          first-byte)))))
+
+(defmacro ^:private append-token! [field token]
+  `(if (integer? ~token)
+     (.push_back ~field (cpp/cast cpp/char (cpp/cast cpp/int ~token)))
+     (doseq [b# ~token]
+       (.push_back ~field (cpp/cast cpp/char (cpp/cast cpp/int b#))))))
+
+(defn- read-record [read-token skip-lf separator quote]
+  (let [field (cpp/std.string)
+        initial (read-token)
+        initial (if (and @skip-lf (= initial 10)) (read-token) initial)]
+    (vreset! skip-lf false)
+    (loop [record (transient []) token initial quoted? false escaped? false started? false]
+      (cond
+        (nil? token)
+        (when started?
+          (when escaped? (.push_back field (cpp/char 92)))
+          (persistent! (conj! record field)))
+
+        (and (not quoted?) (= token separator))
+        (let [record (conj! record field)]
+          (.clear field)
+          (recur record (read-token) false false true))
+
+        (and (not quoted?) (or (= token 10) (= token 13)))
+        (do
+          (vreset! skip-lf (= token 13))
+          (persistent! (conj! record field)))
+
+        (= token quote)
+        (if (or (and quoted? escaped?) (and (not quoted?) (not (.empty field))))
+          (do (append-token! field token) (recur record (read-token) quoted? false true))
+          (recur record (read-token) (not quoted?) false true))
+
+        (and quoted? (= token 92))
+        (do
+          (when escaped? (.push_back field (cpp/char 92)))
+          (recur record (read-token) true (not escaped?) true))
+
+        :else
+        (do
+          (when escaped? (.push_back field (cpp/char 92)))
+          (append-token! field token)
+          (recur record (read-token) quoted? false true))))))
+
+(defn read-csv
+  "Lazily read vectors of fields from a string or a zero-argument chunk reader.
+  The reader returns a string chunk, or nil at EOF. The caller owns the reader."
+  [input & options]
+  (when-not (or (string? input) (fn? input))
+    (throw (ex-info "CSV input must be a string or a chunk reader" {:input input})))
+  (let [{:keys [separator quote] :or {separator \, quote \"}} (apply hash-map options)
+        separator (delimiter separator)
+        quote (delimiter quote)
+        read-byte (byte-reader input)
+        read-token (if (and (integer? separator) (integer? quote)) read-byte (token-reader read-byte))
+        skip-lf (volatile! false)]
+    (letfn [(rows []
+              (lazy-seq
+                (when-let [record (read-record read-token skip-lf separator quote)]
+                  (cons record (rows)))))]
+      (rows))))
+
+;; Minor modification from clojure.data.csv, included for convenience.
+;;
+;; Copyright (c) Jonas Enlund. All rights reserved.  The use and
+;; distribution terms for this software are covered by the Eclipse
+;; Public License 1.0 (http://opensource.org/licenses/eclipse-1.0.php)
+;; which can be found in the file epl-v10.html at the root of this
+;; distribution.  By using this software in any fashion, you are
+;; agreeing to be bound by the terms of this license.
+;; You must not remove this notice, or any other, from this software.
+
+(defn write-csv
+  "Write each CSV record as a string to writer, a one-argument function.
+  With a nil writer, return the CSV as a string. Options are :separator,
+  :quote, :quote? and :newline (:lf or :cr+lf). Quoted fields double quotes."
+  [writer data & options]
+  (when-not (or (nil? writer) (ifn? writer))
+    (throw (ex-info "CSV writer must be a function or nil" {:writer writer})))
+  (let [opts (apply hash-map options)
+        separator (str (char (or (:separator opts) \,)))
+        quote (str (char (or (:quote opts) \")))
+        newline ({:lf "\n" :cr+lf "\r\n"} (or (:newline opts) :lf))
+        quote? (or (:quote? opts)
+                   (fn [text]
+                     (some #(str/includes? text %) [separator quote "\r" "\n"])))
+        encode (fn [cell]
+                 (let [text (str cell)]
+                   (if (quote? text)
+                     (str quote (str/replace text quote (str quote quote)) quote)
+                     text)))
+        record (fn [cells] (str (str/join separator (map encode cells)) newline))]
+    (when-not newline
+      (throw (ex-info "Invalid CSV newline option" {:newline (:newline opts)})))
+    (if writer
+      (doseq [cells data] (writer (record cells)))
+      (str/join "" (map record data)))))

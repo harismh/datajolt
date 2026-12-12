@@ -1,0 +1,47 @@
+#!/usr/bin/env python3
+"""Run embedded and loopback jank tests and an optional JOB fixture comparison."""
+import argparse
+import os
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def run(*args):
+    print("+", *args, flush=True)
+    subprocess.run(args, cwd=ROOT, check=True,
+                   env=dict(os.environ, JANK_MODULE_PATH=str(ROOT / "test/jank")))
+
+
+def jank(script, *args):
+    run("script/jank", "run", script, *(["--", *args] if args else []))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--job-corpus", type=Path, help="Use a saved test/jank/job.py fixture oracle")
+    args = parser.parse_args()
+    with TemporaryDirectory(prefix="datajolt-jank-") as scratch:
+        tmp = Path(scratch)
+        for name in ["transaction", "query", "semijoin", "minimum", "csv", "wal", "search",
+                     "wire", "remote_client"]:
+            jank(f"test/jank/{name}.jank")
+        jank("test/jank/kv.jank", tmp / "kv")
+        jank("test/jank/core.jank", tmp / "core")
+        jank("test/jank/sparse.jank", tmp / "sparse")
+        jank("test/jank/history.jank", tmp / "history")
+        jank("test/jank/reduction.jank", tmp / "columns")
+        run(sys.executable, "test/jank/remote.py")
+        jank("examples/jank/sales.jank", "seed", tmp / "sales")
+        jank("examples/jank/sales.jank", "check", tmp / "sales", "examples/jolt/sales17.edn")
+        run(sys.executable, "test/jank/columns.py")
+        if args.job_corpus:
+            jank("test/jank/job.jank", args.job_corpus.resolve())
+            jank("test/jank/job_store.jank", args.job_corpus.resolve(), tmp / "job")
+
+
+if __name__ == "__main__":
+    main()

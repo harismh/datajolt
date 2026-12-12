@@ -1,0 +1,120 @@
+(ns datajolt.wal-frame
+  "Jolt-compatible DJW1 frames with ASCII database names."
+  (:include "string" "zlib.h")
+  (:require [clojure.string :as str]
+            [datajolt.columns.io :as io]))
+
+(def ^:private magic 0x444a5731)
+(def header-size 16)
+(def ^:private u32-mask 0xffffffff)
+(def ^:private max-body 2147483647)
+(def ^:private write-ops {:put 1 :del 2 :create 3 :clear 4 :drop 5})
+
+(defn- big-endian [width value]
+  (let [b (cpp/std.string)]
+    (dotimes [i width]
+      (let [n (bit-and 255 (unsigned-bit-shift-right value (* 8 (- width 1 i))))]
+        (.push_back b (cpp/cast cpp/char (cpp/cast cpp/int n)))))
+    b))
+
+(defn- text-crc [text]
+  (let [s (cpp/cast cpp/std.string text)]
+    (cpp/crc32 0 (cpp/unsafe-cast (:* (:const Bytef)) (.data s)) (cpp/cast cpp/uInt (.size s)))))
+
+(defn- mapping-crc [ptr offset length]
+  (let [data (cpp/unbox (:* char) ptr)
+        start (cpp/+ data (cpp/cast cpp/size_t offset))]
+    (cpp/crc32 0 (cpp/unsafe-cast (:* (:const Bytef)) start) (cpp/cast cpp/uInt length))))
+
+(defn- field [text]
+  (let [n (count text)]
+    (io/check (and (string? text) (<= n max-body)) "Invalid journal binary field" {:length n})
+    (str (big-endian 4 n) text)))
+
+(defn- ascii-name? [name]
+  (every? #(<= 1 (int %) 127) name))
+
+(defn- mutation [[op name k v]]
+  (let [name (or name "")]
+    (io/check (and (string? name) (<= (count name) 65535) (ascii-name? name))
+              "Journal requires an ASCII database name" {:name name})
+    (str (big-endian 1 (get write-ops op))
+         (big-endian 2 (count name))
+         name
+         (case op
+           :put (str (field k) (field v))
+           :del (field k)
+           :create (big-endian 4 k)
+           (:clear :drop) ""))))
+
+(defn encode [lsn mutations]
+  (let [body (str (big-endian 8 lsn) (str/join "" (map mutation mutations)))
+        size (count body)]
+    (io/check (<= 8 size max-body) "Journal record is too large" {:length size})
+    (str (big-endian 4 magic)
+         (big-endian 4 size)
+         (big-endian 4 (bit-and u32-mask (bit-not size)))
+         (big-endian 4 (text-crc body))
+         body)))
+
+(defn- need! [position length end]
+  (io/check (<= length (- end position))
+            "Truncated journal mutation" {:offset position :length length}))
+
+(defn- read-field [ptr position end]
+  (need! position 4 end)
+  (let [n (io/be32 ptr position)
+        start (+ position 4)]
+    (need! start n end)
+    [(io/slice-string ptr start n) (+ start n)]))
+
+(defn visit! [ptr start end f]
+  (loop [position (+ start 8)]
+    (when (< position end)
+      (need! position 3 end)
+      (let [op (io/u8 ptr position)
+            name-length (bit-or (bit-shift-left (io/u8 ptr (inc position)) 8)
+                                (io/u8 ptr (+ position 2)))
+            name-start (+ position 3)]
+        (need! name-start name-length end)
+        (let [db-name (when (pos? name-length) (io/slice-string ptr name-start name-length))
+              payload (+ name-start name-length)]
+          (io/check (or (nil? db-name) (ascii-name? db-name))
+                    "Journal requires an ASCII database name" {:offset position})
+          (recur
+            (case op
+              1 (let [[k next] (read-field ptr payload end)
+                      [v next] (read-field ptr next end)]
+                  (f :put db-name k v)
+                  next)
+              2 (let [[k next] (read-field ptr payload end)]
+                  (f :del db-name k nil)
+                  next)
+              3 (do (need! payload 4 end)
+                    (f :create db-name (io/be32 ptr payload) nil)
+                    (+ payload 4))
+              4 (do (f :clear db-name nil nil) payload)
+              5 (do (f :drop db-name nil nil) payload)
+              (throw (ex-info "Unknown journal operation" {:offset position :op op})))))))))
+
+(defn read-frame [{:keys [ptr size]} at]
+  (let [remaining (- size at)]
+    (cond
+      (zero? remaining) :end
+      (< remaining header-size) :torn
+      :else
+      (let [tag (io/be32 ptr at)
+            n (io/be32 ptr (+ at 4))
+            complement (io/be32 ptr (+ at 8))
+            expected (io/be32 ptr (+ at 12))
+            start (+ at header-size)]
+        (io/check (and (= tag magic) (<= 8 n max-body)
+                       (= (bit-and u32-mask (bit-not n)) complement))
+                  "Invalid journal frame header" {:offset at})
+        (if (> n (- remaining header-size))
+          :torn
+          (do
+            (io/check (= expected (mapping-crc ptr start n))
+                      "Journal checksum mismatch" {:offset at})
+            {:lsn (io/be64 ptr start) :start start :end (+ start n)
+             :checkpoint? (and (= 9 n) (zero? (io/u8 ptr (+ start 8))))}))))))

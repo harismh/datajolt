@@ -1,0 +1,83 @@
+(ns datajolt.ingest
+  "Encode an ordinary datom stream once, then build an immutable column directory."
+  (:include "filesystem" "cstring")
+  (:require [datajolt.columns :as columns]
+            [datajolt.columns.io :as io]))
+
+(def ^:private codes {:db.type/string "s" :db.type/long "l" :db.type/ref "r"
+                      :db.type/tuple "t" :db.type/double "d"})
+
+(defn- write-int! [out n width]
+  (let [file (cpp/unbox (:* FILE) out)]
+    (loop [i (dec width)]
+      (when (>= i 0)
+        (let [byte (bit-and (bit-shift-right (long n) (* 8 i)) 255)]
+          (io/check (cpp/>= (cpp/fputc byte file) 0) "Cannot write fact stream" {}))
+        (recur (dec i))))))
+
+(defn- write-long! [out n]
+  (io/check (and (integer? n) (<= -9223372036854775808 n 9223372036854775807))
+            "Expected a signed 64-bit integer" {:value n})
+  (write-int! out n 8))
+
+(defn- write-value! [out code v]
+  (case code
+    "s" (do
+          (io/check (string? v) "Expected a string" {:value v})
+          (let [file (cpp/unbox (:* FILE) out)
+                bytes (cpp/cast cpp/std.string v)
+                length (.size bytes)]
+            (io/check (<= length 4294967295) "String too long" {:length (long length)})
+            (write-int! out length 4)
+            (io/check (cpp/== length (cpp/fwrite (.data bytes) 1 length file))
+                      "Cannot write string data" {})))
+    "t" (do
+          (io/check (and (vector? v) (= 2 (count v))) "Expected a pair" {:value v})
+          (doseq [x v] (write-long! out x)))
+    "d" (do
+          (io/check (and (number? v) (not (cpp/std.isnan (cpp/double v))))
+                    "Expected a non-NaN number" {:value v})
+          (let [n (cpp/double v) bits (cpp/int64_t)]
+            (cpp/memcpy (cpp/& bits) (cpp/& n) 8)
+            (write-int! out bits 8)))
+    (write-long! out v)))
+
+(defn write-facts! [file manifest schema datoms]
+  (let [attrs (vec (sort-by str (keys schema)))
+        index (zipmap attrs (range))
+        types (into {} (map (fn [[a spec]] [a (codes (:db/valueType spec))])) schema)]
+    (io/check (and (<= 1 (count attrs) 256) (every? some? (vals types))
+                   (every? #(not= :db.cardinality/many (:db/cardinality %)) (vals schema)))
+              "Expected a typed cardinality-one schema" {})
+    (io/write-text! manifest (apply str (map #(str % "\t" (types %) "\n") attrs)))
+    (let [out (io/open-file file "wbx")]
+      (try
+        (reduce (fn [n {:keys [e a v added] :as d}]
+                  (io/check (and added (pos-int? e) (contains? index a))
+                            "Expected a positive entity ID and declared attribute" {:datom d})
+                  (write-long! out e)
+                  (write-int! out (index a) 1)
+                  (write-value! out (types a) v)
+                  (inc n)) 0 datoms)
+        (finally (io/close-file out))))))
+
+(defn- in-scratch [f]
+  (let [base (.string (cpp/std.filesystem.temp_directory_path))
+        path (io/create-staging! (str base "/datajolt"))]
+    (try (f path)
+         (finally
+           (cpp/std.filesystem.remove_all
+             (cpp/std.filesystem.path (cpp/cast cpp/std.string path)))))))
+
+(defn export! [schema datoms target]
+  (in-scratch
+    (fn [root]
+      (let [file (str root "/facts.bin") manifest (str root "/schema.tsv")]
+        (write-facts! file manifest schema datoms)
+        (columns/import! file manifest target)))))
+
+(defn with-columns [schema datoms f]
+  (in-scratch
+    (fn [root]
+      (let [path (str root "/columns")]
+        (f path (export! schema datoms path))))))

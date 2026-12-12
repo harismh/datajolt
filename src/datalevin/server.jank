@@ -1,0 +1,446 @@
+(ns datalevin.server
+  "Authenticated, bounded loopback server for Jank Datajolt."
+  (:include "mutex" "filesystem")
+  (:require [clojure.string :as str]
+            [datajolt.columns.io :as io]
+            [datajolt.edn :as edn]
+            [datajolt.lmdb :as lmdb]
+            [datajolt.remote-wire :as wire]
+            [datalevin.core :as d]
+            [datalevin.jolt.idoc :as idoc]))
+
+(def ^:private session-idle-ms 3600000)
+(def ^:private limits {:views 1024 :queries 128 :readers 128 :clients 64})
+(def ^:private catalog-kind ".jolt-store-kind")
+(defonce ^:private pool-mutex (cpp/box (cpp/new std.mutex)))
+
+(defn- fail [type message] (throw (ex-info message {:error type})))
+(defn- with-pool-lock [f]
+  (let [m (cpp/unbox (:* std.mutex) pool-mutex)]
+    (.lock m)
+    (try (f) (finally (.unlock m)))))
+
+(def ^:private kv-read
+  {:get-value d/get-value :get-range d/get-range :get-first-n d/get-first-n
+   :list-dbis d/list-dbis :stat d/stat :entries d/entries
+   :get-env-flags d/get-env-flags :txlog-watermarks d/txlog-watermarks})
+(def ^:private kv-write
+  {:open-dbi (fn [db name & opts] (apply d/open-dbi db name opts) name)
+   :transact-kv d/transact-kv :clear-dbi d/clear-dbi :drop-dbi d/drop-dbi :sync d/sync})
+(def ^:private datom-reads
+  {:datoms d/datoms :index-range d/index-range :seek-datoms d/seek-datoms
+   :rseek-datoms d/rseek-datoms})
+(def ^:private db-read
+  {:entity d/entity :entid d/entid :pull d/pull :count-datoms d/count-datoms})
+
+(defn- wire-datoms [rows]
+  (mapv (fn [row] [(:e row) (:a row) (:v row) (:tx row) (:added row)]) rows))
+
+(defn- account-name? [value]
+  (and (string? value) (pos? (count value)) (<= (count value) 64)
+       (let [first-char (first value)
+             alpha-num? (fn [c] (or (<= (int \A) (int c) (int \Z))
+                                    (<= (int \a) (int c) (int \z))
+                                    (<= (int \0) (int c) (int \9))))
+             valid? (fn [c] (or (alpha-num? c) (= c \_) (= c \-)))]
+         (and (alpha-num? first-char) (every? valid? value)))))
+
+(defn- permission [account store]
+  (or (get-in account [:stores store])
+      (let [{:keys [prefix] :as grant} (get-in account [:stores :all])]
+        (when (and (string? store) (string? prefix) (str/starts-with? store prefix)) grant))))
+
+(defn- authorized! [session allow]
+  (when-not (contains? (:permissions session) allow)
+    (fail :remote/permission "Permission denied for this operation")))
+
+(defn- clean-options [kind options]
+  (let [options (or options {})
+        allowed (if (= :kv kind)
+                  #{:mapsize :max-dbs :client-opts :wal? :wal-durability-profile
+                    :wal-group-commit :wal-group-commit-ms}
+                  #{:kv-opts :client-opts :cache-limit :background-sampling?
+                    :wal? :wal-durability-profile :wal-sync-mode :wal-group-commit
+                    :wal-group-commit-ms :closed-schema? :validate-data?})
+        selected (dissoc options :client-opts)
+        storage (if (= :kv kind) selected (:kv-opts selected))]
+    (when-not (and (map? options) (every? allowed (keys options))
+                   (or (nil? storage) (map? storage))
+                   (or (= :kv kind) (every? #{:mapsize :wal? :wal-durability-profile
+                                               :wal-group-commit :wal-group-commit-ms}
+                                             (keys storage)))
+                   (<= 1 (:mapsize storage 1000) 65536)
+                   (<= 1 (:max-dbs storage 128) 256))
+      (fail :remote/options "Unsupported remote store options"))
+    selected))
+
+(defn- evict-one [entries limit]
+  (if (>= (count entries) limit)
+    (dissoc entries (reduce min (keys entries)))
+    entries))
+(defn- remember! [session kind value]
+  (let [id (swap! (:sequence session) inc)]
+    (swap! (kind session) #(assoc (evict-one % (kind limits)) id value))
+    id))
+(defn- known [session kind id]
+  (or (get @(kind session) id) (fail :remote/handle "Remote handle is unknown or expired")))
+
+(defn- snapshot! [session view]
+  (let [views @(:views session)
+        recent @(:last-snapshot session)
+        id (or (when (identical? (get views recent) view) recent)
+               (some (fn [[id entry]] (when (identical? entry view) id)) views)
+               (remember! session :views view))]
+    (vreset! (:last-snapshot session) id)
+    {:token id :details (select-keys view [:schema :opts :revision :high-id])}))
+
+(defn- store-path [root store]
+  (let [path (lmdb/directory! (str root "/" store))
+        expected (if (= root "/") (str "/" store) (str root "/" store))]
+    (when-not (= path expected)
+      (fail :remote/permission "Store path escapes the server root"))
+    path))
+
+(defn- symlink? [path]
+  (let [p (cpp/std.filesystem.path (cpp/cast cpp/std.string path))]
+    (cpp/std.filesystem.is_symlink (cpp/std.filesystem.symlink_status p))))
+
+(defn- check-store-files! [path]
+  (doseq [file ["data.mdb" "lock.mdb" catalog-kind "datalevin.jolt.wal"]]
+    (when (symlink? (str path "/" file))
+      (fail :remote/permission "Store contains a symbolic link")))
+  nil)
+
+(defn- ordinary-v2-store? [path]
+  (try
+    (lmdb/with-read-only path
+      (fn [txn]
+        (when-let [text (lmdb/lookup txn "datalevin/jolt/header")]
+          (let [header (edn/read-string text)]
+            (and (= 2 (:datalevin.jolt/format header))
+                 (not (get-in header [:opts :wal?])))))))
+    (catch cpp/jank.runtime.object_ref _ false)))
+
+(defn- open-store! [path kind schema options allow]
+  (let [marker (str path "/" catalog-kind)
+        exists? (io/exists? marker)
+        data? (io/exists? (str path "/data.mdb"))
+        close (if (= kind :datalog) d/close d/close-kv)]
+    (when (and exists? (not= (name kind) (io/read-text marker)))
+      (fail :remote/kind "The persisted store belongs to another API"))
+    (let [handle (if (= kind :datalog)
+                   (d/get-conn path schema options)
+                   (d/open-kv path options))]
+      (try
+        (when (and (= kind :datalog) (contains? allow :write))
+          (d/enable-bounded-remote-writes! handle))
+        (when (and (not exists?) (or (not data?) (contains? allow :write)))
+          (io/write-text! marker (name kind)))
+        handle
+        (catch cpp/jank.runtime.object_ref e (close handle) (throw e))))))
+
+(defn- store! [session store kind schema options]
+  (let [{:keys [account root pool]} session
+        grant (permission account store)
+        allow (:allow grant)]
+    (when-not (and (account-name? store) (#{:datalog :kv} kind)
+                   (= kind (:type grant)) (contains? allow :read))
+      (fail :remote/permission "Store access denied"))
+    (let [requested-path (str root "/" store)
+          has-data? (io/exists? (str requested-path "/data.mdb"))]
+      (when-not (or has-data? (contains? allow :write))
+        (fail :remote/permission "Store creation requires write permission"))
+      (let [path (store-path root store)
+            requested (clean-options kind options)
+            defaults (clean-options kind (:options grant))
+            _ (when (and (not (contains? allow :write)) (seq requested))
+                (fail :remote/permission "Read-only sessions cannot configure storage"))
+            options (merge-with (fn [a b] (if (and (map? a) (map? b)) (merge a b) b))
+                                requested defaults)]
+        (with-pool-lock
+          (fn []
+            (check-store-files! path)
+            (let [{:keys [handle users stored-kind]} (get @pool store)
+                  _ (when (and handle (not= kind stored-kind))
+                      (fail :remote/kind "Store is already open with another API"))
+                  _ (when (and handle (= kind :datalog) (seq schema)
+                               (not= schema (d/schema handle)))
+                      (fail :remote/schema "Remote schema does not match the open store"))
+                  _ (when (and (nil? handle) has-data?
+                               (not (io/exists? (str path "/" catalog-kind)))
+                               (not (contains? allow :write))
+                               (not (and (= :datalog kind) (ordinary-v2-store? path))))
+                      (fail :remote/permission "Read-only access to an unmarked store requires a plain v2 Datalog store"))
+                  handle (or handle (open-store! path kind schema options allow))]
+              (swap! pool assoc store {:handle handle :users (inc (or users 0)) :stored-kind kind})
+              (assoc session :handle handle :store store :kind kind :permissions allow))))))))
+
+(defn- release-store! [{:keys [pool store]}]
+  (when store
+    (with-pool-lock
+      (fn []
+        (let [{:keys [handle users stored-kind]} (get @pool store)]
+          (if (= 1 users)
+            (try ((if (= :kv stored-kind) d/close-kv d/close) handle)
+                 (finally (swap! pool dissoc store)))
+            (swap! pool update-in [store :users] dec)))))))
+
+(defn- password? [supplied expected]
+  (when (and (string? supplied) (string? expected))
+    (let [n (count supplied) m (count expected)]
+      (zero? (loop [i 0 difference (bit-xor n m)]
+               (if (= i (max n m)) difference
+                 (recur (inc i)
+                        (bit-or difference
+                                (bit-xor (if (< i n) (int (nth supplied i)) 0)
+                                         (if (< i m) (int (nth expected i)) 0))))))))))
+
+(defn- login! [users {:keys [op args]}]
+  (when-not (and (= op :login) (= 3 (count args)))
+    (fail :remote/auth "The first operation must be login"))
+  (let [[version user password] args
+        account (get users user)]
+    (when-not (= version wire/version)
+      (fail :remote/protocol "Unsupported remote protocol version"))
+    (when-not (password? password (:password account))
+      (fail :remote/auth "Login failed"))
+    account))
+
+(defn- db-view [session view-id]
+  (if view-id (known session :views view-id)
+    (or (:pinned session) (d/db (or (:tx session) (:handle session))))))
+
+(declare dispatch!)
+(defn- response! [stream f]
+  (let [response (try {:value (f)}
+                      (catch cpp/jank.runtime.object_ref e (wire/failure e)))]
+    (wire/write! stream response)))
+
+(defn- scope-loop! [{:keys [stream] :as session}]
+  (loop []
+    (let [message (try (wire/read! stream wire/max-frame-bytes false)
+                       (catch :default e
+                         (wire/close! stream)
+                         (throw e)))]
+      (case (:op message)
+        :scope-finish :commit
+        :scope-abort :abort
+        (do (response! stream #(dispatch! session message)) (recur))))))
+
+(defn- scope! [{:keys [stream handle views] :as session} kind args]
+  (let [opened? (volatile! false)
+        before (set (keys @views))
+        opened (fn [value]
+                 (wire/write! stream {:value value})
+                 (vreset! opened? true))
+        nested (assoc session :scoped? true)]
+    (wire/timeout! stream wire/default-timeout-ms)
+    (try
+      (case kind
+        :with-db
+        (d/with-db handle (fn [database]
+                            (opened (snapshot! session database))
+                            (scope-loop! (assoc nested :pinned database))))
+        :with-transaction
+        (let [committed? (volatile! false)]
+          (d/call-with-transaction handle (first args)
+            (fn [tx]
+              (opened true)
+              (if (= :commit (scope-loop! (assoc nested :tx tx)))
+                (vreset! committed? true)
+                (d/abort-transact tx))))
+          (when (and @committed? @(:tx-failed session))
+            (fail :remote/aborted "The remote write transaction was rolled back")))
+        :update-kv
+        (let [[dbi key kt vt] args
+              value (atom ::unset)]
+          (d/update-kv handle dbi key
+            (fn [prior]
+              (opened prior)
+              (let [result (scope-loop! (assoc nested :update-value value))]
+                (when (or (= :abort result) (= ::unset @value))
+                  (fail :remote/update-abort "Remote update aborted"))
+                (first @value)))
+            kt vt)))
+      nil
+      (catch cpp/jank.runtime.object_ref e
+        (when-not (and (= kind :update-kv) @opened?
+                       (= :remote/update-abort (:error (ex-data e))))
+          (throw e)))
+      (finally
+        (swap! views #(select-keys % before))
+        (try (wire/timeout! stream session-idle-ms) (catch :default _ nil))))))
+
+(defn- dispatch! [{:keys [kind handle pinned tx update-value scoped?] :as session}
+                  {:keys [op args view]}]
+  (when (and update-value (not= :update-value op))
+    (fail :remote/operation "Only an update value can be supplied in this scope"))
+  (cond
+    (and (= :kv kind) (contains? kv-read op))
+    (apply (kv-read op) handle args)
+
+    (and (= :kv kind) (contains? kv-write op))
+    (do (authorized! session :write) (apply (kv-write op) handle args))
+
+    (and (= :datalog kind) (contains? datom-reads op))
+    (wire-datoms (apply (datom-reads op) (db-view session view) args))
+
+    (and (= :datalog kind) (contains? db-read op))
+    (apply (db-read op) (db-view session view) args)
+
+    (and (= :datalog kind) (#{:get-env-flags :txlog-watermarks} op))
+    ((kv-read op) (d/datalog-kv handle))
+
+    (and (= :datalog kind) (= op :db))
+    (snapshot! session (db-view session nil))
+
+    (and (= :datalog kind) (= op :release-view))
+    (do (swap! (:views session) dissoc view) nil)
+
+    (and (= :datalog kind) (= op :q))
+    (let [[query inputs trace?] args
+          events (when trace? (volatile! []))
+          trace (when events
+                  (fn [event]
+                    (when (>= (count @events) 8192)
+                      (fail :remote/trace-limit "Remote query trace limit exceeded"))
+                    (vswap! events conj event)))
+          rows (binding [idoc/*trace* trace]
+                 (apply d/q query (db-view session view) inputs))]
+      {:rows rows :events (when events @events)})
+
+    (and (= :datalog kind) (= op :count-query))
+    (let [[form inputs] args]
+      (apply d/count-query form (db-view session view) inputs))
+
+    (and (= :datalog kind) (= op :explain))
+    (let [[options form inputs] args]
+      (apply d/explain options form (db-view session view) inputs))
+
+    (and (= :datalog kind) (= op :analyze) (not scoped?))
+    (do (authorized! session :write) (d/analyze (db-view session view) (first args)))
+
+    (and (= :datalog kind) (= op :prepare-q) (not scoped?))
+    (let [[form] args] (remember! session :queries (d/prepare-q (db-view session view) form)))
+
+    (and (= :datalog kind) (= op :execute-q))
+    (let [[id inputs] args] (d/execute-prepared (known session :queries id) inputs))
+
+    (and (= :datalog kind) (#{:transact :ack} op) (not pinned))
+    (do
+      (authorized! session :write)
+      (try
+        (if (= op :ack)
+          (apply d/transact-ack! (or tx handle) args)
+          (let [report (apply d/transact! (or tx handle) args)]
+            (-> report
+                (update :db-before #(snapshot! session %))
+                (update :db-after #(snapshot! session %))
+                (update :tx-data wire-datoms))))
+        (catch cpp/jank.runtime.object_ref e
+          (when tx (reset! (:tx-failed session) true))
+          (throw e))))
+
+    (and (= :datalog kind) (= op :abort-tx) tx)
+    (d/abort-transact tx)
+
+    (and (= :kv kind) (= op :prepare-kv) (not scoped?))
+    (remember! session :readers (apply d/prepare-get-value handle args))
+
+    (and (= :kv kind) (= op :execute-kv))
+    (let [[id input] args] (d/execute-prepared (known session :readers id) input))
+
+    (and (= :kv kind) (= op :update-value) update-value)
+    (if-not (compare-and-set! update-value ::unset args)
+      (fail :remote/operation "The update value is already set"))
+
+    :else (throw (ex-info "Unsupported operation for this remote store or scope"
+                          {:error :remote/unsupported :operation op :store-type kind
+                           :scope (cond tx :transaction pinned :read update-value :update :else :session)}))))
+
+(defn- run-session! [stream root pool users]
+  (let [account (login! users (wire/read! stream 8192 false))]
+    (wire/timeout! stream wire/default-timeout-ms)
+    (wire/write! stream {:value {:version wire/version}})
+    (let [{:keys [op args]} (wire/read! stream wire/max-frame-bytes false)
+          session (if (= op :open)
+                    (apply store! {:root root :pool pool :account account} args)
+                    (fail :remote/operation "Expected a named store open"))
+          session (assoc session :stream stream :sequence (atom 0)
+                         :views (atom {}) :last-snapshot (volatile! nil)
+                         :readers (atom {}) :queries (atom {}))
+          closed? (atom false)
+          release! (fn []
+                     (when (compare-and-set! closed? false true) (release-store! session))
+                     nil)]
+      (try
+        (wire/write! stream {:value true})
+        (loop []
+          (let [{:keys [op] :as message} (wire/read! stream wire/max-frame-bytes false)]
+            (if (= :close op)
+              (response! stream release!)
+              (do
+                (response! stream
+                  #(case op
+                     :with-db (if (= :datalog (:kind session))
+                                (scope! session op (:args message))
+                                (fail :remote/operation "Read scope requires a Datalog store"))
+                     :with-transaction (do
+                                         (authorized! session :write)
+                                         (when-not (= :datalog (:kind session))
+                                           (fail :remote/operation "Write scope requires a Datalog store"))
+                                         (scope! (assoc session :tx-failed (atom false)) op (:args message)))
+                     :update-kv (do
+                                  (authorized! session :write)
+                                  (when-not (= :kv (:kind session))
+                                    (fail :remote/operation "Update scope requires a KV store"))
+                                  (scope! session op (:args message)))
+                     (dispatch! session message)))
+                (recur)))))
+        (finally (release!))))))
+
+(defn- serve-peer! [stream root pool users]
+  (wire/timeout! stream 5000)
+  (try (run-session! stream root pool users)
+       (catch cpp/jank.runtime.object_ref e
+         (try (wire/write! stream (wire/failure e)) (catch :default _ nil)))
+       (finally (wire/close! stream))))
+
+(defn serve!
+  "Accept authenticated loopback clients until the listener is closed."
+  [listener root users]
+  (let [pool (atom {}) clients (atom 0)]
+    (loop []
+      (let [stream (try (wire/accept! listener)
+                        (catch :default _ nil))]
+        (when stream
+          (if (<= (swap! clients inc) (:clients limits))
+            (future (try (serve-peer! stream root pool users)
+                         (finally (swap! clients dec))))
+            (do (wire/close! stream) (swap! clients dec)))
+          (recur))))))
+
+(defn start!
+  "Start a loopback server and return its listener and accept-loop future."
+  [root port users]
+  (let [canonical-root (lmdb/directory! root)
+        listener (wire/listen! port)
+        task (future (serve! listener canonical-root users))]
+    {:listener listener :future task :port (:port listener)}))
+
+(defn stop! [{:keys [listener]}]
+  (wire/close! listener)
+  nil)
+
+(defn -main [root port authorization-file]
+  (let [port (parse-long port)]
+    (when-not (and root authorization-file (some? port) (<= 0 port 65535))
+      (fail :remote/options "Usage: script/jank run-main datalevin.server -- ROOT PORT AUTHORIZATION.edn"))
+    (let [canonical-root (lmdb/directory! root)
+          users (edn/read-string (io/read-text authorization-file))]
+      (when-not (and (map? users) (seq users))
+        (fail :remote/auth "Expected an explicit nonempty authorization map"))
+      (let [listener (wire/listen! port)]
+        (println "JANK-REMOTE" wire/version (:port listener))
+        (cpp/fflush cpp/nullptr)
+        (serve! listener canonical-root users)))))

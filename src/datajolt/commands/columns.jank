@@ -1,0 +1,23 @@
+(ns datajolt.commands.columns
+  (:require [datajolt.column-source :as source]
+            [datajolt.columns :as columns]))
+
+(let [[command & args] *command-line-args*]
+  (case command
+    "import"
+    (let [[facts schema target option & extra] args]
+      (when-not (and target (or (nil? option) (= "--force-wide" option)) (empty? extra))
+        (throw (ex-info "Usage: script/jank-import FACTS SCHEMA OUTPUT [--force-wide]" {})))
+      (println (columns/import! facts schema target (= "--force-wide" option)) "facts"))
+
+    "prepare-ref-index"
+    (let [[directory & extra] args]
+      (when-not (and directory (empty? extra))
+        (throw (ex-info "Usage: script/jank-prepare-ref-index COLUMNS-DIRECTORY" {})))
+      (let [db (columns/open-db directory)]
+        (try
+          (let [{:keys [indexed rows bytes]} (source/prepare-ref-index! db)]
+            (println (str "Prepared " indexed " reference indexes with " rows " postings (" bytes " bytes)")))
+          (finally (columns/close-db db)))))
+
+    (throw (ex-info "Unknown column command" {:command command}))))

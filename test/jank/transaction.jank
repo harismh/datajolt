@@ -1,0 +1,57 @@
+(ns transaction
+  (:require [datalevin.jolt.transaction :as tx]))
+
+(defn check [expected actual]
+  (when-not (= expected actual)
+    (throw (ex-info "Jank transaction check failed"
+                    {:expected expected :actual actual}))))
+
+(defn fails? [f]
+  (try (f) false (catch :default _ true)))
+
+(let [schema {:name {:db/valueType :db.type/string :db/unique :db.unique/identity}
+              :age {:db/valueType :db.type/long}
+              :active {:db/valueType :db.type/boolean}
+              :typed {:db/valueType :db.type/tuple
+                      :db/tupleTypes [:db.type/long :db.type/string]}
+              :friend {:db/valueType :db.type/ref}
+              :profile {:db/valueType :db.type/idoc}
+              :name-age {:db/valueType :db.type/tuple :db/tupleAttrs [:name :age]}}
+      initial (tx/apply-tx schema {} 0 [{:db/id -1 :name "Ada" :age 36
+                                         :active false :typed [7 "seven"]}])
+      ada (get (:tempids initial) -1)
+      upsert (tx/apply-tx schema (:entities initial) (:high-id initial)
+                          [{:db/id -2 :name "Ada" :age 37}] (:identity-index initial))]
+  (check 1 ada)
+  (check ada (get (:tempids upsert) -2))
+  (check #{37} (get-in (:entities upsert) [ada :age]))
+  (check #{false} (get-in (:entities initial) [ada :active]))
+  (check #{[7 "seven"]} (get-in (:entities initial) [ada :typed]))
+  (let [created (tx/apply-tx schema (:entities upsert) (:high-id upsert)
+                             [{:db/id "bob" :name "Bob" :age 20
+                               :friend [:name "Ada"]}]
+                             (:identity-index upsert))
+        bob (get (:tempids created) "bob")]
+    (check #{ada} (get-in (:entities created) [bob :friend]))
+    (check #{["Ada" 37]} (get-in (:entities created) [ada :name-age]))
+    (check true (fails? #(tx/apply-tx schema (:entities created) (:high-id created)
+                                      [[:db/add bob :name "Ada"]]
+                                      (:identity-index created))))
+    (let [with-doc (tx/apply-tx schema (:entities created) (:high-id created)
+                                [{:db/id bob :profile {:settings {:theme "light"}}}]
+                                (:identity-index created))
+          patched (tx/apply-tx schema (:entities with-doc) (:high-id with-doc)
+                               [[:db.fn/patchIdoc bob :profile
+                                 [[:set [:settings :theme] "dark"]]]]
+                               (:identity-index with-doc))]
+      (check {:settings {:theme "dark"}}
+             (first (get-in (:entities patched) [bob :profile])))))
+  (check true (fails? #(tx/check-schema {:bad {:db/valueType :db.type/nope}}))))
+
+(check true (fails? #(tx/check-schema {(keyword "bad key") {:db/valueType :db.type/string}})))
+(check true (fails? #(tx/apply-tx {:active {:db/valueType :db.type/boolean}}
+                                   {} 0 [{:db/id -1 :active 1}])))
+(check true (fails? #(tx/apply-tx {:n {:db/valueType :db.type/double}}
+                                   {} 0 [{:db/id -1 :n (/ 0.0 0.0)}])))
+
+(println :jank-transaction-checks-passed)

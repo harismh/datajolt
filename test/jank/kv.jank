@@ -1,0 +1,110 @@
+(ns kv
+  (:require [datajolt.kv :as kv]))
+
+(defn check [expected actual]
+  (when-not (= expected actual)
+    (throw (ex-info "Jank KV check failed" {:expected expected :actual actual}))))
+(defn fails? [f] (try (f) false (catch :default _ true)))
+
+(let [db (kv/open-kv nil {:inmemory? true :mapsize 1 :max-dbs 8})]
+  (try
+    (let [ordered (kv/open-dbi db "ordered")
+          booleans (kv/open-dbi db "booleans")
+          strings (kv/open-dbi db "strings")
+          doubles (kv/open-dbi db "doubles")
+          data (kv/open-dbi db "data")
+          keywords (kv/open-dbi db "keywords")]
+      (check true (integer? ordered))
+      (kv/transact-kv db "ordered" [[:put -2 "negative"] [:put 0 "zero"] [:put 9 "nine"]] :long :string)
+      (check [-2 "negative"] (first (kv/get-range db "ordered" [:closed -2 0] :long :string)))
+      (check [[0 "zero"]] (kv/get-range db "ordered" [:open -2 9] :long :string))
+      (check [[9 "nine"] [0 "zero"] [-2 "negative"]]
+             (kv/get-range db "ordered" [:closed-back 9 -2] :long :string))
+      ;; The bound stays a lower or upper limit when the cursor reverses.
+      (check [[9 "nine"] [0 "zero"]]
+             (kv/get-range db "ordered" [:at-least-back 0] :long :string))
+      (check [[0 "zero"] [-2 "negative"]]
+             (kv/get-range db "ordered" [:at-most-back 0] :long :string))
+      (check [[9 "nine"]]
+             (kv/get-range db "ordered" [:greater-than-back 0] :long :string))
+      (check [[-2 "negative"]]
+             (kv/get-range db "ordered" [:less-than-back 0] :long :string))
+      (check [[0 "zero"]]
+             (kv/get-range db "ordered" [:open-back 9 -2] :long :string))
+      (check [[-2 "negative"] [0 "zero"]] (kv/get-first-n db "ordered" 2 [:all] :long :string))
+      (kv/transact-kv db "booleans" [[:put false "off"] [:put true "on"]] :boolean :string)
+      (check "off" (kv/get-value db "booleans" false :boolean :string))
+      (check [[false "off"] [true "on"]] (kv/get-range db "booleans" [:all] :boolean :string))
+      (kv/transact-kv db "doubles" [[:put -2.5 "negative"] [:put 0.0 "zero"] [:put 9.25 "positive"]] :double :string)
+      (check [[-2.5 "negative"] [0.0 "zero"] [9.25 "positive"]]
+             (kv/get-range db "doubles" [:all] :double :string))
+      (kv/transact-kv db "data" [[:put false "b"] [:put "a" "s"] [:put 3 "i"]] :data :string)
+      (check [false "b"] (first (kv/get-range db "data" [:closed false false] :data :string)))
+      (kv/transact-kv db "keywords" [[:put :a 1] [:put :z 2]] :keyword :long)
+      (check [[:z 2] [:a 1]] (kv/get-range db "keywords" [:closed-back :z :a] :keyword :long))
+      (kv/transact-kv db "strings" [[:put "a" false] [:put "b" true]] :string :boolean)
+      (check false (kv/get-value db "strings" "a" :string :boolean))
+      (check false (kv/get-value db "strings" "a" :string :ignore))
+      (let [lookup (kv/prepare-get-value db "strings" :string :boolean)]
+        (check true (lookup "b"))
+        (check false (lookup db "a")))
+      (check [[0 "zero"]] (kv/get-first-n db "ordered" 1 [:closed-back 4 -3] :long :string))
+      (check [[9 "nine"]] (kv/get-first-n db "ordered" 1 [:closed-back 10 -3] :long :string))
+      (check [[0 "zero"]] (kv/get-range db "ordered" [:open-closed-back 9 0] :long :string))
+      (check [] (kv/get-range db "ordered" [:open 0 0] :long :string))
+      (check true (fails? #(kv/get-range db "ordered" [:unknown] :long :string)))
+      (check ["a" false] (first (kv/get-range db "strings" [:closed "a" "a"] :string :boolean)))
+      (check #{"ordered" "booleans" "strings" "doubles" "data" "keywords" "datalevin/kv-info"}
+             (set (kv/list-dbis db)))
+      (check true (contains? (kv/get-env-flags db) :inmemory))
+      (check 3 (kv/entries db "ordered"))
+      (let [calls (atom 0)]
+        (check :transacted (kv/update-kv db "strings" "a" (fn [v] (swap! calls inc) (not v)) :string :boolean))
+        (check 1 @calls)
+        (check true (kv/get-value db "strings" "a" :string :boolean)))
+      (let [callback-value (atom nil)
+            pending (kv/transact-kv-async db "strings" [[:put "c" false]] :string :boolean
+                                          #(reset! callback-value %))]
+        (check :transacted @pending)
+        (check :transacted @callback-value))
+      (check [["a" true] ["b" true]] (kv/get-first-n db "strings" 2 [:closed "a" "b"] :string :boolean))
+      (check 1 (count (kv/copy-string-page db "strings" 1 [:closed "a" "b"])))
+      (let [view (assoc db :environment-view? true)]
+        (check true (fails? #(kv/open-dbi view "forbidden")))
+        (check true (fails? #(kv/close-kv view)))
+        (check true (number? (:entries (kv/stat view "strings"))))
+        (check false (kv/closed-kv? db)))
+      (kv/drop-dbi db "data")
+      (check true (fails? #(kv/open-dbi db (str "bad" (char 0) "name"))))
+      (check true (fails? #(kv/open-dbi db "unsupported" {:flags #{:bad-flag}})))
+      (check true (fails? #(kv/open-dbi db "datalevin/kv-info")))
+      (check true (fails? #(kv/clear-dbi db "datalevin/kv-info")))
+      (check true (fails? #(kv/transact-kv db "ordered" [[:put 1.5 "bad"]] :long :string))))
+    (finally (kv/close-kv db)))
+  (check true (kv/closed-kv? db)))
+
+(let [path (or (first *command-line-args*) (str "/tmp/datajolt-jank-kv-" (rand-int 1000000000)))
+      db (kv/open-kv path {:mapsize 8 :wal? true})]
+  (try
+    (kv/open-dbi db "journaled")
+    (kv/transact-kv db "journaled" [[:put "durable" false]] :string :boolean)
+    (check true (:wal? (kv/txlog-watermarks db)))
+    (check true (pos? (:last-committed-lsn (kv/txlog-watermarks db))))
+    (kv/sync db 0)
+    (doseq [i (range 7)]
+      (kv/transact-kv-async db "journaled" [[:put "ordered" i]] :string :long))
+    (finally (kv/close-kv db)))
+  (let [reopened (kv/open-kv path {:mapsize 8 :wal? true})]
+    (try
+      (check false (kv/get-value reopened "journaled" "durable" :string :boolean))
+      (check 6 (kv/get-value reopened "journaled" "ordered" :string :long))
+      (kv/drop-dbi reopened "journaled")
+      (finally (kv/close-kv reopened))))
+  (let [reopened (kv/open-kv path {:mapsize 8 :wal? true})]
+    (try
+      (check true (fails? #(kv/get-value reopened "journaled" "durable" :string :boolean)))
+      (kv/open-dbi reopened "journaled")
+      (check nil (kv/get-value reopened "journaled" "durable" :string :boolean))
+      (finally (kv/close-kv reopened)))))
+
+(println :jank-kv-checks-passed)

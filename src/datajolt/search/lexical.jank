@@ -1,0 +1,177 @@
+(ns datajolt.search.lexical
+  "Persistent standalone lexical indexes."
+  (:require [clojure.string :as str]
+            [datajolt.edn :as edn]
+            [datajolt.kv :as kv]
+            [datajolt.lmdb :as lmdb]
+            [datalevin.jolt.ranked-text :as rank]))
+
+(defn- options [opts]
+  (let [domain (get opts :domain "datalevin")]
+    (when-not (and (or (nil? opts) (map? opts))
+                   (string? domain) (seq domain) (not (str/includes? domain (str (char 0))))
+                   (every? #{:domain :analyzer :query-analyzer :index-position? :include-text? :search-opts}
+                           (keys opts))
+                   (not (:index-position? opts))
+                   (every? #(or (nil? %) (ifn? %)) [(:analyzer opts) (:query-analyzer opts)]))
+      (throw (ex-info "Unsupported lexical index options" {:options opts})))
+    (assoc opts :domain domain)))
+
+(defn- index [db opts]
+  (let [opts (options opts)
+        table (str "datajolt.search.v1/" (:domain opts))]
+    (kv/open-dbi db table)
+    {:db db :table table :opts opts}))
+
+(defn search-index-writer
+  ([db] (search-index-writer db nil))
+  ([db opts] (assoc (index db opts) :pending (atom []))))
+
+(defn new-search-engine
+  ([db] (new-search-engine db nil))
+  ([db opts] (index db opts)))
+
+(defn- get-record [txn key]
+  (when-let [value (lmdb/lookup txn key)] (edn/read-string value)))
+
+(defn- put-record! [txn key value]
+  (lmdb/store! txn key (when (some? value) (edn/encode value))))
+
+(defn- metadata [txn]
+  (or (get-record txn "metadata") {:count 0 :last-id 0}))
+
+(defn- document-key [id] (str "d" id))
+(defn- reference-key [ref] (str "r" (hash ref)))
+(defn- term-key [term] (str "p" term))
+
+(defn- term-frequencies [analyzer text]
+  (if analyzer
+    (frequencies
+     (keep (fn [[term]]
+             (when (and (string? term) (seq term) (< (count term) 128)) term))
+           (analyzer text)))
+    (rank/term-frequencies text)))
+
+(defn write [{:keys [db opts pending]} ref text]
+  (when-not (or (nil? text) (string? text))
+    (throw (ex-info "Expected search document text" {:text text})))
+  (when-not (str/blank? text)
+    (when-not (= ref (edn/read-string (edn/encode ref)))
+      (throw (ex-info "Search document references must round-trip as EDN" {:reference ref})))
+    (let [terms (term-frequencies (:analyzer opts) text)
+          document (cond-> {:ref ref :terms terms}
+                     (:include-text? opts) (assoc :text text))]
+      (lmdb/locked
+       (fn []
+         (when (kv/closed-kv? db)
+           (throw (ex-info "Search store is closed" {})))
+         (swap! pending conj document)))))
+  nil)
+
+(defn discard! [{:keys [pending]}]
+  (lmdb/locked #(reset! pending []))
+  nil)
+
+(defn- insert-document! [txn state document]
+  (let [{:keys [ref terms]} document
+        ref-key (reference-key ref)
+        bucket (get-record txn ref-key)
+        previous (get bucket ref)
+        id (inc (:last-id state))
+        norm (count terms)
+        changes
+        (if previous
+          (let [old-key (document-key previous)
+                old (get-record txn old-key)]
+            (put-record! txn old-key nil)
+            (reduce-kv (fn [changes term _] (assoc-in changes [term previous] nil))
+                       (:changes state) (:terms old)))
+          (:changes state))
+        changes (reduce-kv (fn [changes term frequency]
+                             (assoc-in changes [term id] [frequency norm]))
+                           changes terms)]
+    (put-record! txn ref-key (assoc bucket ref id))
+    (put-record! txn (document-key id) document)
+    {:last-id id :count (if previous (:count state) (inc (:count state))) :changes changes}))
+
+(defn- write-postings! [txn term updates]
+  (let [key (term-key term)
+        postings (reduce-kv (fn [rows id posting]
+                              (if posting (assoc rows id posting) (dissoc rows id)))
+                            (or (get-record txn key) {}) updates)]
+    (put-record! txn key (when (seq postings) postings))))
+
+(defn commit [{:keys [db pending table]}]
+  (lmdb/locked
+   (fn []
+     (let [documents @pending]
+       (kv/write-dbis! db
+         (fn [dbi]
+           (when (seq documents)
+             (let [txn (dbi table)
+                   state (reduce (partial insert-document! txn)
+                                 (assoc (metadata txn) :changes {})
+                                 documents)]
+               (doseq [[term updates] (:changes state)]
+                 (write-postings! txn term updates))
+               (put-record! txn "metadata" (dissoc state :changes))))))
+       (reset! pending [])
+       :transacted))))
+
+(defn doc-count [{:keys [db table]}]
+  (kv/read-dbis db (fn [dbi] (:count (metadata (dbi table))))))
+
+(defn doc-indexed? [{:keys [db table]} ref]
+  (kv/read-dbis db
+    (fn [dbi] (get (get-record (dbi table) (reference-key ref)) ref))))
+
+(defn- search-options [defaults supplied]
+  (let [opts (merge (:search-opts defaults) supplied)
+        top (get opts :limit (get opts :top 10))
+        offset (get opts :offset 0)
+        pages (get opts :paging-cache-pages 10)
+        display (get opts :display :refs)
+        filter-doc (:doc-filter opts)]
+    (when-not (and (every? #{:limit :top :offset :paging-cache-pages :display :doc-filter} (keys opts))
+                   (every? #(and (integer? %) (<= 0 % 2147483647)) [top offset pages])
+                   (<= (+ offset top) 2147483647)
+                   (contains? #{:refs :refs+scores :texts} display)
+                   (or (nil? filter-doc) (ifn? filter-doc)))
+      (throw (ex-info "Invalid lexical search options" {:options opts})))
+    {:top top :offset offset :display display :doc-filter filter-doc}))
+
+(defn- term-source [txn]
+  (fn [term]
+    (when-let [posting (get-record txn (term-key term))]
+      {:df (count posting)
+       :postings (mapv (fn [[id [frequency norm]]] [id frequency norm])
+                       (sort-by first posting))})))
+
+(defn search
+  ([engine query] (search engine query {}))
+  ([{:keys [db table opts]} query supplied]
+   (when-not (string? query)
+     (throw (ex-info "Expected a lexical text query" {:query query})))
+   (let [{:keys [display doc-filter] :as request} (search-options opts supplied)
+         terms (term-frequencies (or (:query-analyzer opts) (:analyzer opts)) query)]
+     (when (seq terms)
+       (when-let [hits
+                  (kv/read-dbis db
+                    (fn [dbi]
+                      (let [txn (dbi table)
+                            get-postings (term-source txn)
+                            postings (into {} (keep (fn [term]
+                                                     (when-let [rows (get-postings term)] [term rows])))
+                                           (keys terms))]
+                        (when (seq postings)
+                          (let [hits (rank/rank terms (:last-id (metadata txn)) #(get postings %) request)]
+                            (mapv (fn [[score id]]
+                                  (let [{:keys [ref text]} (get-record txn (document-key id))]
+                                    [ref (case display
+                                           :refs ref
+                                           :refs+scores [ref score]
+                                           :texts [ref text])]))
+                                  hits))))))]
+         (into [] (comp (filter (fn [[ref _]] (or (nil? doc-filter) (doc-filter ref))))
+                        (map second))
+               hits))))))

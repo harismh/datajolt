@@ -1,0 +1,176 @@
+(ns columns-test
+  (:include "cstdlib" "cstring")
+  (:require [datajolt.columns :as columns]
+            [datajolt.column-source :as source]
+            [datajolt.lmdb :as lmdb]
+            [datajolt.query.text-scan :as text]
+            [datajolt.transactional-columns :as transactional]))
+
+(defn check [expected actual]
+  (when-not (= expected actual)
+    (throw (ex-info "Jank column check failed" {:expected expected :actual actual}))))
+
+(defn error? [f]
+  (try (f) false (catch :default _ true)))
+
+(defn matching-text [db form]
+  (let [{:keys [lo hi] :as col} (assoc (get-in db [:columns :fact/text]) :pool (:pool db))
+        size (inc (- hi lo))
+        mem (cpp/malloc size)
+        ptr (cpp/cast (:* char) mem)
+        domain {:lo lo :hi hi :ptr (cpp/box ptr)}]
+    (try
+      (cpp/memset ptr 0 size)
+      (doseq [entity (map first (columns/datoms db :fact/text))]
+        (let [i (cpp/size_t (- entity lo))]
+          (cpp/= (cpp/aget ptr i) (cpp/char 1))
+          nil))
+      (text/restrict! domain col form)
+      (persistent!
+        (reduce (fn [out at]
+                  (if (cpp/!= (cpp/aget ptr (cpp/size_t at)) (cpp/char 0))
+                    (conj! out (+ lo at))
+                    out))
+                (transient []) (range size)))
+      (finally (cpp/free mem)))))
+
+(let [[dir] *command-line-args*
+      file #(str dir "/" %)
+      facts (file "facts.bin")
+      schema (file "schema.tsv")
+      target (file "jank")
+      wide (file "jank-wide")]
+  (let [rows (columns/reduce-facts facts schema conj [])]
+    (check 14 (count rows))
+    (check [17 :fact/text (str "a" (char 0) "b")] (first rows))
+    (check [17 :fact/pair [-3 4294967298]] (nth rows 4)))
+  (check [:fact/text 17] (columns/reduce-facts facts schema
+                            (fn [_ [e a _]] (reduced [a e])) nil))
+  (check 14 (columns/import! facts schema target))
+  (check 14 (columns/import! facts schema wide true))
+  (check true (error? #(columns/import! facts schema target)))
+  (doseq [input ["duplicate.bin" "truncated.bin" "invalid-ref.bin" "invalid-entity.bin" "invalid-attr.bin"]]
+    (check true (error? #(columns/import! (file input) schema (file "rejected")))))
+  (doseq [store [target wide (file "cpp") (file "cpp-wide")]]
+    (let [db (columns/open-db store)]
+      (try
+        (check 14 (:count db))
+        (check "" (columns/probe db :fact/text 2))
+        (check "zürich" (columns/probe db :fact/text 1))
+        (check (str "a" (char 0) "b") (columns/probe db :fact/text 17))
+        (check -9223372036854775808 (columns/probe db :fact/score 1))
+        (check 9223372036854775807 (columns/probe db :fact/score 17))
+        (check -1 (columns/probe db :fact/score 2))
+        (check 4294967295 (columns/probe db :fact/narrow 2))
+        (check 4294967305 (columns/probe db :fact/wide 17))
+        (check 3.25 (columns/probe db :fact/ratio 17))
+        (check [-3 4294967298] (columns/probe db :fact/pair 17))
+        (check [0 -9223372036854775808] (columns/probe db :fact/pair 2))
+        (check nil (columns/probe db :fact/ratio 1))
+        (check nil (columns/probe db :missing 1))
+        (check 14 (count (columns/datoms db)))
+        (check [1] (matching-text db '(like :fact/text "%ür%")))
+        (check [1] (matching-text db '(like :fact/text "%z%ich")))
+        (check [1] (matching-text db '(like :fact/text "z_rich")))
+        (check [2 17] (matching-text db '(not-like :fact/text "z%ich")))
+        (check [1 2] (matching-text db '(in :fact/text ["zürich" ""])))
+        (check [17] (matching-text db '(not-in :fact/text ["zürich" ""])))
+        (check [17] (matching-text db '(<= "a" :fact/text "m")))
+        (check [1 17] (matching-text db '(not= :fact/text "")))
+        (check [1 2 17] (matching-text db '(like :fact/text "%")))
+        (check [2] (matching-text db '(like :fact/text "")))
+        (check [[1 :fact/score -9223372036854775808]
+                [2 :fact/score -1]
+                [17 :fact/score 9223372036854775807]]
+               (vec (columns/datoms db :fact/score)))
+        (check [] (vec (columns/datoms db :fact/empty)))
+        (check [] (vec (columns/datoms db :missing)))
+        (let [rows (columns/datoms db :fact/score)]
+          (check [1 :fact/score -9223372036854775808] (first rows))
+          (columns/close-db db)
+          (check true (error? #(second rows)))
+          (check true (error? #(columns/probe db :fact/score 1))))
+        (finally (columns/close-db db)))))
+  (let [db (columns/open-db target)]
+    (try
+      (check {:indexed 2 :rows 4 :bytes 96} (source/prepare-ref-index! db))
+      (finally (columns/close-db db))))
+  (doseq [store [target (file "bad-postings") wide]]
+    (let [{:keys [scan estimate schema high-id] :as db} (source/source (columns/open-db store))]
+      (try
+        (check 17 high-id)
+        (check :db.type/ref (get-in schema [:fact/wide :db/valueType]))
+        (check [[17 :fact/wide 4294967305]] (vec (scan nil :fact/wide 4294967305)))
+        (check [[17 :fact/wide 4294967305]] (vec (scan 17 nil 4294967305)))
+        (check [[1 :fact/narrow 2]] (vec (scan nil :fact/narrow 2)))
+        (check [[17 :fact/narrow 7]] (vec (scan nil nil 7)))
+        (check 1 (estimate nil :fact/narrow 2))
+        (check 0 (estimate nil :fact/narrow 3))
+        (check 0 (estimate 1 :unknown nil))
+        (check [] (vec (scan nil :fact/narrow "a")))
+        (columns/close-db db)
+        (check true (error? #(scan nil :fact/narrow 2)))
+        (check true (error? #(estimate nil :fact/narrow 2)))
+        (finally (columns/close-db db)))))
+  (let [db (columns/open-db (file "v1"))]
+    (try
+      (check [[2 :fact/narrow 4294967295] [17 :fact/narrow 7]
+              [17 :fact/text "V1"] [2 :fact/score -1]]
+             (into [] (columns/datoms db)))
+      (finally (columns/close-db db))))
+  (let [db (columns/open-db (file "bad-string"))]
+    (try
+      (check true (error? #(columns/probe db :fact/text 17)))
+      (finally (columns/close-db db))))
+  (doseq [store ["bad-width" "bad-count" "bad-bitmap" "bad-value-size" "bad-catalog-row"]]
+    (check true (error? #(columns/open-db (file store)))))
+  (check 0 (columns/import! (file "empty.bin") schema (file "empty")))
+  (let [db (columns/open-db (file "empty"))]
+    (try
+      (check [] (vec (columns/datoms db)))
+      (finally (columns/close-db db))))
+  (check 3 (columns/import! (file "extra-facts.bin") (file "extra-schema.tsv") (file "extra")))
+  (let [env (lmdb/open nil 1048576 0x4200000 0)]
+    (try
+      (let [stage (fn [store group] (lmdb/transact env true #(transactional/stage! % store group)))
+            read (fn [groups] (lmdb/transact env false #(transactional/entities % groups)))
+            main (stage target 9)]
+        (check 14 (:facts main))
+        (check 17 (:high-id main))
+        (check :db.type/tuple (get-in main [:schema :fact/pair]))
+        (check nil (get-in main [:attributes :fact/empty]))
+        (check 3 (get-in main [:attributes :fact/text]))
+        (check 0 (:facts (stage (file "empty") 8)))
+        (check 3 (:facts (stage (file "extra") 10)))
+        (let [entities (read [9 8 10])]
+          (check #{7} (get-in entities [17 :fact/narrow]))
+          (check #{[-3 4294967298]} (get-in entities [17 :fact/pair]))
+          (check #{-9} (get-in entities [17 :fact/extra]))
+          (check #{0} (get-in entities [129 :fact/extra]))
+          (check 4 (count entities)))
+        (lmdb/transact env false
+          (fn [txn]
+            (let [header {:revision 10 :transactional-base {:revision 10 :groups [9 8 10] :facts 17}}
+                  rows (transactional/with-snapshot txn header
+                         (fn [view]
+                           (check 17 (:count view))
+                           (check "zürich" (columns/probe view :fact/text 1))
+                           (check "elsewhere" (columns/probe view :fact/word 129))
+                           (columns/datoms view :fact/word)))]
+              (check true (error? #(first rows)))
+              (check true (error? #(transactional/with-snapshot txn (assoc header :revision 11) identity))))))
+        (check true (error? #(stage target 9)))
+        (check true (error? #(stage (file "bad-occupancy") 11)))
+        (check true (error? #(read [11])))
+        (check true (error? #(lmdb/transact env true
+                               (fn [txn]
+                                 (transactional/stage! txn target 12)
+                                 (throw (ex-info "Abort stage" {}))))))
+        (check true (error? #(read [12])))
+        (check 14 (:facts (stage target 12)))
+        (check true (error? #(read [9 12])))
+        (check 14 (:facts (stage target nil)))
+        (check (read [9]) (read [])))
+      (finally (lmdb/close-env env)))))
+
+(println :jank-column-checks-passed)

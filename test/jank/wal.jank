@@ -1,0 +1,120 @@
+(ns wal-test
+  (:include "filesystem")
+  (:require [datajolt.columns.io :as io]
+            [datajolt.lmdb :as lmdb]
+            [datajolt.wal :as wal]
+            [datajolt.wal-file :as file]
+            [datajolt.wal-frame :as frame]))
+
+(defn check [expected actual]
+  (when-not (= expected actual)
+    (throw (ex-info "Jank WAL check failed" {:expected expected :actual actual}))))
+
+(defn fails? [f]
+  (try (f) false (catch :default _ true)))
+
+(defn attach [dir options]
+  (let [raw (lmdb/open dir 1048576 0xa00000 4)]
+    (try (wal/attach raw dir options identity)
+         (catch cpp/jank.runtime.object_ref e (lmdb/close-env raw) (throw e)))))
+
+(defn close! [handle]
+  (try (wal/close! handle)
+       (finally (lmdb/close-env handle))))
+
+(defn append! [directory path data]
+  (let [fd (file/acquire! directory path)]
+    (try (file/append! fd data) (file/flush! fd)
+         (finally (file/close! fd)))))
+
+(defn journal-size [path]
+  (let [m (io/read-map path)]
+    (try (:size m) (finally (io/unmap! m)))))
+
+(defn unsigned-bytes [text]
+  (let [data (cpp/cast cpp/std.string text)
+        ptr (.data data)]
+    (loop [at 0 out []]
+      (if (= at (count text))
+        out
+        (let [b (cpp/cast cpp/uint8_t (cpp/aget ptr (cpp/cast cpp/size_t at)))]
+          (recur (inc at) (conj out b)))))))
+
+;; DJW1 header and CRC32 for the Java DataOutputStream mutation [:put nil "a" "b"].
+(check [68 74 87 49 0 0 0 21 255 255 255 234 222 229 27 6
+        0 0 0 0 0 0 0 1 1 0 0 0 0 0 1 97 0 0 0 1 98]
+       (unsigned-bytes (frame/encode 1 [[:put nil "a" "b"]])))
+
+(let [directory (io/create-staging! (str (.string (cpp/std.filesystem.temp_directory_path)) "/dtlv-jank-wal"))
+      path (str directory "/datalevin.jolt.wal")
+      value (str "a" (char 0) "值")
+      key (str "k" (char 0) "ey")]
+  (try
+    (let [h (attach directory {:wal? true})]
+      (try
+        (check 0 (:last-appended-lsn (wal/watermarks h)))
+        (check true (fails? #(file/acquire! directory path)))
+        (check :transaction-result
+               (wal/transact-growing h #(do (lmdb/store! % key value)
+                                             (lmdb/store! % "first" "value")
+                                             :transaction-result)))
+        (check 1 (:last-durable-lsn (wal/watermarks h)))
+        (check 1 (:last-applied-lsn (wal/watermarks h)))
+        (check value (lmdb/transact h false #(lmdb/lookup % key)))
+        (check {:abort true}
+               (try
+                 (wal/transact h (fn [txn]
+                                   (lmdb/store! txn "aborted" "x")
+                                   (throw (ex-info "abort" {:abort true}))))
+                 (catch cpp/jank.runtime.object_ref e (ex-data e))))
+        (check 1 (:last-committed-lsn (wal/watermarks h)))
+        (check nil (lmdb/transact h false #(lmdb/lookup % "aborted")))
+        (check :read (wal/transact h (fn [_] :read)))
+        (check 1 (:last-committed-lsn (wal/watermarks h)))
+        (finally (close! h))))
+
+    ;; Deliberately leave a complete durable frame absent from the LMDB transaction,
+    ;; then exercise both a partial header and a partial body on later frames.
+    (let [second (frame/encode 2 [[:del nil "first" nil]
+                                  [:create "sub" 0x40000 nil]
+                                  [:put "sub" "nested" value]
+                                  [:put nil "replayed" value]])
+          third (frame/encode 3 [[:put nil "torn" "never"]])]
+      (append! directory path (str second (subs third 0 11)))
+      (let [size (journal-size path)
+            h (attach directory {})]
+        (try
+          (check (- size 11) (journal-size path))
+          (check 2 (:last-committed-lsn (wal/watermarks h)))
+          (check value (lmdb/transact h false #(lmdb/lookup % "replayed")))
+          (check nil (lmdb/transact h false #(lmdb/lookup % "first")))
+          (check value (lmdb/transact h false #(lmdb/lookup (assoc % 1 (lmdb/named-dbi % "sub" 0)) "nested")))
+          (finally (close! h))))
+      (append! directory path (subs third 0 17))
+      (let [size (journal-size path)
+            h (attach directory {})]
+        (try
+          (check (- size 17) (journal-size path))
+          (check nil (lmdb/transact h false #(lmdb/lookup % "torn")))
+          (check 2 (:last-committed-lsn (wal/watermarks h)))
+          (finally (close! h)))))
+
+    (let [size (journal-size path)
+          third (frame/encode 3 [[:put nil "checksum" "check"]])
+          corrupt (str (subs third 0 (dec (count third))) "x")]
+      (append! directory path corrupt)
+      (check true (fails? #(attach directory {})))
+      (let [fd (file/acquire! directory path)]
+        (try (file/truncate! fd size) (finally (file/close! fd))))
+      (append! directory path (frame/encode 4 [[:put nil "sequence" "gap"]]))
+      (check true (fails? #(attach directory {})))
+      (let [fd (file/acquire! directory path)]
+        (try (file/truncate! fd 0) (finally (file/close! fd))))
+      (check true (fails? #(attach directory {})))
+      (io/remove-file! path)
+      (check true (fails? #(attach directory {}))))
+    (finally
+      (cpp/std.filesystem.remove_all
+        (cpp/std.filesystem.path (cpp/cast cpp/std.string directory))))))
+
+(println :jank-wal-checks-passed)

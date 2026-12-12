@@ -1,0 +1,205 @@
+(ns datajolt.query.reduce-tree
+  "Full semijoin reduction for acyclic, cardinality-one minimum queries."
+  (:require [datajolt.columns :as columns]
+            [datajolt.query.minimum :as minimum]
+            [datajolt.query.masks :as masks]
+            [datajolt.query.semijoin :as semijoin]
+            [datajolt.query.text-scan :as text]))
+
+(def ^:private least -9223372036854775808)
+(def ^:private greatest 9223372036854775807)
+(def ^:private reverse-op '{< >, <= >=, > <, >= <=, = =, not= not=})
+
+(defn- compare! [mask col operator a b]
+  (let [value (if (keyword? a) b a)
+        op (if (keyword? a) operator (reverse-op operator))
+        [lo hi] (case op
+                  (= not=) [value value]
+                  <= [least value]
+                  >= [value greatest]
+                  < (if (= value least) [1 0] [least (dec value)])
+                  > (if (= value greatest) [1 0] [(inc value) greatest]))]
+    (masks/numeric! mask col lo hi (= 'not= op))))
+
+(declare restrict!)
+
+(defn- any-of! [mask columns expressions]
+  (let [hits (masks/allocate mask 0)]
+    (try
+      (doseq [expression expressions]
+        (let [branch (masks/clone-mask mask)]
+          (try
+            (restrict! branch columns expression)
+            (masks/combine! hits branch :or)
+            (finally (masks/release! branch)))))
+      (masks/combine! mask hits :and)
+      (finally (masks/release! hits)))))
+
+(defn- restrict! [mask columns [op a b :as form]]
+  (case op
+    and (doseq [child (rest form)] (restrict! mask columns child))
+    or (any-of! mask columns (rest form))
+    not (let [removed (masks/clone-mask mask)]
+          (try
+            (restrict! removed columns a)
+            (masks/combine! mask removed :minus)
+            (finally (masks/release! removed))))
+    missing? (masks/presence! mask (get columns a) true)
+    (let [col (get columns (if (keyword? a) a b))]
+      (if (= "s" (:type col))
+        (text/restrict! mask col form)
+        (case op
+          in (any-of! mask columns (map #(list '= a %) b))
+          not-in (doseq [value b] (compare! mask col 'not= a value))
+          (doseq [[x y] (partition 2 1 (rest form))]
+            (compare! mask col op x y)))))))
+
+(defn- connect [graph [from attr to]]
+  (-> graph
+      (update from (fnil conj []) {:other to :attr attr :out? true})
+      (update to (fnil conj []) {:other from :attr attr :out? false})))
+
+(defn- bounds [graph columns cache [alias node]]
+  (if (:synthetic? node)
+    (let [col (first (sort-by :count (map #(get columns (:attr %)) (get graph alias))))
+          key (:attr col)
+          limits (or (when cache (get @cache key))
+                     (let [limits (masks/ref-bounds col)]
+                       (when cache (swap! cache assoc key limits))
+                       limits))]
+      [alias (merge node limits)])
+    [alias node]))
+
+(defn- rooted [graph sizes targets parent node]
+  (let [children (->> (get graph node)
+                      (remove #(= parent (:other %)))
+                      (sort-by #(get sizes (:other %)))
+                      (mapv (fn [{:keys [other] :as edge}]
+                              (merge edge (rooted graph sizes targets node other)))))]
+    {:node node :children children
+     :project? (or (contains? targets node) (some :project? children))}))
+
+(defn- local-filters! [mask columns predicates]
+  (loop [predicates (seq predicates)]
+    (if-let [predicate (first predicates)]
+      (do
+        (restrict! mask columns predicate)
+        (when (masks/nonempty? mask) (recur (next predicates))))
+      (masks/nonempty? mask))))
+
+(defn- require-present! [mask col]
+  (when (< (:count col) (masks/size col))
+    (masks/presence! mask col false)))
+
+(defn- initialize-mask! [{:keys [masks columns nodes]} node omit]
+  (let [mask (get masks node)]
+    (doseq [a (get-in nodes [node :attrs])]
+      (when (not= a omit) (require-present! mask (get columns a))))))
+
+(defn- numeric-comparison? [columns [op a b]]
+  (and (contains? '#{= not= < <= > >=} op)
+       (contains? #{"l" "r"} (:type (get columns (if (keyword? a) a b))))))
+
+(defn- upward! [{:keys [masks columns nodes] :as context} {:keys [node children]}]
+  (let [mask (get masks node)
+        {:keys [filters]} (get nodes node)
+        ;; On large nodes, apply numeric comparisons now. Let the joined
+        ;; branches narrow candidates before decoding any strings.
+        eager? (<= (masks/size mask) 262144)
+        {early true later false} (if eager?
+                                    {true filters}
+                                    (group-by (partial numeric-comparison? columns) filters))]
+    (when (and (local-filters! mask columns early)
+               (every? (fn [{:keys [other out? attr] :as edge}]
+                         (let [child (get masks other)
+                               col (get columns attr)
+                               prune? (and (>= (masks/size child) 262144) (masks/selective? mask))
+                               join-presence (when (and prune? (not out?)) attr)]
+                           ;; Check the join's own presence before reading it.
+                           ;; Other attributes can wait until candidates narrow.
+                           (when join-presence (require-present! child col))
+                           (when prune?
+                             (if out?
+                               (masks/scatter! mask col child)
+                               (masks/gather! child col mask)))
+                           (initialize-mask! context other join-presence)
+                           (when (upward! context edge)
+                             (if out?
+                               (masks/gather! mask col child)
+                               (masks/scatter! child col mask))
+                             (masks/nonempty? mask))))
+                       children))
+      (local-filters! mask columns later))))
+
+(defn- downward! [{:keys [masks columns] :as context} {:keys [node children]}]
+  ;; Only paths to a projected attribute need a second pass. Existence along
+  ;; every other branch has already been established by the inward semijoin.
+  (let [parent (get masks node)]
+    (doseq [{:keys [other out? attr project?] :as edge} children]
+      (when project?
+        (let [child (get masks other) col (get columns attr)]
+          (if out?
+            (masks/scatter! parent col child)
+            (masks/gather! child col parent)))
+        (downward! context edge)))))
+
+(defn- minimum [mask col]
+  (if (= "s" (:type col))
+    (minimum/string-value mask col)
+    (masks/minimum-number mask col)))
+
+(defn- projected-minimum [{:keys [masks columns]} [alias attr optional]]
+  (let [mask (get masks alias)
+        col (get columns attr)]
+    (if optional
+      (let [present (masks/clone-mask mask)]
+        (try
+          (masks/presence! present col false)
+          (when (masks/nonempty? present)
+            (let [start (max (:lo col) (:lo mask))
+                  data (cpp/unbox (:* char) (:ptr present))]
+              (minimum {:ptr (cpp/box (cpp/+ data (cpp/long (- start (:lo mask)))))
+                        :lo start :hi (min (:hi col) (:hi mask))} col)))
+          (finally (masks/release! present))))
+      (minimum mask col))))
+
+(defn- release-all! [allocated]
+  (doseq [mask (vals @allocated)] (masks/release! mask)))
+
+(defn- execute [db nodes graph cols minima]
+  (let [sizes (into {} (map (fn [[alias n]] [alias (masks/size n)])) nodes)
+        targets (set (map first minima))
+        root (first (sort-by #(vector (- (count (get graph %))) (if (targets %) 0 1)
+                                      (sizes %) (str %)) (keys nodes)))
+        tree (rooted graph sizes targets nil root)
+        allocated (volatile! {})]
+    (try
+      (doseq [[alias node] nodes]
+        (vswap! allocated assoc alias (masks/allocate node 1)))
+      (let [context {:db db :columns cols :nodes nodes :masks @allocated}]
+        (initialize-mask! context root nil)
+        (if (upward! context tree)
+          (do (downward! context tree)
+              (list (mapv (partial projected-minimum context) minima)))
+          (list)))
+      (finally (release-all! allocated)))))
+
+(defn- empty-node? [[_ {:keys [synthetic? lo hi]}]]
+  (and (not synthetic?) (> lo hi)))
+
+(defn run
+  "Return nil to defer to the general evaluator. A successful empty query returns ()."
+  [form db]
+  (when-let [{:keys [nodes edges minima]} (semijoin/plan form db)]
+    (columns/with-read db
+      (fn []
+        (if (some empty-node? nodes)
+          (list)
+          (let [graph (reduce connect {} edges)
+                cols (into {} (map (fn [[a c]] [a (assoc c :pool (or (:pool c) (:pool db)))]))
+                           (:columns db))
+                bounded (into {} (map (partial bounds graph cols (:ref-bounds-cache db))) nodes)]
+            ;; Use the general evaluator for very sparse key spaces.
+            (when (and (every? #(<= 1 (:lo %) (:hi %)) (vals bounded))
+                       (<= (reduce + 0 (map masks/size (vals bounded))) 536870912))
+              (execute db bounded graph cols minima))))))))

@@ -1,0 +1,18 @@
+#!/bin/sh
+# Run from any directory. Relative program and data paths belong to the caller.
+set -eu
+root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+build="$root/target/jank"
+case "$(uname -s)" in
+  Darwin) ext=dylib ;;
+  *) ext=so ;;
+esac
+include=${DLMDB_INCLUDE_DIR:-"$build/dlmdb/libraries/liblmdb"}
+library=${DATALEVIN_DLMDB_LIBRARY:-"$build/libdlmdb.$ext"}
+if [ ! -f "$include/dlmdb.h" ] || [ ! -f "$library" ]; then
+  echo "Run $root/script/build-jank-dlmdb or set DLMDB_INCLUDE_DIR and DATALEVIN_DLMDB_LIBRARY." >&2
+  exit 1
+fi
+export XDG_CACHE_HOME=${JANK_CACHE_HOME:-"$build/cache"}
+exec "${JANK:-jank}" --module-path "$root/src${JANK_MODULE_PATH:+:$JANK_MODULE_PATH}" \
+  --target-dir "$build" -I "$include" -l "$library" "$@"

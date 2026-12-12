@@ -1,0 +1,72 @@
+(ns reduction-checks
+  "Compare compiled minima with ordinary Datalog on sparse, branching joins."
+  (:require [datalevin.core :as d]
+            [datajolt.query.reduce-tree :as tree]))
+
+(def schema {:group/key {:db/valueType :db.type/long}
+             :group/label {:db/valueType :db.type/string}
+             :tag/group {:db/valueType :db.type/ref}
+             :tag/value {:db/valueType :db.type/string}
+             :entry/group {:db/valueType :db.type/ref}
+             :entry/amount {:db/valueType :db.type/long}
+             :entry/name {:db/valueType :db.type/string}
+             :entry/optional {:db/valueType :db.type/string}})
+
+(def labels ["oak" "oak tree" "pine" "Été" "木" "" "𐀀" "x" "𐀀z" "orange"])
+(def ids [1 2 3 4 5 6 7 8 9 10 11 32 33 64 65 129 257 268001 268004 268009])
+
+(def records
+  (vec
+    (concat
+      (for [i (range 10)]
+        {:db/id (+ i 500) :group/key i :group/label (nth labels i)})
+      (for [i (range 7)]
+        {:db/id (+ i 700) :tag/group (+ i 501) :tag/value (if (odd? i) "a" "b")})
+      (map-indexed
+        (fn [i id]
+          (cond-> {:db/id id :entry/amount (- (* i 3) 20)
+                   :entry/group (+ 500 (mod (* i 7) 10))
+                   :entry/name (nth labels (mod i 10))}
+            (even? i) (assoc :entry/optional (str "flag-" i))))
+        ids))))
+
+(def query-base
+  '[:find (min ?group) (min ?name) (min ?amount) (min ?tag)
+    :where [?g :group/key ?key] [?g :group/label ?group]
+           [?t :tag/group ?g] [?t :tag/value ?tag]
+           [?e :entry/group ?g] [?e :entry/amount ?amount] [?e :entry/name ?name]])
+
+(def queries
+  (into [] (concat
+    (for [condition '[[(= ?key 3)] [(< ?key 4)] [(< 0 ?key 9)] [(= ?key 99)]]
+          predicate '[[(like ?name "%o%")] [(not-like ?name "oak%")]
+                      [(in ?name ["oak" "oak tree" "𐀀" "x" "木" "Été" "pine" "" "orange"])]
+                      [(not-in ?name ["木" "x"])] [(or (= ?tag "a") (= ?tag "b"))]
+                      [(>= ?amount -4)] [(missing? $ ?e :entry/optional)]]]
+      (conj query-base condition predicate))
+    '[[:find (min ?tag) (min ?n)
+       :where [?t :tag/group ?g] [?t :tag/value ?tag]
+              [?e :entry/group ?g] [?e :entry/name ?n] [(not= ?n "木")]]
+      [:find (min ?amount) (min ?n)
+       :where [?e :entry/amount ?amount] [?e :entry/name ?n] [(in ?amount [-20 13 37])]]
+      [:find (min ?key) (min ?label)
+       :where [?g :group/key ?key] [?g :group/label ?label] [?t :tag/group ?g]
+              [?t :tag/value "b"] [?e :entry/group ?g] [?e :entry/amount 37]]])))
+
+(defn compare-results [reference columns]
+  (doseq [form queries]
+    (let [expected (vec (d/q form reference))
+          reduced-rows (tree/run form columns)]
+      (when-not (and (some? reduced-rows) (= expected (vec reduced-rows)))
+        (throw (ex-info "Column reduction differs from ordinary Datalog"
+                        {:query form :expected expected :actual reduced-rows}))))))
+
+(d/with-conn [conn (d/create-conn nil schema)]
+  (d/transact! conn records)
+  (let [path (first *command-line-args*)]
+    (d/export-columns! @conn path)
+    (let [columns (d/open-column-db path)]
+      (try
+        (compare-results @conn columns)
+        (finally (d/close-db columns))))))
+(println "JANK-REDUCTION-PASSED" (count queries))

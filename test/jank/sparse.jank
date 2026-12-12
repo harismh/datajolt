@@ -1,0 +1,34 @@
+(ns sparse-checks
+  (:require [datalevin.core :as d]
+            [datajolt.lmdb :as lmdb]
+            [datajolt.edn :as edn]
+            [datajolt.index :as index]))
+
+(defn fails? [f] (try (f) false (catch :default _ true)))
+(def sparse-schema {:name {:db/valueType :db.type/string}
+                    :member {:db/valueType :db.type/ref :db/cardinality :db.cardinality/many}})
+(def large 1000000000000000000)
+(def path (first *command-line-args*))
+(def facts [(d/datom large :name "Common") (d/datom large :member 2) (d/datom large :member 3)])
+(def query-form '[:find ?e ?m :where [?e :member ?m] [?e :name "Common"]])
+
+(binding [d/*sparse-fill* true]
+  (assert (fails? #(d/conn-from-datoms facts nil sparse-schema)))
+  (d/with-conn [c (d/create-conn path sparse-schema)]
+    (assert (fails? #(d/fill-db @c [(d/datom -1 :name "temp")])))
+    (assert (fails? #(d/fill-db @c [(d/datom 1 :member -3)])))
+    (let [before (d/fill-db @c facts)]
+      (assert (= {:name 1 :member 2} (:fact-counts before)))
+      (d/fill-db @c [(d/datom 2 :name "Common")])
+      (d/transact! c [[:db/retract large :member 3]])
+      (assert (= #{[large 2] [large 3]} (d/q query-form before)))
+      (assert (= #{[large 2]} (d/q query-form @c))))))
+(d/with-conn [c (d/get-conn path)]
+  (assert (= {:name 2 :member 1} (:fact-counts @c)))
+  (assert (= #{[large 2]} (d/q query-form @c))))
+(lmdb/with-read-only path
+  (fn [txn]
+    (let [key (str "sparse-history/" (index/value-key :db.type/ref large) "/"
+                   (index/value-key :db.type/long 1))]
+      (assert (= #{2 3} (:member (edn/read-string (lmdb/lookup txn key))))))))
+(println "JANK-SPARSE-PASSED")

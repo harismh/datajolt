@@ -1,0 +1,34 @@
+(ns datajolt.test.job
+  (:require [datajolt.edn :as edn]))
+
+(defn fixtures [path]
+  (let [forms (edn/read-string (str "[" (slurp path) "]"))]
+    (into {}
+          (keep (fn [[operator variable value]]
+                  (when (and (= 'def operator) (contains? '#{fixture nullable-fixture} variable))
+                    [(keyword variable) value])))
+          forms)))
+
+(defn- same-rows! [id expected actual]
+  (when-not (= expected actual)
+    (throw (ex-info "JOB result differs from JVM oracle" {:query id :expected expected :actual actual}))))
+
+(defn- shape-controls [q db]
+  [(q '[:find (min ?s) :where [?e :title/title ?s] [(> ?e 29)]] db)
+   (q '[:find [(min ?s) (min ?e)] :where [?e :title/title ?s] [(> ?e 29)]] db)
+   (q '[:find (min ?s) . :where [?e :title/title ?s] [(> ?e 29)]] db)
+   (q '[:find [(min ?s) ...] :where [?e :title/title ?s] [(> ?e 29)]] db)
+   (q '[:find [(min ?v) ...] :in $ ?v :where [?e :title/title "Alpha"]] db nil)
+   (q '[:find (min ?v) . :in $ ?v :where [?e :title/title "Alpha"]] db false)])
+
+(defn verify! [q {:keys [items empty populated empty-shapes populated-shapes nullable-all-null]}
+                 blank populated-db nullable-db]
+  (assert (= 113 (count items) (count empty) (count populated)))
+  (same-rows! :empty-shapes empty-shapes (shape-controls q blank))
+  (same-rows! :populated-shapes populated-shapes (shape-controls q populated-db))
+  (doseq [[id form] items]
+    (same-rows! [:empty id] (get empty id) (q form blank))
+    (same-rows! [:populated id] (get populated id) (q form populated-db)))
+  (let [q1a (second (first (filter #(= 'q-1a (first %)) items)))]
+    (same-rows! :nullable-all-null nullable-all-null (q q1a nullable-db)))
+  (println "JANK-JOB-PASSED" (count items) "POPULATED-NONEMPTY" (count (filter seq (vals populated)))))

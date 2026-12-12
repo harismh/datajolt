@@ -1,0 +1,83 @@
+(ns remote-checks
+  (:require [datalevin.core :as d]))
+
+(def port (first *command-line-args*))
+(defn uri [user store] (str "dtlv://" user "@127.0.0.1:" port "/" store))
+(defn failure [f] (try (f) nil (catch cpp/jank.runtime.object_ref e (:error (ex-data e)))))
+(def address (uri "writer:p%40ss" "people"))
+(def schema {:name {:db/valueType :db.type/string :db/unique :db.unique/identity}
+             :score {:db/valueType :db.type/long}})
+(def form '[:find ?name ?n :where [?e :name ?name] [?e :score ?n]])
+(defn rows [conn] (d/q form (d/db conn)))
+
+(assert (= :remote/auth (failure #(d/get-conn (uri "reader:wrong" "people")))))
+(assert (= :remote/permission (failure #(d/get-conn (uri "reader:view" "people")))))
+(assert (= :remote/permission (failure #(d/get-conn (uri "writer:p%40ss" "other")))))
+
+(d/with-conn [writer (d/get-conn address schema)]
+  (assert (d/conn? writer))
+  (assert (= schema (d/schema writer)))
+  (let [report (d/transact! writer [{:db/id 7 :name "真" :score 1}] {:test true})
+        old (:db-after report)
+        prepared (d/prepare-q old form)]
+    (assert (d/db? old))
+    (assert (empty? (d/q form (:db-before report))))
+    (assert (= {:test true} (:tx-meta report)))
+    (assert (and (= 2 (count (:tx-data report))) (every? d/datom? (:tx-data report))))
+    (assert (= #{["真" 1]} (d/execute-prepared prepared [])))
+    (assert (= 1 (d/count-query form old)))
+    (assert (contains? (d/explain {} form old) :preferred-access-plan))
+    (assert (= 2 (d/count-datoms old nil nil nil)))
+    (assert (= 7 (d/entid old [:name "真"])))
+    (assert (= 1 (:score (d/entity old 7))))
+    (assert (= {:name "真"} (d/pull old [:name] 7)))
+    (assert (= 2 (count (d/datoms old :eav 7))))
+    (assert (= [1] (mapv :v (d/index-range old :score 1 1))))
+    (assert (= [1] (mapv :v (d/seek-datoms old :ave :score 1 nil 1))))
+    (d/with-conn [reader (d/create-conn (uri "reader:view" "people"))]
+      (assert (= #{["真" 1]} (rows reader)))
+      (assert (= :remote/permission (failure #(d/transact! reader [[:db/add 7 :score 99]]))))
+      (assert (= :remote/permission (failure #(d/call-with-transaction reader {} identity))))
+      (assert (= :transacted (d/transact-ack! writer [[:db/add 7 :score 2]])))
+      (assert (= #{["真" 2]} (rows reader)))
+      (assert (= #{["真" 1]} (d/q form old)))
+      (let [scoped (d/with-db reader (fn [snapshot]
+                                       (assert (= #{["真" 2]} (d/q form snapshot)))
+                                       snapshot))]
+        (assert (= :remote/scope (failure #(d/q form scoped))))))
+    (d/with-transaction [tx writer]
+      (d/transact! tx [[:db/add 7 :score 3]])
+      (assert (= #{["真" 3]} (rows tx)))
+      (d/abort-transact tx))
+    (assert (= #{["真" 2]} (rows writer)))
+    (assert (= :test/abort
+               (failure (fn []
+                          (d/with-transaction [tx writer]
+                            (d/transact! tx [[:db/add 7 :score 4]])
+                            (throw (ex-info "rollback" {:error :test/abort})))))))
+    (assert (= #{["真" 2]} (rows writer)))
+    (d/with-transaction [tx writer]
+      (d/transact! tx [[:db/add 7 :score 5]]))
+    (assert (= #{["真" 5]} (d/q form @writer)))
+    (assert (= #{["真" 5]} (rows writer)))
+    (assert (= #{["真" 1]} (d/q form old)))
+    (d/close-db old)))
+
+(d/with-conn [reader (d/get-conn (uri "reader:view" "people"))]
+  (assert (= #{["真" 5]} (rows reader))))
+
+(let [kv (d/open-kv (uri "writer:p%40ss" "counts") {:client-opts {:pool-size 2}})]
+  (try
+    (d/open-dbi kv "ids")
+    (d/transact-kv kv "ids" [[:put 2 10] [:put 1 20]] :long :long)
+    (assert (= 10 (d/get-value kv "ids" 2 :long :long)))
+    (assert (= 20 (d/execute-prepared (d/prepare-get-value kv "ids" :long :long) 1)))
+    (d/update-kv kv "ids" 1 + :long :long 3)
+    (assert (= [[2 10] [1 23]] (d/get-range kv "ids" [:closed-back 2 1] :long :long)))
+    (assert (= :test/abort (failure #(d/update-kv kv "ids" 1
+                                      (fn [_] (throw (ex-info "rollback" {:error :test/abort})))
+                                      :long :long))))
+    (assert (= 23 (d/get-value kv "ids" 1 :long :long)))
+    (finally (d/close-kv kv)))
+  (assert (d/closed-kv? kv)))
+(println "JANK-REMOTE-PASSED")

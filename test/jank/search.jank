@@ -1,0 +1,68 @@
+(require '[datalevin.core :as d]
+         '[datalevin.jolt.ranked-text :as rank])
+
+(assert (= {"istanbul" 1 "οσ" 1 "𐐀" 1 "cat" 2}
+           (rank/term-frequencies "İSTANBUL ΟΣ 𐐀, a Cat cat")))
+(assert (= {"a b" 1 "word" 1}
+           (rank/term-frequencies "A B word")))
+
+(let [schema {:document {:db/valueType :db.type/idoc}
+              :text {:db/valueType :db.type/string :db/fulltext true :db.fulltext/autoDomain true}
+              :vector {:db/valueType :db.type/vec}}
+      conn (d/create-conn nil schema {:vector-opts {:dimensions 2}})]
+  (try
+    (d/transact! conn [{:db/id 1 :document {:address {:zip 10}}
+                        :text "Fox fox" :vector [0.0 1.0]}
+                       {:db/id 2 :document {:address {:zip 20}}
+                        :text "Fox owl" :vector [1.0 1.0]}
+                       {:db/id 3 :document {:address {:zip 30}}
+                        :text "Owl" :vector [0.0 0.0]}])
+    (let [source (d/db conn)
+          doc-query '[:find ?e ?d :where
+                      [(idoc-match $ :document (< 10 [:address :zip] 30)) [[?e _ ?d]]]]]
+      (assert (= #{[2 {:address {:zip 20}}]} (d/q doc-query source)))
+      (assert (= [1 2]
+                 (mapv first
+                       (d/q '[:find ?e ?score :where
+                              [(fulltext $ :text "fox" {:display :refs+scores}) [[?e _ _ ?score]]]
+                              :order-by [?score :desc]] source))))
+      (assert (= [[3 0.0] [1 1.0]]
+                 (d/q '[:find ?e ?dist :where
+                        [(vec-neighbors $ :vector [0.0 0.0] {:display :refs+dists :top 2})
+                         [[?e _ _ ?dist]]]
+                        :order-by [?dist]] source)))
+      (d/transact! conn [[:db/add 2 :document {:address {:zip 40}}]])
+      (assert (empty? (d/q doc-query (d/db conn))))
+      (assert (= #{[2 {:address {:zip 20}}]} (d/q doc-query source))))
+    (finally (d/close conn))))
+
+(let [db (d/open-kv nil {:inmemory? true})
+      opts {:domain "letters" :include-text? true}
+      writer (d/search-index-writer db opts)
+      engine (d/new-search-engine db opts)
+      other (d/new-search-engine db {:domain "other"})
+      ref {:part [1 2] :kind :letter}]
+  (try
+    (d/write writer ref "Fox fox")
+    (d/write writer :second "Fox owl")
+    (d/write writer :blank " ")
+    (assert (= 0 (d/doc-count engine)))
+    (assert (= :transacted (d/commit writer)))
+    (assert (= 2 (d/doc-count engine)))
+    (assert (= 0 (d/doc-count other)))
+    (assert (integer? (d/doc-indexed? engine ref)))
+    (assert (nil? (d/doc-indexed? engine :blank)))
+    (assert (= #{ref :second} (set (d/search engine "fox"))))
+    (assert (= [] (d/search engine "fox" {:top 0})))
+    (assert (= [] (d/search engine "fox" {:offset 10})))
+    (assert (= [[:second "Fox owl"]] (d/search engine "owl" {:display :texts})))
+    (d/write writer ref "Transient fox")
+    (d/write writer ref "Otter")
+    (assert (= :transacted (d/commit writer)))
+    (assert (= 2 (d/doc-count engine)))
+    (assert (= [:second] (d/search engine "fox")))
+    (assert (= [[ref "Otter"]] (d/search engine "otter" {:display :texts})))
+    (assert (= [] (d/search engine "otter" {:doc-filter (constantly false)})))
+    (assert (empty? (d/search engine "transient")))
+    (finally (d/close-kv db))))
+(println "JANK-SEARCH-PASSED")
